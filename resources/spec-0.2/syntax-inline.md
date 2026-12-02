@@ -226,7 +226,7 @@ Example 7 (generated)
 
 **C2-I-015** The span closes at the next backtick run of exactly the opener's length. Everything between is code: no escape and no other form is read there, and a line break is content. The spaces and tabs at the end of each line are removed before the span is read (C2-I-002): `` `a ``, two spaces, a line break and `` b` `` give the value `a`, a line feed and `b`.
 
-**C2-I-016** When the content of a closed span starts and ends with a space and holds a character that is not a space, one space is removed from each end. Content of spaces only is kept as it is.
+**C2-I-016** The spaces of the content are kept, except one space next to a backtick: a space directly after the opening run is removed when the character after it is a backtick, and a space directly before the closing run is removed when the character before it is a backtick. This lets a span start or end with a backtick: ``` `` `x` `` ``` holds `` `x` ``, and `` ` x ` `` holds a space, `x` and a space.
 
 **C2-I-017** A backtick run with no closing run of its length later in the same content opens nothing (C2-I-119): the run is text, and so is a `!`, `$` or `$$` glued before it. The scan goes on behind the run, so a shorter or longer run after it may open a span. This holds for a code span, a literal-text span and a math span alike, and in a table cell as anywhere: the cell `` | x `a | `` holds the text `` x `a ``. For this test a comment-only line ends the content (C2-B-138).
 
@@ -234,7 +234,7 @@ Example 7 (generated)
 
 A literal `!` before a code span is written with a backslash.
 
-Example 8 (generated)
+Example 8 (unverified)
 
 ::: compare
 
@@ -243,7 +243,7 @@ Example 8 (generated)
 ```
 
 ```html
-<p><code>code</code> and <code>a ` b</code> and <code>x</code> and <code>*a*</code></p>
+<p><code>code</code> and <code> a ` b </code> and <code> x </code> and <code>*a*</code></p>
 ```
 
 :::
@@ -499,7 +499,7 @@ two %} b and *bo{% c %}ld* and a {% oops
 
 **C2-I-035** A valid attribute block is one atom wherever it stands. One that attaches to nothing is printed as written: nothing inside it is transformed, smart quotes included.
 
-**C2-I-036** A valid attribute block attaches when it is glued to the end of a formed host, and is literal text otherwise. The hosts are: a span, a link, an image, an autolink, a reference, a code span without a raw marker (C2-I-021), a literal-text span, a math span, a footnote reference, an inline footnote, a symbol, an inline extension, and every closed emphasis, strong or braced span.
+**C2-I-036** A valid attribute block attaches when it is glued to the end of a formed host, and is literal text otherwise. The hosts are: a span, a link, an image, an autolink, a reference, a code span without a raw marker (C2-I-021), a literal-text span, a math span, a footnote reference, an inline footnote, a symbol, an inline extension, an editorial comment, and every closed emphasis, strong or braced span.
 
 Example 124 (generated)
 
@@ -519,7 +519,7 @@ Raw inline is no host, so the attribute block behind its marker attaches to noth
 
 **C2-I-039** Glued attribute blocks after one host merge, in the order written: classes add up, a later id or key replaces an earlier one of the same name, and a later language part replaces an earlier one.
 
-**Exception C2-I-040** The block with no part, `{}` or braces around spaces, is valid only in the glued run after a bracket pair, where it adds nothing: `[a]{}` is a span with no attributes. Everywhere else it is text. It is read only behind a pair that is a span, also behind another block of that span; behind a link, an inline footnote or an inline extension it is text.
+**Exception C2-I-040** The block with no part, `{}` or braces around spaces, is valid only in the glued run after a bracket pair, where it adds nothing: `[a]{}` is a span with no attributes, and `:x[a]{}` an inline extension with none. Everywhere else it is text. It is read only behind a pair that is a span or an inline extension, also behind another block of that host; behind a link or an inline footnote it is text.
 
 The order inside a block is that of C2-B-098, and the tree keeps no order between the kinds of parts (C2-A-033).
 
@@ -563,6 +563,22 @@ Example 23 (generated)
 
 ```html
 <p><strong class="c">bold</strong> <code class="c">code</code> <a href="https://a.b" class="c">https://a.b</a> <span class="ext-note c">x</span></p>
+```
+
+:::
+
+An empty block behind an inline extension adds nothing, as behind a span (C2-I-040).
+
+Example 133 (unverified, C2-I-040)
+
+::: compare
+
+```carve
+:x[a]{} and :x[a]{}{.c} and [a](u){}
+```
+
+```html
+<p><span class="ext-x">a</span> and <span class="ext-x c">a</span> and <a href="u">a</a>{}</p>
 ```
 
 :::
@@ -689,7 +705,7 @@ Example 31 (generated)
 
 **C2-I-043** At an opening brace the scan takes the first of these that matches. One: a valid attribute block. Two: `{%`, a braced comment, when `%}` follows in the content. Three: `{#`, an editorial comment, when `#}` follows in the content with at least one character between. Four: `{` followed by one of `*`, `/`, `_`, `~`, `=`, `+`, `-`, `^` or `,`, a braced opener on the delimiter stack.
 
-There are no braced quote forms: `{'` and `{"` are a brace followed by a quote. An include directive `{{ ... }}` is a block line; inside inline content each of its braces is read on its own.
+There are no braced quote forms: `{'` and `{"` are a brace followed by a quote. An include directive `{{ ... }}` is a block line; inside inline content each of its braces is read on its own, except in a snippet use (C2-I-128).
 
 Example 32 (generated)
 
@@ -748,6 +764,8 @@ a {'x'} b and {"a": "b"}
 ```
 
 :::
+
+**C2-I-128** An inline snippet use is `{{`, one or more spaces, `$` and a snippet name (C2-B-236), one or more spaces and `}}`, as `{{ $ver }}`. It is read at the opening brace before the four forms of C2-I-043, wherever inline content is read, in a heading, a table cell and a lazy line of a paragraph too; it is a `snippet_use` with `mode` `inline` (C2-A-221). A tab is not such a space, so `{{	$v }}` is text, and so are `{{$v}}`, a use with an option such as `{{ $v @shift:1 }}`, and a name of another shape. An escaped opening brace, `\{{ $v }}`, makes no use, and a code, math, literal or raw span or a comment holds none. A use carries no attributes: an attribute block glued after it is text, so `{{ $v }}{.c}` is a use and the text `{.c}`. A use is never read in a link destination, an attribute value, an include path or any other value, which holds `{{ $v }}` as written.
 
 ## Emphasis and strong
 
@@ -997,7 +1015,9 @@ A braced form is a mark between braces. It works inside a word. The node names a
 
 **C2-I-062** A replacement is a deletion with an insertion glued to it. It is two nodes. There is no arrow form: `~>` is text, and the braced tilde is always strike.
 
-**C2-I-063** `{#` opens an editorial comment that closes at the first `#}` in the content. Its content is literal: no escape and no form is read in it, and it holds at least one character. It is an atom. The first `#}` decides: where it stands directly behind `{#`, there is no comment and the opener is text.
+**C2-I-063** `{#` opens an editorial comment that closes at the first `#}` in the content. Its content is literal: no escape and no form is read in it, and it holds at least one character. It is an atom and a host: a glued attribute block attaches to it (C2-I-036). The first `#}` decides: where it stands directly behind `{#`, there is no comment and the opener is text.
+
+Revision metadata is a convention, not a rule. A revision is annotated with the keys `author`, a name or an address as written, and `datetime`, a time in ISO 8601, on an insertion, a deletion or an editorial comment: `{+12+}{author=Ann datetime=2026-11-20T10:00Z}`. The key is `datetime`, not `time`, which names a span element (C2-H-075). On an insertion and a deletion, `cite` is the URL of a text that explains the change, as in HTML, and no author; the name is not core (C2-H-076), so on any other node it is an ordinary attribute. A replacement is two nodes (C2-I-062), so each side carries its own block. A comment in a word processor covers a range and an editorial comment is a point, so an import that reads a ranged comment reports the lost range (C2-M-113). HTML output and import map these keys under C2-H-210 and C2-M-044.
 
 A span no longer shields its content: a delimiter inside a braced span can close a span that opened outside it. An author escapes that delimiter.
 
@@ -1796,7 +1816,7 @@ Example 119 (unverified)
 
 **C2-I-088** A footnote reference with no definition renders its brackets, the caret and its label as literal text (C2-I-085). The attribute blocks glued to it follow as C2-I-085 says, in the fixed order: `[^x]{.c}{#i}` gives `<p>[^x]{#i .c}</p>`, where 0.1 wrote them as typed (U-207). Lint reports the reference with `unresolved-footnote`.
 
-**C2-I-089** `^[` opens an inline footnote that closes at its matching bracket on the bracket stack. Its content is inline content, in which `[^` opens no footnote reference and `^[` no inline footnote, at any depth: in both the caret is text and the bracket an ordinary bracket, so `[^1]` and `^[b]` there are text and `[^1](u)` is a link. Unclosed, the two characters are text.
+**C2-I-089** `^[` opens an inline footnote that closes at its matching bracket on the bracket stack. Its content is inline content, in which `[^` opens no footnote reference and `^[` no inline footnote, at any depth: in both the caret is text and the bracket an ordinary bracket, so `[^1]` and `^[b]` there are text and `[^1](u)` is a link. Unclosed, the two characters are text. A note that would close only because a caret pair inside it opens is text, and that caret pair is an ordinary bracket.
 
 The note of the inline footnote holds `[^1]` as text, so the document has one note, and the definition of `1`, which nothing else uses, writes nothing (C2-I-089).
 
@@ -1886,11 +1906,13 @@ These four forms start with a sigil: the at-sign for a mention, `#` for a tag, `
 
 **C2-I-091** The name is ASCII and is the longest run that fits its shape. A sigil with no such name is text, and so is whatever follows a name.
 
-**C2-I-092** The name of a mention or a tag is one or more runs of letters, digits, `_` and `-`, joined by single dots, and holds at least one letter. It does not end with a dot or a hyphen: a trailing one is text behind the name.
+**C2-I-092** The name of a mention or a tag is one or more runs of letters, digits, `_` and `-`, joined by single dots, and holds at least one letter. It does not end with a dot or a hyphen: a trailing one is text behind the name. Where the longest run of letters, digits, `_`, `-` and `.` behind the sigil, taken before a trailing dot or hyphen is removed, is directly followed by a character of the Unicode letter, number or mark class, the sigil starts no form: the sigil and the run are text. So `#größe`, `#tag-é` and `@josé` hold no tag and no mention, and a decomposed accent is never cut from its letter; an emoji is in none of the three classes, so `#tag😀` is the tag `#tag`.
 
 **C2-I-093** A symbol is `:`, a name and `:`. The name is a letter, a digit, `+` or `-`, then letters, digits, `_`, `+` and `-`. It does not end with a hyphen.
 
-**C2-I-094** An inline extension is `:`, a name, `[`, content and the matching `]`. The name is a letter or `_`, then letters, digits, `_` and `-`, and the bracket is glued to it. The content is inline content. Unclosed, the form is text.
+**C2-I-094** An inline extension is `:`, a name, `[`, content and the matching `]`. The name is a letter or `_`, then letters, digits, `_` and `-`, and does not end with `_` or `-`; the bracket is glued to it. The content is inline content. Unclosed, the form is text.
+
+**Exception C2-I-129** An inline extension does not start directly behind a colon, unless that colon is a backslash escape. So `std::vec[0]` and `::name[x]` hold no extension, and `\::name[x]` holds the extension `name` behind a literal colon. A braced comment between the two colons counts as nothing (C2-I-026).
 
 **C2-I-095** A mention, a tag and a symbol are atoms. An inline extension is a bracket construct.
 
@@ -1986,6 +2008,22 @@ Example 87 (unverified)
 
 :::
 
+An extension name does not end with a hyphen or an underscore, and an extension does not start behind a colon. A backslash before the first colon leaves the second one free (C2-I-094, C2-I-129).
+
+Example 132 (unverified, C2-I-094, C2-I-129)
+
+::: compare
+
+```carve
+std::vec[0] and ::name[x] and \::name[x] and :a-[x] and :a_b[x]
+```
+
+```html
+<p>std::vec[0] and ::name[x] and :<span class="ext-name">x</span> and :a-[x] and <span class="ext-a_b">x</span></p>
+```
+
+:::
+
 ## Cross-references
 
 **C2-I-096** `</#`, an id and `>` form a cross-reference. The id is one or more characters without `>`, a space and a line break. It is an atom.
@@ -2037,7 +2075,7 @@ See </#intro> and </#Intro> and </#intro>{.c}
 
 An abbreviation definition is a block line (C2-B-084). Its effect is inline.
 
-**C2-I-098** Each occurrence of a defined term in the ordinary text of the inline flow, at any depth of markup, is an abbreviation node that carries the expansion.
+**C2-I-098** Each occurrence of a defined term in the ordinary text of the inline flow, at any depth of markup, is an abbreviation node that carries the expansion. One parse has a budget for these copies, with the numbers of C2-H-201: `derived_text_bytes` of `data/limits.json`, 1,000,000 bytes, or `derived_text_factor`, 8, times the length of the source it parsed in UTF-8 bytes, whichever is more. The nodes draw on it in document order, each costing the UTF-8 byte length of its expansion. A node whose cost is more than what remains draws nothing and carries no `expansion`; a later node that fits what remains still draws on it. The definition holds the expansion once (C2-A-079), and the parse reports nothing for a node without it. The budget is the parse's own: a render resolves the expansion again under the budget of C2-H-201.
 
 **C2-I-099** A term matches only as a whole word: the character on each side is absent or is not a word character. An element edge is no boundary of its own. An atom is a boundary, and so are the edges of an inline footnote; a braced comment is transparent (C2-I-026), so in `HTML{%x%}s` the term does not match.
 
@@ -2164,7 +2202,7 @@ Smart typography reads the text that the scan left as text and never reads insid
 
 **C2-I-104** A straight quote, `"` or `'`, is read from its two neighbors alone, as C2-I-117 defines them: the characters of the same text on each side of it. A mark of a delimiter, a bracket that belongs to a construct and an atom are no neighbors, and a braced comment is transparent (C2-I-026). A no-break space and a hard break are whitespace (C2-I-011, C2-I-102). A quote opens when the neighbor before it is whitespace or opening punctuation, or when it has none because the quote stands at the start of the content or directly behind an opening mark or bracket. Otherwise it closes, also directly behind a closing mark, a closing bracket or an atom. Opening punctuation is one of `(`, `[`, `{`, `=`, `:`, `“` and `‘`, or a straight quote that opens. No quote looks past its neighbors and none depends on another quote that is not its neighbor: quotes do not pair, so an opening quote without a closing quote stays an opening quote.
 
-**Exception C2-I-105** A single quote before an ASCII digit closes, also where C2-I-104 would open it. A single quote between two word characters closes by C2-I-104. Both are the apostrophe, which has the kind and the glyph of a closing single quote.
+**Exception C2-I-105** A single quote before an ASCII digit closes, also where C2-I-104 would open it. A single quote between two word characters closes by C2-I-104. Both are the apostrophe, a node of the kind `apostrophe` with the glyph `’` (U+2019), which is no quote mark: a locale changes the glyphs of the quotes and not that of the apostrophe (C2-X-075). Any other single quote that closes is a closing single quote.
 
 Where the guess is wrong, the author types the curly character.
 
@@ -2509,19 +2547,19 @@ There is no fixed budget for the inline chapter.
 |---|---|---|---|---|
 | Preliminaries | 10 | 0 | 3 | 4 |
 | Backslash escapes | 4 | 0 | 2 | 0 |
-| Code spans | 5 | 0 | 3 | 1 |
+| Code spans | 5 | 0 | 2 | 2 |
 | Math spans | 1 | 0 | 1 | 1 |
 | Raw inline | 1 | 0 | 2 | 1 |
 | Comments | 4 | 1 | 4 | 2 |
-| Attribute blocks | 12 | 2 | 7 | 5 |
-| The opening brace | 1 | 0 | 3 | 1 |
+| Attribute blocks | 12 | 2 | 7 | 6 |
+| The opening brace | 2 | 0 | 3 | 1 |
 | Emphasis and strong | 8 | 3 | 7 | 6 |
 | Braced delimiters | 9 | 1 | 6 | 4 |
 | Spans | 1 | 0 | 2 | 0 |
 | Links and images | 12 | 1 | 6 | 2 |
 | Reference resolution | 13 | 3 | 5 | 17 |
 | Footnotes | 3 | 0 | 1 | 2 |
-| Mention, tag, symbol and inline extension | 6 | 0 | 3 | 3 |
+| Mention, tag, symbol and inline extension | 7 | 1 | 3 | 4 |
 | Cross-references | 2 | 0 | 1 | 1 |
 | Abbreviations | 3 | 1 | 1 | 0 |
 | Citations | 1 | 0 | 0 | 1 |
@@ -2530,9 +2568,9 @@ There is no fixed budget for the inline chapter.
 | The depth limit | 1 | 0 | 0 | 3 |
 | The fallback rule | 2 | 0 | 2 | 0 |
 | The display math line | 1 | 0 | 1 | 0 |
-| **Total** | **109** | **14** | **70** | **61** |
+| **Total** | **111** | **15** | **69** | **64** |
 
-The chapter has 109 clauses, 14 of them exceptions, and 131 examples. The clause count includes the exceptions. Freeze candidate 4 deleted C2-I-027, C2-I-037, C2-I-038, C2-I-044, C2-I-054 and C2-I-065, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-I-022, C2-I-041 and C2-I-045, whose rule other clauses state or give; their ids are not reused.
+The chapter has 111 clauses, 15 of them exceptions, and 133 examples. The clause count includes the exceptions. Freeze candidate 4 deleted C2-I-027, C2-I-037, C2-I-038, C2-I-044, C2-I-054 and C2-I-065, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-I-022, C2-I-041 and C2-I-045, whose rule other clauses state or give; their ids are not reused.
 
 For comparison, counted with the rubric of the inline review (one atomic statement per rule):
 
