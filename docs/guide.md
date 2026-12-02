@@ -11,8 +11,8 @@ The `main` branch runs the Carve 0.2 engine (`@markup-carve/carve` from carve-js
 
 ## Tools
 
-- `carve_lint` checks a document and returns precise, structured warnings.
-- `carve_diagnose_and_fix` previews safe fixes, applies selected fix IDs, and returns an undo patch; ambiguous repairs remain writer-review items.
+- `carve_lint` checks a document and returns precise, structured warnings. Pass `upgrade: true` to also report the migration notices for text written for Carve 0.1, such as `thematic-break-spelling` (C2-W-156); they are off by default.
+- `carve_diagnose_and_fix` previews safe fixes, applies selected fix IDs, and returns an undo patch; ambiguous repairs remain writer-review items. It takes the same `upgrade` input.
 - `carve_format` produces canonical Carve and reports rendering losses. Pass `alignTables: true` to pad table cells so each column lines up. A GFM separator row is an ordinary row in 0.2; `carve_upgrade` turns it into `|=` header cells.
 - `carve_render` renders HTML, and Markdown, plain text and ANSI through the
   engine's exports (`@markup-carve/carve/export`). Extensions: `tabs`,

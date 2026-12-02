@@ -122,6 +122,21 @@ describe('MCP server', () => {
     expect(entry.contents[0]).toMatchObject({ text: expect.stringContaining('Before (0.1)') });
   });
 
+  it('reports migration notices only when upgrade is set', async () => {
+    const server = await createServer();
+    const client = new Client({ name: 'test-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    closeables.push(client, server);
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+
+    const rules = (result: { structuredContent?: unknown }) => (result.structuredContent as { warnings: Array<{ rule: string }> }).warnings.map(({ rule }) => rule);
+    const source = 'a\n\n---\n';
+    expect(rules(await client.callTool({ name: 'carve_lint', arguments: { source } }))).toEqual([]);
+    expect(rules(await client.callTool({ name: 'carve_lint', arguments: { source, upgrade: true } }))).toEqual(['thematic-break-spelling']);
+    expect(rules(await client.callTool({ name: 'carve_diagnose_and_fix', arguments: { source } }))).toEqual([]);
+    expect(rules(await client.callTool({ name: 'carve_diagnose_and_fix', arguments: { source, upgrade: true } }))).toEqual(['thematic-break-spelling']);
+  });
+
   it('returns an MCP tool error for oversized input', async () => {
     const server = await createServer();
     const client = new Client({ name: 'test-client', version: '1.0.0' });

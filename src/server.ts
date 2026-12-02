@@ -443,22 +443,22 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
   if (toolEnabled(toolProfile, 'carve_lint')) server.registerTool('carve_lint', {
     title: 'Lint Carve',
     description: 'Check Carve source for author-facing problems and silent degradation.',
-    inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), ...includeSettings }),
+    inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), upgrade: z.boolean().default(false), ...includeSettings }),
     outputSchema: lintOutput,
     annotations: readOnly,
-  }, safe('carve_lint', observe, ({ source: document, platforms, includeRootIndex, sourcePath }) => {
-    const output = lint(document, platforms, includeScope(workspace, { includeRootIndex, sourcePath }));
+  }, safe('carve_lint', observe, ({ source: document, platforms, upgrade, includeRootIndex, sourcePath }) => {
+    const output = lint(document, platforms, includeScope(workspace, { includeRootIndex, sourcePath }), upgrade);
     return { ...output, warnings: output.warnings.map((warning) => ({ ...warning, resourceUri: `carve://lint-rules/${warning.rule}` })) };
   }));
 
   if (toolEnabled(toolProfile, 'carve_diagnose_and_fix')) server.registerTool('carve_diagnose_and_fix', {
     title: 'Diagnose and fix Carve',
     description: 'Diagnose Carve source, propose bounded fixes, and optionally apply selected safe fix IDs with forward and undo patches. Writer-review fixes are never applied automatically.',
-    inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), applyFixIds: z.array(z.string()).max(100).default([]) }).strict(),
+    inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), applyFixIds: z.array(z.string()).max(100).default([]), upgrade: z.boolean().default(false) }).strict(),
     outputSchema: diagnosticFixOutput,
     annotations: readOnly,
-  }, safe('carve_diagnose_and_fix', observe, ({ source: document, platforms, applyFixIds }) => {
-    const output = diagnoseAndFix(document, platforms, applyFixIds);
+  }, safe('carve_diagnose_and_fix', observe, ({ source: document, platforms, applyFixIds, upgrade }) => {
+    const output = diagnoseAndFix(document, platforms, applyFixIds, upgrade);
     return { ...output, warnings: output.warnings.map((warning) => ({ ...warning, resourceUri: `carve://lint-rules/${warning.rule}` })) };
   }));
 
