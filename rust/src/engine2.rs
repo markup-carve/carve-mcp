@@ -353,8 +353,10 @@ pub(crate) fn lint_warnings(
     source: &str,
     platforms: &[&str],
     scope: Option<(&Path, Option<&str>)>,
+    upgrade: bool,
 ) -> Result<Vec<Value>, String> {
     let mut options = api::LintOptions {
+        upgrade,
         platforms: platforms
             .iter()
             .map(|platform| (*platform).to_string())

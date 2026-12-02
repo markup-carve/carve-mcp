@@ -183,11 +183,11 @@ export function directiveSpan(text: string, line: number, column: number): { sta
  * A finding inside an included file carries that file's root-relative `file`;
  * its positions are in that file.
  */
-export function lintWithIncludes(source: string, scope: IncludeScope, platforms: readonly LintPlatform[]): IncludedLintWarning[] {
+export function lintWithIncludes(source: string, scope: IncludeScope, platforms: readonly LintPlatform[], upgrade = false): IncludedLintWarning[] {
   const includes = includeConfig(scope);
   const read = textReader(scope, source);
   const parsed = parseTreeWithDiagnostics(source, { includes });
-  const linted = lintDiagnostics(source, platforms, includes);
+  const linted = lintDiagnostics(source, platforms, includes, upgrade);
   // lint already reports some include findings itself; add only the parse findings it lacks.
   const key = (entry: Diagnostic) => `${entry.code}\0${entry.file ?? ''}\0${entry.range?.startOffset ?? ''}\0${entry.range?.endOffset ?? ''}`;
   const seen = new Set(linted.map(key));

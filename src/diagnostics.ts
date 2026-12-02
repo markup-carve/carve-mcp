@@ -32,9 +32,9 @@ function applyEdits(source: string, edits: Array<{ start: number; end: number; r
   return bytes.toString('utf8');
 }
 
-export function diagnoseAndFix(source: string, platforms: LintPlatform[] = [], applyFixIds: string[] = []) {
+export function diagnoseAndFix(source: string, platforms: LintPlatform[] = [], applyFixIds: string[] = [], upgrade = false) {
   if (applyFixIds.length > 100) throw new Error('applyFixIds must contain at most 100 items.');
-  const diagnosed = lint(source, platforms);
+  const diagnosed = lint(source, platforms, undefined, upgrade);
   const unclosedCount = diagnosed.warnings.filter(({ rule }) => rule === 'unclosed-container-fence').length;
   const fixes = diagnosed.warnings.map((warning, index) => {
     const id = `${warning.rule}:${warning.start}:${warning.end}:${index}`;
@@ -54,7 +54,7 @@ export function diagnoseAndFix(source: string, platforms: LintPlatform[] = [], a
   const unavailable = selected.find((fix) => !fix.edit);
   if (unavailable) throw new Error(`Fix ${unavailable.id} requires writer review and cannot be applied automatically.`);
   const value = applyEdits(source, selected.flatMap((fix) => fix.edit ? [fix.edit] : []));
-  const remaining = lint(value, platforms);
+  const remaining = lint(value, platforms, undefined, upgrade);
   if (selected.length > 0 && remaining.warningCount > diagnosed.warningCount) throw new Error('Selected quick fixes made diagnostics worse; refusing the patch.');
   return {
     valid: diagnosed.valid,

@@ -18,8 +18,9 @@
   },
   {
     "name": "colspan continuation",
-    "canonical": "| a | longer |\n| < | c |\n+ x | y |\n",
-    "aligned": "| a | longer |\n| < | c      |\n+ x | y      |\n"
+    "canonical": "| a | longer |\n| \\< | c |\n+ x | y |\n",
+    "aligned": "| a  | longer |\n| \\< | c      |\n+ x  | y      |\n",
+    "note": "Carve 0.2: a `<` in the first column joins no cell, so it is text and the writer escapes it (C2-W-063)."
   },
   {
     "name": "rowspan continuation",

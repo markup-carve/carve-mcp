@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Copy the Carve 0.2 specification documents, lint catalog and upgrade map
-// from a markup-carve/carve checkout of `next2` into resources/spec-0.2/.
+// from a markup-carve/carve checkout of `main` into resources/spec-0.2/.
 // Usage: node scripts/sync-spec-resources.mjs <carve checkout> [--check]
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
@@ -26,7 +26,7 @@ for (const name of docs) {
   }
 }
 files.set('rules.json', `${JSON.stringify({ commit, rules }, null, 1)}\n`);
-files.set('SOURCE.json', `${JSON.stringify({ repository: 'markup-carve/carve', branch: 'next2', commit, documents: docs }, null, 2)}\n`);
+files.set('SOURCE.json', `${JSON.stringify({ repository: 'markup-carve/carve', branch: 'main', commit, documents: docs }, null, 2)}\n`);
 
 if (flag === '--check') {
   const stale = [...files].filter(([name, text]) => !existsSync(new URL(name, target)) || readFileSync(new URL(name, target), 'utf8') !== text);

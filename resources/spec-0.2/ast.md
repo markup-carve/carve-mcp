@@ -24,7 +24,7 @@ Conventions:
 
 **C2-A-002** Spelling that changes neither is not in the tree. It is recorded in the source-layout sidecar (`source-layout.md`).
 
-**C2-A-003** Source layout, node identity, annotation ranges and provenance are sidecars: each is returned only when the caller asks, validates against its own schema, addresses nodes by RFC 6901 pointers into the tree it came with, and is never placed inside the tree.
+**C2-A-003** Source layout and annotation ranges are sidecars: each validates against its own schema, addresses nodes by RFC 6901 pointers into the tree it came with, and is never placed inside the tree. `parseWithLayout` returns source layout when asked; a caller supplies annotation ranges to a tree reader when it wants their checks.
 
 **C2-A-004** Two documents that differ only in sidecar content are the same document.
 
@@ -57,9 +57,11 @@ Conventions:
 
 **C2-A-012** At a storage or process boundary the tree travels inside an envelope with `astVersion` and `document`, and optionally `vocabulary` and `extensions`. An in-memory handoff and `carve ast` without `--envelope` use the bare tree. `vocabulary` is an object. An envelope field other than `astVersion`, `document`, `vocabulary` and `extensions` is refused, as an unknown field of a node is (C2-A-028).
 
-**C2-A-013** The envelope and its `document` carry equal `astVersion` strings, and a reader refuses a pair that differs. The envelope does not change the tree.
+**C2-A-013** The envelope and its `document` carry equal `astVersion` strings, and a reader refuses a pair that differs. `decodeTree` of an envelope returns its `document` with each envelope declaration whose name the root lacks appended to the root's `extensions`, after the root's own, in envelope order.
 
-**C2-A-217** `encodeTree` writes the JSON text of the JSON Canonicalization Scheme (RFC 8785): no whitespace, the members of every object in ascending order of their names compared as UTF-16 code units, and each string and number in the one spelling that scheme gives. So one tree has one encoding in every engine, and its `treeFingerprint` (C2-T-046) agrees across engines. A reader does not depend on that order: `decodeTree` reads the members of an object in any order (C2-A-188).
+**C2-A-217** `encodeTree` writes the JSON text of the JSON Canonicalization Scheme (RFC 8785): no whitespace, the members of every object in ascending order of their names compared as UTF-16 code units, and each string and number in the one spelling that scheme gives. So one tree has one encoding in every engine, and its `treeFingerprint` (C2-T-046) agrees across engines. A reader does not depend on that order: `decodeTree` reads the members of an object in any order (C2-A-188). The numbers it writes are those of C2-A-219.
+
+**C2-A-219** A number in a tree, in any field and in opaque `props`, `data` and payload values, is a finite IEEE 754 binary64 value, and C2-A-217 writes it in the spelling RFC 8785 gives, the shortest that reads back as that value, with `-0` written `0`. A reader of JSON text takes the binary64 value nearest to each number and refuses the number, at its path, when there is no finite one or its spelling does not denote the same number as the text; a supplied tree with a number that is no finite binary64 value is refused too. So `1.0`, `1E2` and `-0` are read and written as `1`, `100` and `0`, and `9007199254740993`, `0.10000000000000000001`, `2e-324` and `1e400` are refused. Every number a reader accepts keeps its value through `encodeTree`.
 
 ```json
 {
@@ -121,7 +123,7 @@ Conventions:
 
 **C2-A-038** `attrs.id` holds only an id the author wrote. A generated heading id is not stored there (C2-A-134).
 
-**C2-A-039** `attrs.id` is an anchor in the document. For a duplicate id the first node in document order wins, and the producer reports each later one with the rule `duplicate-id`, whatever the node type. An id in the view of an extension node that resolution does not visit (C2-X-032) is no anchor and is not compared.
+**C2-A-039** `attrs.id` is an anchor in the document. For a duplicate id the first node in document order wins, and the producer reports each later one with the rule `duplicate-id`, whatever the node type. An id in the view of an extension node that resolution does not visit (C2-X-032) is no anchor and is not compared. An id in `frontmatter.attrs` is no anchor either: it takes part in the duplicate check, but it is a lookup key only (C2-A-218).
 
 ```json
 {
@@ -152,11 +154,13 @@ Conventions:
 
 **C2-A-048** `raw_block.value` follows the same rules as `code_block.value`.
 
-**C2-A-049** `frontmatter` is the first child when present, of the document or of an include whose selection takes the frontmatter of its file (C2-N-021). It carries `format`, which is the word on its opener or `"yaml"` when there is none, and `value`, the text between the delimiters as written, which ends with a line break after its last line also where the block is unclosed and the source ends there without one (C2-A-046). A producer does not publish parsed keys in its place.
+**C2-A-049** A leading `frontmatter` is the first child of the document or of an include whose selection takes it; later metadata blocks are `frontmatter` nodes at their source positions among top-level document or include children (C2-B-232, C2-N-021). It carries `format`, which is the word on its opener or `"yaml"` when there is none, and `value`, the text between the delimiters as written, which ends with a line break after its last line also where the block is unclosed and the source ends there without one (C2-A-046). A producer does not publish parsed keys in its place. It may carry `attrs` from directly preceding attribute lines, and its `pos` begins at the first such line (C2-A-148). A reader accepts it at any position among top-level document or include children, but refuses it inside another block.
+
+**C2-A-218** An id in `frontmatter.attrs` participates in the duplicate-id check, but is a lookup key only. It is no rendered link or cross-reference target (C2-H-070, C2-I-096).
 
 ## Node types
 
-Contract 2.0 as drafted on `next-ast2` has 75 node types. This document has 73: `escaped_text`, `critic_substitution`, `cell_wrap` and `figure` are gone, and `line` and `include` are new.
+Contract 2.0 as drafted on `next-ast2` has 75 node types. This document has 75: `escaped_text`, `critic_substitution`, `cell_wrap` and `figure` are gone, and `line`, `include`, `snippet_definition` and `snippet_use` are new.
 
 **C2-A-050** The node types are those of the table below. A tree that holds any other core `type` is refused (C2-A-018).
 
@@ -191,7 +195,7 @@ The table is written from the schema. "blocks" and "inlines" mean any block node
 | `figure_group` | block | blocks | `caption`? |
 | `footnote` | top level | blocks | `key`, `namespace` |
 | `footnote_ref` | inline | none | `number`?, `key`, `namespace` |
-| `frontmatter` | top level, first child; first child of an `include` | none | `format`, `value` |
+| `frontmatter` | top level, among children of a document or an `include` | none | `format`, `value` |
 | `hard_break` | inline | none | none |
 | `heading` | block | inlines | `level`, `generatedId`? |
 | `highlight` | inline | inlines | none |
@@ -200,6 +204,7 @@ The table is written from the schema. "blocks" and "inlines" mean any block node
 | `inline_extension` | inline | inlines | `name`; when `name` is qualified also `version`, `fallback`, `props`?, `slots`?, `payload`?, `resourceIds`?, `source`? (C2-A-124) |
 | `inline_footnote` | inline | inlines | `number`? |
 | `insert` | inline | inlines | none |
+| `leaf_extension` | block | inlines | `name` |
 | `line` | `line_block` | inlines | none |
 | `line_block` | block | `line`, `comment` | none |
 | `link` | inline | inlines | `href`?, `tooltip`?, `targetKind`?, `key`?, `namespace`?, `refForm`? |
@@ -218,6 +223,8 @@ The table is written from the schema. "blocks" and "inlines" mean any block node
 | `section` | block | blocks | `level`? |
 | `small_caps` | inline | inlines | none |
 | `smart_punctuation` | inline | none | `kind`, `glyph`, `source` |
+| `snippet_definition` | top level | inlines | `name` |
+| `snippet_use` | block, inline | none | `name`, `mode` |
 | `soft_break` | inline | none | none |
 | `span` | inline | inlines | none |
 | `strike` | inline | inlines | none |
@@ -337,11 +344,15 @@ The comment of a comment-only line belongs to the open leaf, if any, or else to 
 
 **C2-A-080** Definitions are nodes with a position, so document order decides which of two definitions wins: the first one (C2-B-085).
 
+**C2-A-220** A `snippet_definition` carries `name`, the snippet name of its marker without the `$` (C2-B-236), and `children`, the inline content of its value, which is never empty. It may carry `attrs` with classes and key-value pairs, never an `id`: the schema refuses `attrs.id` on it (C2-A-018). It stands where the other definitions stand, among the top-level children of a document or an include.
+
+**C2-A-221** A `snippet_use` carries `name` and `mode`, `inline` or `block`, and no `children`, `attrs` or resolution field: its copy exists only in the render view (C2-N-091). Its `mode` matches its slot, `inline` in a list of inline nodes and `block` in a list of blocks, and a reader refuses a mismatch with `CarveTreeError` at the node (C2-A-018). A `table_cell` of a supplied tree that holds blocks may hold a block use; a parsed table never does (C2-B-237).
+
 ### Figures and captions
 
 **C2-A-081** A caption is a `caption` node with block `children` and an optional inline `short`. A producer does not derive `short` from the full caption.
 
-**C2-A-082** In 0.2 a caption attaches to an image, a table, a code block, a quote, a math block or a figure group (C2-B-147). Each of them carries its caption in its own `caption` slot: the `paragraph` of a block image or a math block, the `code_block`, the `block_quote`, the `table` and the `figure_group`. The parser makes no wrapper. A reader refuses a `caption` on a paragraph whose `role` is neither `image` nor `math`. The comment of a comment-only line between a block and its caption (C2-B-137) is placed by C2-B-138: below a block image or a math block it is a child of that paragraph, which is still open, and below a quote a child of the quote's open leaf or of the quote. For a figure group it is the last child of the group, and for a table the last child of the table. Below a code block, which holds no children, it is the sibling after the block (C2-A-145).
+**C2-A-082** In 0.2 a caption attaches to an image, a table, a code block, a quote, a math block or a figure group (C2-B-147). Each of them carries its caption in its own `caption` slot: the `paragraph` of a block image or a math block, the `code_block`, the `block_quote`, the `table` and the `figure_group`. The parser makes no wrapper. A reader refuses a `caption` on a paragraph whose `role` is neither `image` nor `math`. The comment of a comment-only line between a block and its caption (C2-B-137) is placed by C2-B-138: below a block image or a math block it is a child of that paragraph, which is still open, and below a quote a child of the quote's open leaf or of the quote. For a figure group it is the last child of the group, and for a pipe table the last child of the table. Below a code block, which holds no children, it is the sibling after the block (C2-A-145). Below a delimited table, whose closing fence stands before the comment line and which holds no comment children, it is likewise the sibling after the table (C2-A-145).
 
 **C2-A-084** A `figure_group` carries block `children` in source order and an optional `caption`, the caption of the group. Its panels are the tables among its children, and the image paragraphs, code blocks, quotes and math blocks among them that carry a caption; there is no separate panel list.
 
@@ -358,7 +369,7 @@ The comment of a comment-only line belongs to the open leaf, if any, or else to 
 
 ### Tables
 
-**C2-A-086** A `table` carries `children` that are `table_head`, `table_body` and `table_foot` nodes, and after them the comment of a comment-only line that stands below the last row and not before a continuation of that row, with or without a caption below it (C2-A-082). The groups stand in this order: at most one `table_head`, then the `table_body` nodes, then at most one `table_foot`, and a reader refuses another order or count. Each group holds `table_row` nodes and each row holds `table_cell` nodes. There is no flat row list and no count object. The comment of a comment-only line between two rows (C2-B-137) is a `comment` node among the rows of its group, at its place in source order. It belongs to the group of the row above it, so a comment between the last head row and the first body row is the last child of the head. A `table_head` and a `table_foot` admit a `comment` among their rows as a `table_body` does. The trailing line comment of a row (C2-B-167) is a `comment` node at the place that a comment-only line directly below that row would take: among the rows of the row's group, directly after the row, or, after the last row of the table, as the comment after the groups. The row then ends at its closing pipe or its row attribute, and the comment spans from the first space before its `%%` to the line ending (C2-A-151). For `| 1 | 2 | %% note`, a line feed and `| 3 | 4 |`, the body holds the first row, the comment `note` and the second row, and the first row spans offsets 0 to 9. A comment between a row and its continuation row (C2-B-175), as a comment-only line or as the trailing comment of the row, belongs to the row's group, directly after the row, because the continuation is part of that row (C2-B-184); a continued row has no `pos` (C2-A-158), so the comment overlaps no sibling. For `| a |`, `%% x` and `+ b |` on three lines, the body holds the row `a b` and then the comment `x`, and the table holds no comment after its groups.
+**C2-A-086** A `table` carries `children` that are `table_head`, `table_body` and `table_foot` nodes, and, in a pipe table, after them the comment of a comment-only line that stands below the last row and not before a continuation of that row, with or without a caption below it (C2-A-082). The groups stand in this order: at most one `table_head`, then the `table_body` nodes, then at most one `table_foot`, and a reader refuses another order or count. Each group holds `table_row` nodes and each row holds `table_cell` nodes. There is no flat row list and no count object. The comment of a comment-only line between two rows (C2-B-137) is a `comment` node among the rows of its group, at its place in source order. It belongs to the group of the row above it, so a comment between the last head row and the first body row is the last child of the head. A `table_head` and a `table_foot` admit a `comment` among their rows as a `table_body` does. The trailing line comment of a row (C2-B-167) is a `comment` node at the place that a comment-only line directly below that row would take: among the rows of the row's group, directly after the row, or, after the last row of the table, as the comment after the groups. The row then ends at its closing pipe or its row attribute, and the comment spans from the first space before its `%%` to the line ending (C2-A-151). For `| 1 | 2 | %% note`, a line feed and `| 3 | 4 |`, the body holds the first row, the comment `note` and the second row, and the first row spans offsets 0 to 9. A comment between a row and its continuation row (C2-B-175), as a comment-only line or as the trailing comment of the row, belongs to the row's group, directly after the row, because the continuation is part of that row (C2-B-184); a continued row has no `pos` (C2-A-158), so the comment overlaps no sibling. For `| a |`, `%% x` and `+ b |` on three lines, the body holds the row `a b` and then the comment `x`, and the table holds no comment after its groups.
 
 **C2-A-088** The partition of a table into head, body and foot is held by its groups alone: the `table_head`, `table_body` and `table_foot` nodes and the rows each holds. No node carries a count of head rows. `rowHeadColumns` of a `table_body` is the number of its leading columns whose cells are row headers (C2-B-230). A `header-rows` attribute that set the partition is spelling, recorded in the layout sidecar (C2-L-057), so a pipe table and a delimited table with the same cells in the same groups are equal trees (C2-L-023).
 
@@ -370,7 +381,7 @@ The comment of a comment-only line belongs to the open leaf, if any, or else to 
 
 **C2-A-093** A supplied count that contradicts an authored `span` mark is refused; a parser derives counts from marks according to C2-B-172 to C2-B-174. A `rowspan` that reaches past the last row of its cell's group, head, body or foot, is refused too, since no span crosses a group (C2-B-174). The mark decides the effective span, and counts without a mark describe an imported span. Column `align` is authored and `resolvedAlign` is derived under C2-A-089 and C2-B-213.
 
-**C2-A-094** A continuation row leaves no node and no field. Each fragment is read as inline content by itself, and the cell holds the nodes of its fragments in order with one space of ordinary text between two fragments (C2-B-184). Where the row broke is spelling and is in the sidecar.
+**C2-A-094** A continuation row leaves no node and no field. Each fragment is read as inline content by itself, and the cell holds the nodes of its fragments in order with one space of ordinary text between two fragments (C2-B-184). Where the row broke is spelling and is in the sidecar. In a cell that covers several grid positions the fragments stand in the order of C2-B-184, position by position, and not in source order.
 
 **C2-A-095** A table has no field for the widths of a separator row, since 0.2 has no such row; no field for the kind of source content of a cell, since `cell_paragraph` says it; no field for whether it was written as a pipe table or a delimited table, which is spelling; and no field for whether the source spelled a column, which its `align` and `width` say (C2-B-211, C2-B-212).
 
@@ -462,7 +473,7 @@ The comment of a comment-only line belongs to the open leaf, if any, or else to 
 
 **C2-A-114** A link or image may carry `targetKind` (`url`, `wiki`, `doc` or `xref`) for a target that is not a URL.
 
-**C2-A-115** An `image` may carry `alt`, `decorative`, `tooltip`, `resourceId` and `longDescription`, a list of blocks. `decorative: true` requires `alt` to be absent, and an absent `alt` requires `decorative: true`; a reader refuses either contradictory pair. A parse of Carve source produces no `longDescription` or `decorative` field. A resolved reference takes its tooltip from its definition.
+**C2-A-115** An `image` may carry `alt`, `decorative`, `tooltip`, `resourceId` and `longDescription`, a list of blocks. An image is in one of three states: it has alt text, held in `alt`; its alt text is unknown, with neither `alt` nor `decorative`; or it is decorative, with `decorative: true` and no `alt`. `decorative: true` requires `alt` to be absent, and a reader refuses an image with both, and one with `decorative: false` and no `alt`. A parse of Carve source produces no `longDescription` or `decorative` field. It always produces `alt`, the empty string for `![](x)`, so the unknown state comes only from an import or a supplied tree. A resolved reference takes its tooltip from its definition.
 
 **C2-A-116** An `xref` carries `key`, `namespace`, and optional `display` (`number`, `page`, `title` or `full`); resolution may add `href`. The `display` field records cross-reference display separately from reference spelling. A Carve writer reports `display` as unspellable (C2-I-096). A parsed `xref` always carries the namespace `heading`, read as the namespace of the document's ids, which numbered captions share (C2-H-095): the parse does not know whether the key names a heading or a caption.
 
@@ -486,7 +497,9 @@ The comment of a comment-only line belongs to the open leaf, if any, or else to 
 
 **C2-A-124** A name without a dot is the name of an inline extension written in Carve source when no declared matcher claims it. `:kbd[Ctrl]` gives `"name": "kbd"`, needs no declaration, and its `children` are its fallback. Such a node carries `name`, `children` and the common fields, and a reader refuses any other field on it. A matcher may transform that core node to a qualified extension under C2-X-006.
 
-**C2-A-125** A `block_extension` has a qualified name and a mandatory fallback. A 0.2.0 transform may produce one from a core div or code block under C2-X-008 to C2-X-011. This replaces the earlier phase 6 deferral and the prohibition on produced block extensions.
+**C2-A-125** A `block_extension` has a qualified name and a mandatory fallback. A 0.2.0 transform may produce one from a core div, leaf extension or code block under C2-X-008 to C2-X-011 and C2-X-080. This replaces the earlier phase 6 deferral and the prohibition on produced block extensions.
+
+**C2-A-222** A `leaf_extension` is the block that a leaf extension line gives (C2-B-239). Its `name` is the source name and is never qualified, and its `children` are the label, which may be empty. It carries `name`, `children` and the common fields, and a reader refuses any other field on it. A matcher may transform it to a qualified `block_extension` under C2-X-080.
 
 **C2-A-128** Reading a tree never runs anything in `payload`, `props` or `data`. An application enables active content only through a separate capability outside this contract.
 
@@ -512,7 +525,7 @@ The comment of a comment-only line belongs to the open leaf, if any, or else to 
 
 **C2-A-134** A generated heading id is a resolution result. It is published in the heading field `generatedId` and never in `attrs.id`.
 
-**C2-A-135** The root `stages` list names the resolution stages that ran: `includeExpansion` (C2-N-006), `referenceResolution` and `tableAlignment`. A producer names a stage only when its results are complete. A renderer runs reference resolution and table alignment on every tree it is given and overwrites every result field of `data/ast-results.json` except the fields of `include`: it never reads such a field from the tree, and `stages` lets it skip no stage. The fields of an expanded include are kept (C2-N-075).
+**C2-A-135** The root `stages` list names the resolution stages that ran: `includeExpansion` (C2-N-006), `referenceResolution` and `tableAlignment`. A producer names a stage only when its results are complete. An `abbreviation` that carries no `expansion` because the budget of C2-I-098 is spent leaves `referenceResolution` complete. A renderer runs reference resolution and table alignment on every tree it is given and overwrites every result field of `data/ast-results.json` except the fields of `include`: it never reads such a field from the tree, and `stages` lets it skip no stage. The fields of an expanded include are kept (C2-N-075).
 
 **C2-A-136** A block image is a `paragraph` containing one `image` and any following comment-only lines, with `role: "image"`. A parser sets the role on close (C2-B-157, C2-B-191), and an ordinary paragraph omits it. A wrapped reference label that covers two lines remains ordinary (C2-B-197). The `role` is a tree fact used by equality.
 
@@ -546,7 +559,7 @@ The invariants below are written so that a test can check each one on any tree a
 
 **C2-A-144** A child lies inside its parent: its `startOffset` is not before the parent's and its `endOffset` is not after it. A node without `pos` is skipped, and its children are compared with the nearest ancestor that has one.
 
-**C2-A-145** Siblings are ordered and disjoint: for two nodes `a` before `b` in one node list, `a.endOffset` is not greater than `b.startOffset`. Nodes without `pos` are skipped. Two cases are exempt: the comment of a comment-only line that stands between an attribute line and the block that takes it (C2-B-137) lies inside the span of that block (C2-A-148) and is its sibling before it, and the comment of a comment-only line between a code block and its caption lies inside the span of the code block (C2-A-154) and is its sibling after it (C2-A-082).
+**C2-A-145** Siblings are ordered and disjoint: for two nodes `a` before `b` in one node list, `a.endOffset` is not greater than `b.startOffset`. Nodes without `pos` are skipped. Three comment cases are exempt: the comment of a comment-only line that stands between an attribute line and the block that takes it (C2-B-137) lies inside the span of that block (C2-A-148) and is its sibling before it, the comment of a comment-only line between a code block or a delimited table and its caption lies inside the span of that block (C2-A-154) and is its sibling after it (C2-A-082), and a comment block in a line block that stands between a line and the lazy `%%` line whose comment ends that line (C2-B-024, C2-B-123) lies inside the span of that line and is its sibling after it. In the children of an include with a line, region or section selection, the comparison between a selected block and a definition appended under C2-N-020 or C2-N-031 is exempt too: an appended definition keeps its file position, which may lie before the selected blocks. The selected blocks stay ordered and disjoint among themselves, and so do the appended definitions.
 
 **Exception C2-A-146** Two breaks that meet at one line ending share it, against C2-A-145.
 
@@ -570,7 +583,7 @@ The invariants below are written so that a test can check each one on any tree a
 
 **C2-A-157** Such a node may carry `segments`, a list of ranges in the shape of `pos`, one per source piece in order.
 
-**C2-A-158** In a tree a parser built from source, a node omits `pos` only when it has no source character or when its value is not one contiguous slice of the source (C2-A-156). Nodes with no source character are `table_column`, the `cell_paragraph` of an empty cell and a `line` with no children (C2-A-069). Nodes that are not one slice are a `table_row`, a `table_cell` and a `cell_paragraph` that a continuation row joined, an inline node of such a cell that takes characters from more than one of its pieces, the delimited table cases of C2-A-215, a `text` node merged from pieces that are not adjacent in the source, and the copy of a caption that an expanded code include gives its child, with every node inside it (C2-N-073). Every other node carries `pos`. An empty cell and a cell that holds a span mark span the text between their pipes (C2-A-149), so in `| a | |` the second cell spans offsets 5 to 6. A `caption_number` spans its `#`, and the text on each side of it spans its own characters: for `![i](a.png)`, a line feed and `^ Figure #: cap`, the text `Figure ` spans offsets 14 to 21, the number 21 to 22 and the text `: cap` 22 to 27.
+**C2-A-158** In a tree a parser built from source, a node omits `pos` only when it has no source character or when its value is not one contiguous slice of the source (C2-A-156). Nodes with no source character are `table_column`, the `cell_paragraph` of an empty cell and a `line` with no children (C2-A-069). Nodes that are not one slice are a `table_row`, a `table_cell` and a `cell_paragraph` that a continuation row joined, an inline node of such a cell that takes characters from more than one of its pieces, the delimited table cases of C2-A-215, a `text` node merged from pieces that are not adjacent in the source, and the copy of a caption that an expanded code include gives its child, with every node inside it (C2-N-073). Every other node carries `pos`. An empty cell and a cell that holds a span mark span the text between their pipes (C2-A-149), so in `| a | |` the second cell spans offsets 5 to 6. A `caption_number` spans its `#`, and the text on each side of it spans its own characters: for `![i](a.png)`, a line feed and `^ Figure #: cap`, the text `Figure ` spans offsets 14 to 21, the number 21 to 22 and the text `: cap` 22 to 27. A snippet copy exists only in the render view, and its nodes carry no `pos` (C2-N-092).
 
 **C2-A-159** A node of a tree that was built or imported without Carve source has no position and omits `pos`. The types `section`, `ruby`, `ruby_pair` and `small_caps` have no source spelling and are never positioned by a parser. A block extension transformed from source takes the claimed core node's position.
 
@@ -604,14 +617,17 @@ The invariants below are written so that a test can check each one on any tree a
 
 ## Shapes that Carve source cannot spell
 
-**C2-A-175** An interchange-only shape is a node, a field or a wrapper that only a format bridge or another consumer supplies. A parser never produces one, JSON encoding and decoding keep it, and a Carve writer does not invent syntax for it and reports what it could not write.
+**C2-A-175** An interchange-only shape is a node, a field or a wrapper that only a format bridge or another consumer supplies. A parser never produces one, JSON encoding and decoding keep it, and a Carve writer does not invent syntax for it and reports what it could not write, except a decorative image (C2-W-011).
 
 | Shape | Carve writer | HTML |
 | --- | --- | --- |
 | `caption.short` | omits the field | renders the full caption once |
 | `table_cell.scope` and `headerIds` | reports each field | writes `scope` and `headers` attributes |
 | `image.longDescription` | reports the field | renders its blocks after the image |
-| `image.decorative` | reports the field | writes empty `alt` |
+| `image.decorative: true` | writes empty brackets and reports nothing (C2-W-011) | writes empty `alt` |
+| `image.decorative: false` | reports the field | writes `alt` as given |
+| an `image` with neither `alt` nor `decorative` | writes empty brackets and reports `image-alt-unknown` at the image | writes no `alt` |
+| an `image` with neither `src` nor `key` | writes an empty destination and reports `image-src-unknown` at the image | writes `src=""` (C2-H-080) |
 | `xref.display` | reports the field | uses the default core text |
 | blocks in `table_cell.children` | reports the loss | renders the blocks in the cell |
 | `small_caps` | writes the children | `span` with class `smallcaps` |
@@ -662,7 +678,7 @@ The invariants below are written so that a test can check each one on any tree a
 
 **C2-A-179** A 1.2 tree is first upgraded to the draft shape by the upgrade the draft defines (flat rows to table groups, `items` and `rows` to `children`, `ref` to `key`, `checked` and `taskState` to `task`, and so on; a 1.2 unordered list with no stored bullet character takes `marker: {kind: "bullet", char: "-"}`, and `checked: true` becomes `task: {mark: "x"}` while `checked: false` becomes `task: {mark: " "}`) and then migrated as above.
 
-**C2-A-180** The migration is lossy for spelling by design and reports nothing for it.
+**C2-A-180** The migration is lossy for spelling by design and reports nothing for it. A `migration-loss` entry for a stored fact other than spelling that migration could not preserve has the render-loss channel and severity warning. Its path names that fact in the input tree or envelope.
 
 ## Further clauses
 
@@ -691,7 +707,7 @@ The five facts that C2-B-191 sets when a block closes are tree fields, compared 
 }
 ```
 
-**C2-A-188** A valid tree passes the schema and the reader checks, which are every refusal of this document that the schema does not express. Among them are nesting depth, position ordering and source agreement when source is available, manifest and header-cell id references, the order of the two numbers of an include range (C2-A-181), the order of table groups (C2-A-086), the children of a table cell (C2-A-091), keys that occur once in `keyValues` (C2-A-035), an autolink `text` that differs from its `href` (C2-A-058), the glyph and the source of a smart punctuation node (C2-A-098), names that occur once in a list of extension declarations (C2-A-017), declared `data` keys, envelope version agreement, extension slot names against the declaration, extension fallback depth, metadata field count, annotation ids against a supplied range sidecar, frontmatter that is not the first child (C2-A-049), a span count against its mark (C2-A-093), an extension node inside a qualified fallback (C2-X-022), a qualified extension node without its declaration (C2-A-123) or with another version than its declaration (C2-X-018), and an unknown required extension (C2-A-018). A schema pass alone does not establish validity.
+**C2-A-188** A valid tree passes the schema and the reader checks, which are every refusal of this document that the schema does not express. Among them are nesting depth, position ordering and source agreement when source is available, manifest and header-cell id references, the order of the two numbers of an include range (C2-A-181), the order of table groups (C2-A-086), the children of a table cell (C2-A-091), keys that occur once in `keyValues` (C2-A-035), an autolink `text` that differs from its `href` (C2-A-058), the glyph and the source of a smart punctuation node (C2-A-098), names that occur once in a list of extension declarations (C2-A-017), declared `data` keys, envelope version agreement, extension slot names against the declaration, extension fallback depth, metadata field count, annotation ids against a supplied range sidecar, frontmatter nested below a node other than the document or an include (C2-A-049), a span count against its mark (C2-A-093), an extension node inside a qualified fallback (C2-X-022), a qualified extension node without its declaration (C2-A-123) or with another version than its declaration (C2-X-018), and an unknown required extension (C2-A-018), and a number that does not keep its value as binary64 (C2-A-219). A schema pass alone does not establish validity.
 
 **C2-A-189** A reader refuses a node-shaped object inside opaque `data` or `props`, even when it is nested in a list or object. A node-shaped object is an object whose `type` is the name of a core node type; the rest of the object is not validated. The core walker ignores that data.
 
@@ -705,13 +721,13 @@ The five facts that C2-B-191 sets when a block closes are tree fields, compared 
 
 **C2-A-192** The core HTML renderer ignores all three namespaces. It writes nothing for root metadata `headers`, `footers`, `abstract`, `keywords` or `fields` and reports no notice.
 
-**C2-A-193** A Carve source writer ignores all three namespaces and reports no loss for them, because data is not content. It cannot spell root metadata `headers`, `footers`, `abstract` or `keywords` and reports each under C2-W-011 as `field-unspellable` at the path of that field, as `/metadata/keywords`. It handles `fields` under the frontmatter rule of C2-W-011.
+**C2-A-193** A Carve source writer ignores all three namespaces and reports no loss for them, because data is not content. It cannot spell root metadata `headers`, `footers`, `abstract` or `keywords` and reports each under C2-W-011 as `field-unspellable` at the path of that field, as `/metadata/keywords`. It reports `fields` the same way, also beside a leading frontmatter node (C2-W-011).
 
 **C2-A-194** Equality compares all three data values under C2-A-161.
 
 **C2-A-195** `carve.source` may stand on any node and records the foreign format, a locator with a part, element path or id, and the importer name and version.
 
-**C2-A-196** `carve.source` replaces the 1.x provenance sidecar's source-id graph and byte offsets with a local foreign locator; multi-source lineage and byte spans remain in a separate provenance sidecar.
+**C2-A-196** `carve.source` records a local foreign locator. The 1.x provenance sidecar's source-id graph and byte offsets have no 0.2 counterpart; multi-source lineage and byte spans are outside this contract.
 
 ```json
 {"type":"paragraph","children":[{"type":"text","value":"Hello"}],"data":{"carve.source":{"format":"docx","locator":{"part":"word/document.xml","path":"/document/body/p[1]"},"importer":{"name":"pandoc-carve","version":"2.0"}}}}
@@ -721,7 +737,7 @@ The five facts that C2-B-191 sets when a block closes are tree fields, compared 
 
 **C2-A-198** Style lengths are non-negative points, alignment is `start`, `center`, `end` or `justify`, and direction is `ltr` or `rtl` where no common `dir` field already holds it.
 
-**C2-A-199** An importer stores only style facts it can read and a target writer may ignore facts it cannot express.
+**C2-A-199** An importer stores only style facts it can read and a target writer may ignore facts it cannot express. An importer that reads a page break the source shows as a break writes the thematic break with class page-break (the convention), not carve.style.pageBreakBefore.
 
 ```json
 {"type":"document","astVersion":"2.0","children":[],"extensions":[{"name":"carve.style","version":"1","required":false,"slots":[]}],"data":{"carve.style":{"namedStyles":{"Body":{"alignment":"start","spacingAfterPt":6}},"page":{"widthPt":595.28,"heightPt":841.89,"marginsPt":{"top":72,"right":72,"bottom":72,"left":72}}}},"metadata":{"headers":[{"placement":"default","children":[{"type":"paragraph","children":[{"type":"text","value":"Report"}]}]}],"footers":[]}}
@@ -759,23 +775,23 @@ The five facts that C2-B-191 sets when a block closes are tree fields, compared 
 
 **C2-A-213** A supplied `link` or `image` with `refForm` equal to `shortcut` and a key with no definition is valid. Resolution leaves it unresolved, and rendering writes the unresolved reference as text.
 
-**C2-A-214** The annotation-range sidecar is a JSON object with a `ranges` list. Each range has a nonempty string `id`, a `start` object and an `end` object. Each endpoint has an RFC 6901 `path` into the tree and a nonnegative integer `offset` measured in UTF-8 bytes of the annotation text of that node (C2-A-207). The schema is `data/annotation-ranges.schema.json`.
+**C2-A-214** The annotation-range sidecar is a JSON object with a `ranges` list. Each range has a nonempty string `id`, a `start` object and an `end` object. Each endpoint has an RFC 6901 `path` into the tree and a nonnegative integer `offset` measured in UTF-8 bytes of the annotation text of that node (C2-A-207). A range may carry `data` under C2-A-029, declared on the root or envelope of the tree, and a reader keeps unknown optional `data` on a range. The schema is `data/annotation-ranges.schema.json`.
 
 **C2-A-215** A table group made from a delimited table may omit `pos`. Its rows, cells, cell paragraphs and decoded text nodes omit `pos`; the table itself carries the position of its source fence. A pipe table group carries `pos`. These are the delimited table cases of C2-A-158, including the group and decoded text nodes.
 
 ## The tree gate
 
-The fixtures of `spec/0.2/trees/` are the gate of this document. Each tree of a Carve example of the block, inline, HTML and writer chapters, the expanded tree of each example of the Includes document, the imported tree of each example of the HTML import document, and each supplied tree that holds a node type or a field no example tree holds, passes `data/ast-schema.json`; each tree that has its source passes the position invariants C2-A-139 to C2-A-159 against it, an expanded tree against the source of the file that each `pos` names (C2-A-142). Every node type and every field of the schema occurs in at least one of them. Each of them passes the reader checks of C2-A-188 that the gate states (`scripts/lib/spec2-reader.mjs`). Each refused tree names the clause that refuses it and whether the schema refuses it or only a reader check beyond the schema, and a tree refused by a reader check breaks one of those checks. `npm run spec2:data` checks all of this, and no fixture is waived. An engine meets the gate when its parse of each example equals the fixture under C2-A-161 with every `pos` equal too, an include example parsed with a resolver that serves the example's files under their names, and its reader accepts every positive tree and refuses every refused one.
+The fixtures of `spec/0.2/trees/`, including the typed metadata block trees of `metadata-blocks.json`, are the gate of this document. Each tree of a Carve example of the block, inline, HTML and writer chapters, the expanded tree of each example of the Includes document, the imported tree of each example of the HTML import document, and each supplied tree that holds a node type or a field no example tree holds, passes `data/ast-schema.json`; each tree that has its source passes the position invariants C2-A-139 to C2-A-159 against it, an expanded tree against the source of the file that each `pos` names (C2-A-142). Every node type and every field of the schema occurs in at least one of them. Each of them passes the reader checks of C2-A-188 that the gate states (`scripts/lib/spec2-reader.mjs`). Each refused tree names the clause that refuses it and whether the schema refuses it or only a reader check beyond the schema, and a tree refused by a reader check breaks one of those checks. `npm run spec2:data` checks all of this, and no fixture is waived. An engine meets the gate when its parse of each example equals the fixture under C2-A-161 with every `pos` equal too, an include example parsed with a resolver that serves the example's files under their names, and its reader accepts every positive tree and refuses every refused one.
 
 ## Counts
 
 | Section | Clauses | Exceptions |
 | --- | ---: | ---: |
-| Existing AST contract | 164 | 2 |
+| Existing AST contract | 169 | 2 |
 | Further clauses and standard data namespaces | 35 | 1 |
-| **Total** | **199** | **3** |
+| **Total** | **204** | **3** |
 
-The clause count includes the exceptions. Ids run to C2-A-217; C2-A-020, C2-A-055, C2-A-057, C2-A-075, C2-A-076, C2-A-083, C2-A-085, C2-A-087, C2-A-090, C2-A-126, C2-A-127, C2-A-137, C2-A-147, C2-A-163, C2-A-164, C2-A-166, C2-A-169 and C2-A-185 are deleted.
+The clause count includes the exceptions. Ids run to C2-A-222; C2-A-020, C2-A-055, C2-A-057, C2-A-075, C2-A-076, C2-A-083, C2-A-085, C2-A-087, C2-A-090, C2-A-126, C2-A-127, C2-A-137, C2-A-147, C2-A-163, C2-A-164, C2-A-166, C2-A-169 and C2-A-185 are deleted.
 
 ## Schema
 

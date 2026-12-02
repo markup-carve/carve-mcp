@@ -937,8 +937,8 @@ struct MigrationDiagnosticOutputSchema {
     code: String,
     message: String,
     severity: String,
-    fidelity: String,
-    confidence: String,
+    fidelity: Option<String>,
+    confidence: Option<String>,
     path: Option<String>,
 }
 #[allow(dead_code)]
@@ -1524,6 +1524,8 @@ struct LintInput {
     #[schemars(default = "empty_platforms")]
     platforms: Vec<LintPlatform>,
     #[serde(default)]
+    upgrade: bool,
+    #[serde(default)]
     #[schemars(
         range(min = 0, max = 9007199254740991_u64),
         description = "Configured root for includes; omitted, they stay literal."
@@ -1546,6 +1548,8 @@ struct DiagnosticFixInput {
     #[serde(default)]
     #[schemars(default, length(max = 100))]
     apply_fix_ids: Vec<String>,
+    #[serde(default)]
+    upgrade: bool,
 }
 
 fn empty_platforms() -> Vec<LintPlatform> {
@@ -1985,13 +1989,17 @@ fn byte_offset_from_utf16(source: &str, offset: usize) -> usize {
 }
 
 pub(crate) fn lint_values(source: &str, platforms: &[LintPlatform]) -> Vec<Value> {
+    lint_values_with(source, platforms, false)
+}
+
+fn lint_values_with(source: &str, platforms: &[LintPlatform], upgrade: bool) -> Vec<Value> {
     let names: Vec<&str> = platforms
         .iter()
         .map(|platform| match platform {
             LintPlatform::Github => "github",
         })
         .collect();
-    crate::engine2::lint_warnings(source, &names, None)
+    crate::engine2::lint_warnings(source, &names, None, upgrade)
         .expect("the host supplies only valid lint options")
 }
 
@@ -3570,7 +3578,7 @@ impl CarveServer {
             (None, None)
         };
         let scope = root.as_deref().map(|root| (root, path.as_deref()));
-        match crate::engine2::lint_warnings(&input.source, &platforms, scope) {
+        match crate::engine2::lint_warnings(&input.source, &platforms, scope, input.upgrade) {
             Ok(warnings) => Self::output(json!({"valid":warnings.is_empty(),
                 "warningCount":warnings.len(),"warnings":warnings})),
             Err(error) => Self::error(error),
@@ -3593,7 +3601,7 @@ impl CarveServer {
         if input.apply_fix_ids.len() > 100 {
             return Self::error("applyFixIds must contain at most 100 items.");
         }
-        let warnings = lint_values(&input.source, &input.platforms);
+        let warnings = lint_values_with(&input.source, &input.platforms, input.upgrade);
         let unclosed_count = warnings
             .iter()
             .filter(|warning| warning["rule"] == "unclosed-container-fence")
@@ -3674,7 +3682,7 @@ impl CarveServer {
         for (start, end, replacement, _) in &selected {
             value.replace_range(*start..*end, replacement);
         }
-        let remaining = lint_values(&value, &input.platforms);
+        let remaining = lint_values_with(&value, &input.platforms, input.upgrade);
         if !selected.is_empty() && remaining.len() > warnings.len() {
             return Self::error("Selected quick fixes made diagnostics worse; refusing the patch.");
         }
@@ -3881,10 +3889,11 @@ impl CarveServer {
             if !seen.insert(name) {
                 continue;
             }
-            let warnings = match crate::engine2::lint_warnings(&input.source, &platforms, None) {
-                Ok(warnings) => warnings,
-                Err(error) => return Self::error(error),
-            };
+            let warnings =
+                match crate::engine2::lint_warnings(&input.source, &platforms, None, false) {
+                    Ok(warnings) => warnings,
+                    Err(error) => return Self::error(error),
+                };
             let rendered = match crate::engine2::render_source(&input.source, render_target) {
                 Ok(rendered) => rendered,
                 Err(error) => return Self::error(error),
@@ -5545,6 +5554,18 @@ mod tests {
             assert_eq!(migrate_markdown_dialect_ok(source, None).value, expected);
         }
         assert_eq!(migrate_markdown_dialect_ok("a", None).value, "a");
+    }
+
+    #[test]
+    fn lint_reports_migration_notices_only_with_upgrade() {
+        let rules = |upgrade| {
+            lint_values_with("a\n\n---\n", &[], upgrade)
+                .iter()
+                .map(|warning| warning["rule"].as_str().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert!(rules(false).is_empty());
+        assert_eq!(rules(true), ["thematic-break-spelling"]);
     }
 
     #[test]

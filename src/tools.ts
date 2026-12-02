@@ -77,11 +77,11 @@ export function validateSource(source: string): void {
   }
 }
 
-export function lint(source: string, platforms: LintPlatform[] = [], scope?: IncludeScope) {
+export function lint(source: string, platforms: LintPlatform[] = [], scope?: IncludeScope, upgrade = false) {
   validateSource(source);
   const warnings: Array<Warning | IncludedLintWarning> = scope
-    ? lintWithIncludes(source, scope, platforms)
-    : lintDiagnostics(source, platforms).map((diagnostic) => toWarning(diagnostic, source));
+    ? lintWithIncludes(source, scope, platforms, upgrade)
+    : lintDiagnostics(source, platforms, undefined, upgrade).map((diagnostic) => toWarning(diagnostic, source));
   return { valid: warnings.length === 0, warningCount: warnings.length, warnings };
 }
 

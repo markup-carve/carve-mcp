@@ -23,7 +23,7 @@ Terms:
 - The *indent* of a line is the column of its first character that is not a space or a tab. Indent that remains after the prefixes of the open containers is skipped before the shape of a line is tested, so a heading, a quote, a table row or a list marker may stand at any indent. The clauses that pin a column say so: a definition and a frontmatter opener stand at column 0 (C2-B-081, C2-B-161).
 - A marker, a mark or an opener that needs *content* needs at least one character that is not a space or a tab behind it on its line. Spaces and tabs alone are no content, since they are dropped at the end of a line (C2-I-002).
 
-**C2-B-001** The role of a line depends only on that line, the stack of open blocks and five facts the scanner keeps about the lines directly above. The stack of open blocks is the open containers and, innermost, the open leaf with what its opener set: the kind of the leaf, the first line and the line count of a text leaf (C2-B-017, C2-B-157), the marker column of a heading (C2-B-154), the closer and the opener column of a fence (C2-B-109, C2-B-110), and the rows and head of a table (C2-B-178, C2-B-187). The five facts are: whether the line is line 1 of the document (C2-B-161), the pending attribute lines (C2-B-090), the number of blank lines directly above (C2-B-052), the block that closed directly above, for a caption (C2-B-146), and the blank lines held back at the end of an opaque body (C2-B-113). A pending attribute line waits for the next line (C2-B-092); no other block fact waits for a later line.
+**C2-B-001** The role of a line depends only on that line, the stack of open blocks and five facts the scanner keeps about the lines directly above. The stack of open blocks is the open containers and, innermost, the open leaf with what its opener set: the kind of the leaf, the first line and the line count of a text leaf (C2-B-017, C2-B-157), the marker column of a label (C2-B-234), the part of its tail an open link definition may still take (C2-B-083), the closer and the opener column of a fence (C2-B-109, C2-B-110), and the rows and head of a table (C2-B-178, C2-B-187). The five facts are: whether the line is line 1 of the document (C2-B-161), the pending attribute lines (C2-B-090), the number of blank lines directly above (C2-B-052), the block that closed directly above, for a caption (C2-B-146), and the blank lines held back at the end of an opaque body (C2-B-113). The blank-line count and pending attribute lines also decide a typed metadata opener after line 1 (C2-B-232, C2-B-233). A pending attribute line waits for the next line (C2-B-092); no other block fact waits for a later line.
 
 **C2-B-003** Columns count code points from 0, starting after the quote marks of the open quotes: column 0 of quoted content is the column directly behind the innermost quote mark and its one space.
 
@@ -228,7 +228,7 @@ An *interrupter* is a line that ends an open paragraph without a blank line. The
 
 **C2-B-014** Interrupter (a): a fence line, which is a run of three or more backticks, colons or percent signs that opens or closes a fence, a div or a comment block (C2-B-108).
 
-**C2-B-015** Interrupter (b): a list marker with content at an open list's column continues that list when its marker matches under C2-B-049. A marker left of every open list continues the outermost open list when its marker matches under C2-B-049 and the container that holds that list owns the line (C2-B-025); otherwise it closes the open lists and opens a new one, whatever its value, in the innermost container that owns the line (C2-B-228). A marker indented past an item's, description's or footnote body's marker, and not between the columns of two open lists (C2-B-055), opens a nested list without a blank line only when it is a bullet, a bare dot or an ordered marker of value 1. Below `- We moved in`, `  2024. It was good` is a lazy line. A nested list starting at another number stands after a blank line, directly on the marker line, or between the columns of two open lists (C2-B-055).
+**C2-B-015** Interrupter (b): a list marker with content at an open list's column continues that list when its marker matches under C2-B-049. A marker left of every open list continues the outermost open list when its marker matches under C2-B-049 and the container that holds that list owns the line (C2-B-025); otherwise it closes the open lists and opens a new one, whatever its value, in the innermost container that owns the line (C2-B-228). A marker indented past an item's, description's or footnote body's marker (inside a div, one opened in the div, C2-B-235), and not between the columns of two open lists (C2-B-055), opens a nested list without a blank line only when it is a bullet, a bare dot or an ordered marker of value 1. Below `- We moved in`, `  2024. It was good` is a lazy line. A nested list starting at another number stands after a blank line, directly on the marker line, or between the columns of two open lists (C2-B-055).
 
 **C2-B-016** Interrupter (c): a description mark or a term mark with content at an open description list's column, or a definition line at column 0 while a definition is open.
 
@@ -242,11 +242,13 @@ An *interrupter* is a line that ends an open paragraph without a blank line. The
 
 **C2-B-020** Interrupters (b) and (c) count only on a line that carries the quote mark of every quote the list or the definition sits in, and a quote inside the item does not count.
 
-**C2-B-021** A list marker line without the quote mark, while the paragraph sits in a quote inside an item, closes that quote: at the list's column it is a sibling item, and indented past the item's marker it opens a nested list in the item.
+**C2-B-235** Inside a div, a list marker indented past a marker is interrupter (b) only when that marker is the marker of an item, a description or a footnote body opened inside the div; the markers of the containers around the div do not count, as C2-B-020 limits interrupters (b) and (c) for quotes. Below `- ::::` and `  x`, the line ` - y` is indented past the item's marker and is a lazy line of `x`; below `- ::::`, `  :: t` and `  : x` it is a lazy line too, and `   - y`, indented past the description's mark, opens a list in the description.
+
+**C2-B-021** A list marker line without the quote mark, while the paragraph sits in a quote inside an item, closes that quote: at the list's column it is a sibling item, and indented past the item's marker it opens a nested list in the item. Where a div in the item holds the quote, the item's marker does not count (C2-B-235): below `- ::::` and `  > x`, the line ` - y` is a lazy line of `x`.
 
 **Exception C2-B-022** A description list is not a list for interrupter (b): a list marker at its column, directly after term or description text, is a lazy line, and `list-marker-without-blank-line` reports it.
 
-**C2-B-024** Every line that is not one of the six interrupters and not a region marker line (C2-B-137) is a lazy line of an open paragraph. These lines are no interrupters and so are lazy lines: a heading, a quote, an attribute line, a definition, an include directive, a `%%` comment other than a region marker (C2-B-137), and a list marker that interrupter (b) does not take (C2-B-015). An open stanza of a line block takes lazy lines as an open paragraph does, as in 0.1, except a heading, a quote, an attribute line and a definition, which end the stanza: `- ::: |`, `  a`, `b` is one stanza of two lines in the item. A lazy include directive or list marker is a line of text of the stanza (C2-B-123). A lazy `%%` line, one that the container of the line block does not own, is a comment-only line (C2-B-137) and no line of the stanza: its comment is an inline child at the end of the `line` above it, and the stanza goes on below it. A `%%` line that the container owns is a line of the body and is text (C2-B-135).
+**C2-B-024** Every line that is not one of the six interrupters and not a region marker line (C2-B-137) is a lazy line of an open paragraph. These lines are no interrupters and so are lazy lines: a heading, a quote, an attribute line, a definition, an include directive, a leaf extension line (C2-B-239), a block snippet use (C2-B-237), a `%%` comment other than a region marker (C2-B-137), and a list marker that interrupter (b) does not take (C2-B-015). An open stanza of a line block takes lazy lines as an open paragraph does, as in 0.1, except a heading, a quote, an attribute line and a definition, which end the stanza: `- ::: |`, `  a`, `b` is one stanza of two lines in the item. A lazy include directive or list marker is a line of text of the stanza (C2-B-123). So is a lazy snippet use, whose use is an inline use (C2-I-128). A lazy `%%` line, one that the container of the line block does not own, is a comment-only line (C2-B-137) and no line of the stanza: its comment is an inline child at the end of the `line` above it, and the stanza goes on below it. A `%%` line that the container owns is a line of the body and is text (C2-B-135).
 
 `b` is not indented, so the item does not own it, but it is a lazy line of the open stanza, and the item stays open (C2-B-024).
 
@@ -486,17 +488,65 @@ Example 16 (generated)
 
 :::
 
+## Labels
+
+**C2-B-234** A heading (C2-B-154), a caption (C2-B-148) and a term (C2-B-069) are labels. A label holds its marker line and every line directly below it that is indented past the column of its marker, each joined by a soft break, or by a hard break where the line above ends in a backslash (C2-I-102). Each such line is tested in this order: ownership first, as for every line (C2-B-025, C2-B-026), with the column counted behind the marks of the open quotes (C2-B-003); then a comment-only line, which is not seen (C2-B-137); then a blank line, a region marker line (C2-B-137) and every interrupter (C2-B-014 to C2-B-020, C2-B-200), which end the label as they end a paragraph (C2-B-013): a fence line, a table row and a thematic break anywhere, and inside an item a list marker that is indented past the item's marker. A line that is not indented past the marker ends the label and is read with no label open: a caption line among such lines is still tested against its host (C2-B-018, C2-B-146, C2-B-149), and below a term the line closes the list unless it is a description line or a term line at the list's column (C2-B-071). Only paragraph text takes lazy lines (C2-B-012), also where it stands behind a list, description, footnote or quote marker.
+
+Prose below a caption is a paragraph; a caption line indented past the `^` continues the caption (C2-B-148, C2-B-234).
+
+Example 292 (unverified)
+
+::: compare
+
+```carve
+![a](a.png)
+^ The caption
+  goes on here
+Next prose.
+```
+
+```html
+<figure>
+  <img src="a.png" alt="a">
+  <figcaption>The caption
+goes on here</figcaption>
+</figure>
+<p>Next prose.</p>
+```
+
+:::
+
+An unindented line below a term closes the list (C2-B-071, C2-B-234).
+
+Example 293 (unverified)
+
+::: compare
+
+```carve
+:: Term
+More prose.
+```
+
+```html
+<dl>
+  <dt>Term</dt>
+</dl>
+<p>More prose.</p>
+```
+
+:::
+
 ## Container ownership and stripping
 
 **C2-B-025** With no paragraph open, a line belongs to the innermost open item, description or footnote body whose marker it is indented past, measured from that item's own marker column, also when the item joined its list at another column (C2-B-054, C2-B-055), and to a quote when it carries the quote mark.
 
 **C2-B-026** A container that does not own the line closes, with every container inside it.
 
-**C2-B-027** The content of an item, a description or a footnote body is stripped by at most its content column.
+**C2-B-027** The content of an item, a description or a footnote body is stripped by at most its content column. In a task item, the task mark is item text, and the content column is the task mark’s column after the list marker and any spaces before it, regardless of the task state.
 
 **C2-B-028** The first line of a nested block sets that block's base column.
 
-**C2-B-029** The content of a fence is stripped by at most the indent of its opener. Where the opener stands left of the content column of its item, the body is stripped by at most the opener's column.
+**C2-B-029** The content of a fence, the body of a code fence or a comment block, is stripped by at most the indent of its opener, also where the comment block stands in a line block (C2-B-123). Where the opener stands left of the content column of its item, the body is stripped by at most the opener's column.
 
 **C2-B-030** A marker left of the list's column, directly after item text, is a sibling item (C2-B-015, C2-B-054), so markers that are right-aligned, as ` 9.` above `10.`, form one list. The list's column is then the column of that sibling's marker: after ` - a` and `- b`, the line ` 2. c` stands past the column of the list and is a lazy line of `b`. `ordered-marker-right-aligned` reports an ordered marker of such a sibling that ends where the list's markers end, `uneven-list-indent` reports the other uneven columns (C2-B-054), and the formatter writes all markers at one column.
 
@@ -1643,7 +1693,7 @@ Example 56 (unverified)
 
 :::
 
-Reported: `deprecated-spaced-thematic-break`.
+`deprecated-spaced-thematic-break` reports the line in a document that declares Carve 0.1 and under the lint option `upgrade` (C2-W-156).
 
 Example 57 (generated)
 
@@ -1803,7 +1853,7 @@ Example 62 (unverified)
 
 **C2-B-068** An entry with terms only is valid.
 
-**C2-B-069** A term is one inline leaf: its text starts at the content column of its mark, so spaces and tabs behind the mark's one space are not part of it, and continues like paragraph text.
+**C2-B-069** A term is one inline leaf: its text starts at the content column of its mark, so spaces and tabs behind the mark's one space are not part of it. A term is a label (C2-B-234): it continues only on lines indented past its mark. A line that is not indented past the mark ends the term, and because a term owns no lines it closes the list unless it is a description line or a term line at the list's column (C2-B-071). In 0.1 a term was one line.
 
 The term mark, its space and a tab: the tab stands before the content column and is not text of the term (C2-B-069).
 
@@ -1837,7 +1887,7 @@ Example 261 (unverified)
 
 **C2-B-070** A fence line or a table row directly below term text is an interrupter, and because a term owns no lines, it closes the description list, whatever its indent.
 
-**C2-B-071** A term owns no lines: after a blank line, a line that is not a description line or a term line at the list's column closes the list, whatever its indent.
+**C2-B-071** A term owns no lines: after a blank line, a line that is not a description line or a term line at the list's column closes the list, whatever its indent. Directly below a term the same holds for a line that is not indented past the term mark (C2-B-234).
 
 **C2-B-072** A description may start with any block on its marker line.
 
@@ -1865,7 +1915,6 @@ Example 63 (unverified)
 
 ```carve
 :: term
-more term text
 : first description
 
 : second description
@@ -1873,8 +1922,7 @@ more term text
 
 ```html
 <dl>
-  <dt>term
-more term text</dt>
+  <dt>term</dt>
   <dd>first description</dd>
   <dd>second description</dd>
 </dl>
@@ -2209,11 +2257,74 @@ A *definition* is a footnote definition, a link definition or an abbreviation de
 
 **C2-B-081** A definition stands at column 0 outside every container, so a definition-shaped line inside a container is text, and `definition-in-container` reports it.
 
+**C2-B-236** A snippet definition is a line at column 0 outside every container that starts with a snippet marker, one space and a value, as `{$ver}: 0.2.3`. The marker is `{$`, a snippet name, optionally one or more spaces and the parts of an attribute block (C2-I-028), `}`, then any number of attribute blocks glued to it, and `:`. A snippet name is an ASCII letter, digit or `_`, then ASCII letters, digits, `_` and `-`. The value is the rest of the line after that space and holds a character other than a space or a tab; it is read once as the inline content of that one line (C2-I-002), and the line below never continues it. The attribute parts and blocks merge as glued blocks do (C2-B-093) and give the definition its attributes, so `{$brand .badge}: x` and `{$brand}{.badge}: x` are one definition with the class `badge`. A marker whose parts are no valid attribute parts makes no definition, and neither does one that holds an id: a definition is no anchor, so `{$v #x}: a` is a line of text and `snippet-definition-id` reports it. A definition takes an attribute line (C2-B-095): the line's attributes come first and the marker's parts and glued blocks merge after them, as glued blocks do (C2-B-093) and as for a link definition (C2-B-106), so `{.k}` above `{$v .c}: x` gives the definition the classes `k` and `c`. An id in that attribute line refuses the definition as an id in the marker does: the line below is a paragraph that the attribute line applies to, and `snippet-definition-id` reports its marker. `{$v}:` with no value, `{$v}:x` with no space and `{.c #v}: x` are text with no finding. Like the other definitions it is a block of one line, a lazy line of an open paragraph (C2-B-024) and text inside a container (C2-B-081). `{$v}` alone on its line is text, and a line that starts with `\{$` is text. A line that starts with an id in braces and a colon, as `{#intro}: text` or `{#intro .lead}: text`, is a line of text with no finding: an id names no snippet. Snippet names and ids are separate: a name is never compared with an id (C2-N-090).
+
 **C2-B-082** A footnote definition is `[^label]:`, a space and content on the same line. The label follows the rules of a footnote reference label (C2-I-087): it may hold spaces, and it holds no unescaped bracket.
 
-**C2-B-083** A link definition is one line: `[label]:`, one or more spaces, a destination and an optional title, so a label and a colon followed by nothing or only spaces is text. The destination and the title are those of an inline link tail (C2-I-067, C2-I-068), except that the destination holds at least one character: a run without whitespace, then optionally exactly one space and a title in double or in single quotes, then optionally exactly one space and one valid attribute block (C2-I-028), then only spaces and tabs. So `[a]: /u 'T'` has a title, `[a]: /u {.c}` carries the class `c` (C2-B-106), in `[a]: /u"T"` and in `[a]: "T"` the quotes are part of the destination, and `[a]: /u  "T"` with two spaces is text. The label does not start with `^`: that shape is tested first and is a footnote definition (C2-B-082).
+**C2-B-083** A link definition starts with one line: `[label]:`, one or more spaces, a destination and an optional title, so a label and a colon followed by nothing or only spaces is text. The destination and the title are those of an inline link tail (C2-I-067, C2-I-068), except that the destination holds at least one character: a run without whitespace, then optionally exactly one space and a title in double or in single quotes, then optionally exactly one space and one valid attribute block (C2-I-028), then only spaces and tabs. So `[a]: /u 'T'` has a title, `[a]: /u {.c}` carries the class `c` (C2-B-106), in `[a]: /u"T"` and in `[a]: "T"` the quotes are part of the destination, and `[a]: /u  "T"` with two spaces is text. The label does not start with `^`: that shape is tested first and is a footnote definition (C2-B-082). The line directly below that is indented past column 0 continues the definition when it holds exactly the part of that tail the first line left out, after its indent: a title, an attribute block, or a title, one space and an attribute block, then only spaces and tabs. When that line holds a title alone, the line directly below it continues the definition in the same way when it holds an attribute block alone, so a title and an attribute block may each stand on their own indented line, in that order, and a definition takes at most one of each. `carve fmt` writes such a tail as it writes the same tail on the definition line. Any other line ends the definition and is read as if none stood above it, a comment-only line (C2-B-137) too, whatever its indent, so an indented line below that comment is the next block; a tail line is no attribute line, so `  {.c}` below `[a]: /u` gives the definition the class `c` (C2-B-091). An indented line that is neither a title nor an attribute block, as the rest of a destination, is the next block as well, and `link-definition-indented-line` reports it with a hint.
 
-**C2-B-084** An abbreviation definition is one line: `*[label]:` with a label of one or more ASCII letters and digits, a space, and a plain-text expansion that is not empty. Exactly one space separates the colon from the expansion: every character after it belongs to the expansion, a leading space or tab included, except the spaces and tabs at the end of the line.
+The indented line below the definition is its title.
+
+Example 290 (unverified)
+
+::: compare
+
+```carve
+[a]: /url
+  "Title"
+
+See [a].
+```
+
+```html
+<p>See <a href="/url" title="Title">a</a>.</p>
+```
+
+:::
+
+A destination does not continue on the next line: the indented line is a paragraph (C2-B-083).
+
+Example 295 (unverified)
+
+::: compare
+
+```carve
+[a]: /docs/
+  guide.html
+
+See [a].
+```
+
+```html
+<p>guide.html</p>
+<p>See <a href="/docs/">a</a>.</p>
+```
+
+:::
+
+Reported: `link-definition-indented-line`.
+
+The title and the attribute block stand on their own indented lines (C2-B-083).
+
+Example 296 (unverified)
+
+::: compare
+
+```carve
+[a]: /url
+  "Title"
+  {.c}
+
+See [a].
+```
+
+```html
+<p>See <a href="/url" title="Title" class="c">a</a>.</p>
+```
+
+:::
+
+**C2-B-084** An abbreviation definition starts with one line: `*[label]:` with a label of one or more ASCII letters and digits, a space, and a plain-text expansion that is not empty. Exactly one space separates the colon from the expansion: every character after it belongs to the expansion, a leading space or tab included, except the spaces and tabs at the end of the line. Every line directly below it that is indented past column 0 continues the expansion: it loses its leading and trailing spaces and tabs and is joined on with one space, so an expansion holds no line break. An indented line that ends a heading continuation (C2-B-154, C2-B-234), a fence line, a table row, a thematic break or a region marker line, ends the definition instead and starts its block, so only text lines continue the expansion: below `*[A]: x`, `  | a |` is a table, and `  - y` continues the expansion as it continues a heading. A comment-only line (C2-B-137) ends the definition as well, whatever its indent, so an indented line below that comment is the next block.
 
 The expansion starts after the one separator space, so the second space is its first character (C2-B-084).
 
@@ -2229,6 +2340,49 @@ HTML
 
 ```html
 <p><abbr title=" Hyper Text">HTML</abbr></p>
+```
+
+:::
+
+The indented line continues the expansion after one space (C2-B-084).
+
+Example 291 (unverified)
+
+::: compare
+
+```carve
+*[HTML]: Hyper Text
+  Markup Language
+
+HTML
+```
+
+```html
+<p><abbr title="Hyper Text Markup Language">HTML</abbr></p>
+```
+
+:::
+
+An indented table row ends the definition and starts a table (C2-B-084).
+
+Example 294 (unverified)
+
+::: compare
+
+```carve
+*[HTML]: Hyper Text
+  | a |
+
+HTML
+```
+
+```html
+<table>
+  <tbody>
+    <tr><td>a</td></tr>
+  </tbody>
+</table>
+<p><abbr title="Hyper Text">HTML</abbr></p>
 ```
 
 :::
@@ -2538,7 +2692,7 @@ See [Example][ex] and ![logo][ex]{.wide}.
 
 **C2-B-090** An attribute line is one or more glued brace blocks `{...}`, alone on its line, each a valid attribute block (C2-I-028 to C2-I-034). A line of braces that is no valid block, such as a braced inline form alone on its line, is text.
 
-**C2-B-091** An attribute line applies to the block that starts on the next line and is owned by the same container, with no column test.
+**C2-B-091** An attribute line applies to the block that starts on the next line and is owned by the same container, with no column test. A brace line that continues an open link definition is no attribute line (C2-B-083).
 
 **C2-B-092** An attribute line is held pending until the next line: a block takes it, and otherwise it becomes a closed paragraph before the next line is classified.
 
@@ -2548,7 +2702,7 @@ Glued attribute blocks after an inline host merge as C2-I-039 says.
 
 **C2-B-095** Every block takes an attribute line, a definition and a `%%%` comment block included.
 
-**Exception C2-B-096** A caption takes no attribute line.
+**Exception C2-B-096** A caption and a block snippet use (C2-B-237) take no attribute line.
 
 **C2-B-097** An attribute line is a line like any other for ownership, so one that its container does not own closes that container (C2-B-026). It is neither a blank line nor a comment-only line, so two lists with an attribute line between them are not one list (C2-B-053).
 
@@ -2568,7 +2722,7 @@ The language part, as in `{:en}`, sets the node's `lang` and is not a key (C2-A-
 
 **C2-B-105** An attribute block glued to a div name, a code fence language or a raw fence format does not stop the block from opening, and `fence-opener-fallback` reports it with severity error.
 
-**C2-B-106** The attributes of a link definition, from its attribute line and from the block at the end of its line, merged in that order as glued blocks are (C2-B-093), are merged into every link and image that uses it, and the link's own values win.
+**C2-B-106** The attributes of a link definition, from its attribute line and from the block at the end of its line, merged in that order as glued blocks are (C2-B-093), are merged into every link and image that uses it, and the link's own values win. A block on its tail line (C2-B-083) is the block at the end of its line.
 
 **C2-B-192** Consecutive attribute lines that no block takes, because a blank line or the end of their container follows, become one closed paragraph that holds every one of those lines as text.
 
@@ -3262,7 +3416,7 @@ after
 
 **Exception C2-B-118** A backtick run whose info string holds a backtick is not an opener.
 
-**C2-B-119** After the run, a div opener holds an optional name or sigil, an optional quoted title and an optional label in brackets, in that order. A name stands after one or more spaces behind the run, like a sigil (C2-B-196): a name glued to the run, as in `:::note`, makes the line text. A title or a label may stand with no name before it, after one or more spaces behind the run as a name does: `:::  "T"` opens a div with a title, and `:::[x]` is text. Behind those spaces a sigil starts a sigil div also when further words are glued to it, and C2-B-122 reports the words: `::: >a` opens a quote fence. When neither a name, a sigil, a title nor a label starts there, the line still opens an anonymous div, and C2-B-122 reports what follows the spaces: `::: *` and `::: {.x}` open a div with no name. Such a line never closes a div (C2-B-125).
+**C2-B-119** After the run, a div opener holds an optional name or sigil, an optional quoted title and an optional label in brackets, in that order. A name stands glued to the run, as in `:::note`, or after one or more spaces, as in `::: note`, and both open the same div; the writer gives the spaced form (C2-W-039). A sigil stands after one or more spaces behind the run (C2-B-196). A title or a label may stand with no name before it, after one or more spaces behind the run as a sigil does: `:::  "T"` opens a div with a title, and `:::[x]` is text. Behind those spaces a sigil starts a sigil div also when further words are glued to it, and C2-B-122 reports the words: `::: >a` opens a quote fence. When neither a name, a sigil, a title nor a label starts there, the line still opens an anonymous div, and C2-B-122 reports what follows the spaces: `::: *` and `::: {.x}` open a div with no name. Such a line never closes a div (C2-B-125).
 
 **C2-B-120** The quoted title of a code fence renders like a `title` attribute, which is also accepted on an attribute line. In the tree they are two things, the `title` field and a key (C2-A-032), and where both are written the key wins in HTML (C2-H-048). The quoted title of a div, an admonition or a directive is the `title` field of that node and renders as its title paragraph (C2-H-042). Its value, the text between the quotes, is an inline content of one line, read once the opener is split into its parts, so a `%%` after whitespace in it starts a line comment that ends at the closing quote (C2-I-023).
 
@@ -3513,7 +3667,7 @@ text
 
 :::
 
-A title and a label with no name stand after one or more spaces; glued to the run, the line is text (C2-B-119).
+A title and a label with no name stand after one or more spaces; glued to the run, the line is text. A name may be glued to the run (C2-B-119).
 
 Example 238 (unverified)
 
@@ -3951,7 +4105,7 @@ Reported: `comment-line-in-line-block`.
 
 **C2-B-136** After a list marker, a quote mark, a description mark, a term mark or a heading marker, a comment counts as content: the block opens, or stays open, and holds the comment as a comment node and no paragraph, on the first line of a quote as on a later one.
 
-**Exception C2-B-137** A *comment-only line*, a line that holds nothing but a line comment while no opaque body is open, is not a line for block structure. Ownership is tested first, after the closer of a comment block (C2-B-109): where the container of an open opaque body does not own the line, that container closes with the body (C2-B-026, C2-B-111), and the line is then a comment-only line. Such a line is not seen by block structure: no rule that opens, continues, interrupts or closes a block sees it, and it counts neither as a content line nor as a blank line. So whatever its indent it closes no container, no heading and no table, a pending attribute line waits across it, it adds nothing to a count of blank lines, and it separates no caption from its block. Its comment is placed by C2-B-138. A region marker line (C2-B-217) is no comment-only line: it is a line of the innermost container that owns it (C2-B-025), and it opens no block. So it closes every container that does not own it and ends every open paragraph, heading and table, and no lazy line, continuation row or caption reaches across it; a pending attribute line waits across it, and it is not a blank line. Its comment is a comment node of that container. A malformed marker, as `%% #region-x`, and a keyword run on by a letter, as `%% #regional`, make no region marker line: such a line is a comment-only line.
+**Exception C2-B-137** A *comment-only line*, a line that holds nothing but a line comment while no opaque body is open, is not a line for block structure. Ownership is tested first, after the closer of a comment block (C2-B-109): where the container of an open opaque body does not own the line, that container closes with the body (C2-B-026, C2-B-111), and the line is then a comment-only line. Such a line is not seen by block structure: no rule that opens, continues, interrupts or closes a block sees it, and it counts neither as a content line nor as a blank line. The one exception is an open link or abbreviation definition, which has no child to hold the comment: the line ends it (C2-B-083, C2-B-084). So whatever its indent it closes no container, no heading and no table, a pending attribute line waits across it, it adds nothing to a count of blank lines, and it separates no caption from its block. Its comment is placed by C2-B-138. A region marker line (C2-B-217) is no comment-only line: it is a line of the innermost container that owns it (C2-B-025), and it opens no block. So it closes every container that does not own it and ends every open paragraph, heading and table, and no lazy line, continuation row or caption reaches across it; a pending attribute line waits across it, and it is not a blank line. Its comment is a comment node of that container. A malformed marker, as `%% #region-x`, and a keyword run on by a letter, as `%% #regional`, make no region marker line: such a line is a comment-only line.
 
 **C2-B-138** The comment of a comment-only line, and a comment that stands alone after a marker or a quote mark, is a child of the open leaf when one is open, and otherwise a comment node of the innermost open container, whatever the line's indent. Inside the leaf it stands in the innermost inline node open at its place, and no inline atom spans the line: for an atom that opens before it, such as a code span, a math span, a braced comment or an editorial comment, the content ends at the line, so an opener whose closer stands only on or after it is text (C2-I-017, C2-I-043).
 
@@ -4473,9 +4627,9 @@ Example 257 (unverified)
 
 **C2-B-147** A caption attaches to one of six blocks: an image, a table, a code block, a quote, a math block or a figure group. A code include, an include whose valid options hold `code`, takes a caption too, which its expansion gives to the block it becomes (C2-N-073).
 
-**C2-B-148** A caption is paragraph-like: its text takes lazy lines and ends as a paragraph does, so a second caption line directly below a caption continues the first.
+**C2-B-148** A caption is a label (C2-B-234): its text continues only on lines indented past its `^` and ends as a heading does. A line that is not indented past the `^` starts the next block, so a caret line directly below a caption in the same container is a caption line of its own, which is text (C2-B-149). A caption of two lines indents its second line.
 
-**C2-B-149** After a blank line or below any other block a caption line is text, and `unattached-caption` reports it. A caption line with no host block is text under the same rule.
+**C2-B-149** After a blank line or below any other block a caption line is text, and `unattached-caption` reports it. A caption line with no host block is text under the same rule. So is a caption line directly below a caption that the same container holds.
 
 A raw block is not one of the six blocks of C2-B-147, so the caret line below it is text (C2-B-149).
 
@@ -4698,15 +4852,17 @@ Example 168 (unverified)
 
 ```html
 <table>
-  <caption>one
-^ two</caption>
+  <caption>one</caption>
   <tbody>
     <tr><td>a</td></tr>
   </tbody>
 </table>
+<p>^ two</p>
 ```
 
 :::
+
+Reported: `unattached-caption`.
 
 Example 169 (unverified)
 
@@ -4801,7 +4957,7 @@ Example 172 (generated)
 
 **C2-B-153** Everything after that space is inline content: trailing marker characters and a brace block are heading text.
 
-**C2-B-154** A heading holds its marker line and every line directly below it that is indented past the column of its marker, each joined by a soft break, or by a hard break where the line above ends in a backslash (C2-I-102). A continuation line is a lazy line of the heading as of a paragraph (C2-B-012), so it ends where a paragraph ends (C2-B-013): at a blank line, at a region marker line (C2-B-137) and at every interrupter (C2-B-014 to C2-B-020, C2-B-200), which are a fence line, a table row and a thematic break anywhere, and inside an item a list marker that is indented past the item's marker. Ownership comes first, as for every line (C2-B-025, C2-B-026), and the column is counted behind the marks of the open quotes (C2-B-003): a line that lacks the mark of an open quote closes that quote, so below `> > # H` the line `>   cont` is a paragraph of the outer quote. A line that is not indented past the marker starts a new block; a comment-only line is no such line (C2-B-137), so its comment is a child of the heading (C2-B-138) and an indented line below it still continues the heading. So text directly below a heading is a paragraph and two headings need no blank line between them. In 0.1 a heading was one line and an indented line below it was a paragraph.
+**C2-B-154** A heading holds its marker line and every line directly below it that is indented past the column of its marker, each joined by a soft break, or by a hard break where the line above ends in a backslash (C2-I-102), as every label does (C2-B-234). A line that lacks the mark of an open quote closes that quote, so below `> > # H` the line `>   cont` is a paragraph of the outer quote. A line that is not indented past the marker starts a new block; a comment-only line is no such line (C2-B-137), so its comment is a child of the heading (C2-B-138) and an indented line below it still continues the heading. So text directly below a heading is a paragraph and two headings need no blank line between them. In 0.1 a heading was one line and an indented line below it was a paragraph.
 
 Example 226 (unverified)
 
@@ -4982,6 +5138,30 @@ Example 179 (generated)
 
 **C2-B-198** A display math line is decided by its shape and not by inline parsing: the line consists of exactly one display math span, `$$` glued to a code span, optional attribute blocks glued to it, and trailing spaces or tabs. A span that closes on a later line is not such a line.
 
+**C2-B-238** A leaf extension line is decided by its shape and not by inline parsing: the line consists of `::`, a name glued to it, `[`, a label, the matching `]`, optional attribute blocks glued to it (C2-I-039, C2-I-040), and trailing spaces or tabs. The name has the shape of an inline extension name (C2-I-094). The label is inline content on that line: a bracket pair inside it nests as in an inline extension, and a bracket that a backslash escapes or that stands inside a code span does not count. A backtick run in the label opens a code span when a backtick run of the same length follows later on the line (C2-I-014, C2-I-015): no escape is read inside it, and the count goes on behind its closing run. A run with no such partner is text (C2-I-017), so its brackets count, and a `$` or `!` glued before a span does not change where it ends. A label that does not close on the line, or any other text behind the closing bracket and its attribute blocks, makes the line no leaf extension line. A term mark is `::` and a space (C2-B-067), so a leaf extension line never opens a term.
+
+**C2-B-239** A leaf extension line is a block of one line and not an interrupter, a `leaf_extension` (C2-A-222) whose name is the name of the line and whose children are its label. It stands wherever a block may start, at the top level and in a list item, a quote, a div, a footnote and a description after the prefixes of its containers. A line that an open paragraph or stanza takes as a lazy line (C2-B-024), and a line of a line block, is text, in which the second colon starts no inline extension (C2-I-129). An attribute line above it attaches to it as to any block (C2-B-090), and the blocks glued to its bracket merge after that line, in the order written (C2-I-039).
+
+The name is glued to `::`, the attribute line and the glued block merge, and an empty label gives an empty element (C2-B-238, C2-B-239, C2-H-218).
+
+Example 297 (unverified, C2-B-238, C2-B-239, C2-H-218)
+
+::: compare
+
+```carve
+{#intro}
+::youtube[dQw4w9WgXcQ]{title="Never gonna give you up" width=640}
+
+::embed[]
+```
+
+```html
+<div id="intro" class="ext-youtube" title="Never gonna give you up" width="640">dQw4w9WgXcQ</div>
+<div class="ext-embed"></div>
+```
+
+:::
+
 A table row (C2-B-166) is one line as well; a heading may continue on indented lines (C2-B-154). The reference engine that generated the two include examples reports the include as unresolved and prints the directive.
 
 Example 180 (generated)
@@ -5106,7 +5286,7 @@ more</p>
 
 :::
 
-**C2-B-201** An include directive is `{{`, one or more spaces, a path, an optional section, zero or more options, one or more spaces and `}}`, with only spaces and tabs after it on the line. Spaces before the section and before each option are optional: `{{ a.crv#s@shift:1 }}` is a directive. A tab is not such a space, so `{{` followed by a tab is text. The closing `}}` is the first one outside a quoted path and a quoted value, so a quoted run may hold `}}`.
+**C2-B-201** An include directive is `{{`, one or more spaces, a path, an optional section, zero or more options, one or more spaces and `}}`, with only spaces and tabs after it on the line. Spaces before the section and before each option are optional: `{{ a.crv#s@shift:1 }}` is a directive. A tab is not such a space, so `{{` followed by a tab is text. The closing `}}` is the first one outside a quoted path and a quoted value, so a quoted run may hold `}}`. A line that is a block snippet use (C2-B-237) is no include directive.
 
 **C2-B-202** A path is bare or quoted. A bare path is one or more characters, none of them a space, `#`, `@`, `}`, `"` or `“` (U+201C), so a bare path ends at the section or at the first option. A double-quoted path is `"`, one or more characters and `"`: a backslash takes the next character with it, and an unescaped `"` and a line end do not occur. Its value is read like a quoted attribute value (C2-I-033): a backslash before an ASCII punctuation character is dropped, and a backslash before any other character stays, so `"a\.crv"` names `a.crv` and `"notes\new.crv"` names `notes\new.crv`. A path in curly quotes, `“`, one or more characters other than `”` and `”`, is read as written, with no escape. An empty path in any form makes the line text (`empty-include-path`).
 
@@ -5216,11 +5396,13 @@ Example 259 (unverified)
 { "type": "include", "path": "a.crv", "invalid": ["@code:\"\""] }
 ```
 
+**C2-B-237** A block snippet use is a snippet use (C2-I-128) alone on its line, with only spaces and tabs after it, as `{{ $intro }}`: a block of one line and not an interrupter, a `snippet_use` with `mode` `block` (C2-A-221). It is tested before the include directive, so `{{ $intro }}` names no file `$intro`; a directive whose path starts with `$` and is no snippet name, as `{{ $a.crv }}`, or that has a section or an option, as `{{ $v @shift:1 }}`, stays an include directive (C2-B-201). It stands wherever a block may start, at the top level and in a list item, a quote, a div, a footnote and a description after the prefixes of its containers. A line that an open paragraph or stanza takes as a lazy line (C2-B-024), and a line of a line block, is text, and its use is an inline use. A table row is read as inline content, so a use in a cell of a source table is always an inline use; a block use stands only in a `table_cell` slot of a supplied tree that holds blocks (C2-A-221).
+
 ## Thematic break
 
 **C2-B-159** A thematic break is a line that holds three or more `*` and nothing else but trailing spaces and tabs, at any indent.
 
-**C2-B-160** A run of hyphens or underscores and the spaced forms are not thematic breaks: they are text, or nested markers for `- - -` (C2-B-058), and `thematic-break-spelling` or `deprecated-spaced-thematic-break` reports them.
+**C2-B-160** A run of hyphens or underscores and the spaced forms are not thematic breaks: they are text, or nested markers for `- - -` (C2-B-058), and `thematic-break-spelling` or `deprecated-spaced-thematic-break` reports them. Both rules are migration notices (C2-W-156).
 
 Directly after a paragraph line a star run is an interrupter (C2-B-200).
 
@@ -5314,13 +5496,13 @@ b
 
 ## Frontmatter
 
-**C2-B-161** Line 1 opens frontmatter when it is exactly three hyphens at column 0, optionally followed by a format name, glued or after one space, and then by trailing spaces and tabs.
+**C2-B-161** Line 1 opens frontmatter when it is exactly three hyphens at column 0, optionally followed by a format name, glued or after one space, and then by trailing spaces and tabs. A typed opener directly after top-level attribute lines starting on line 1 also opens the document frontmatter (C2-B-233). A bare `---` after line 1 is text (C2-B-160).
 
 **C2-B-162** The closer is a line that is exactly `---` plus trailing spaces and tabs.
 
-**C2-B-163** An unclosed frontmatter block runs to the end of the document, and `unclosed-frontmatter` reports it with severity error.
+**C2-B-163** An unclosed frontmatter block, whether leading or later, runs to the end of the document, and `unclosed-frontmatter` reports it with severity error. The opener does not look ahead for a closer (C2-B-001).
 
-**C2-B-164** The format name is one word of one or more ASCII letters and digits, in any case and in any order: `toml`, `JSON`, `Yaml` and `1` are format names, and `x-y`, `x_y` and `é` are none. It stands glued to the hyphens, as in `---toml`, or after one space, as in `--- toml`, like the language of a code fence (C2-B-117); the glued form is canonical. Any word of that shape is a format name; `yaml`, `toml` and `json` are the usual ones, and the parser does not read the body for any of them. The word is the only thing on the line: a second word, another character or two spaces leave the line text. The name is kept as written, so `---JSON` has the format `JSON`, which is not `json`. Without a name the format is YAML, for which the bare opener is the canonical form. As in 0.1.
+**C2-B-164** The format name is one word of one or more ASCII letters and digits, in any case and in any order: `toml`, `JSON`, `Yaml` and `1` are format names, and `x-y`, `x_y` and `é` are none. It stands glued to the hyphens, as in `---toml`, or after one space, as in `--- toml`, like the language of a code fence (C2-B-117); the glued form is canonical. Any word of that shape is a format name; `yaml`, `toml` and `json` are the usual ones, and the parser does not read the body for any of them. The word is the only thing on the line: a second word, another character or two spaces leave the line text. The name is kept as written, so `---JSON` has the format `JSON`, which is not `json`. Without a name the format is YAML; only leading frontmatter without attributes uses the bare canonical opener (C2-W-052).
 
 `JSON` is a format name, letters in any case, so the lines are frontmatter (C2-B-164).
 
@@ -5342,7 +5524,13 @@ text
 
 :::
 
-**C2-B-165** Only a byte-order mark may come before the opener, and a longer run of hyphens on line 1 is text. A byte-order mark at the start of the source is not content: it is skipped before line 1 is read, whatever line 1 holds, and offsets count its bytes (C2-A-141). It is no code point of line 1, so the first character behind it has the column it would have without the mark.
+**C2-B-232** After line 1, a typed opener of C2-B-164 at column 0 opens a top-level metadata block when a blank line stands directly above it, or when one or more pending top-level attribute lines stand directly above it. It does not interrupt a paragraph without that separation. Indent or an enclosing quote, list item, description, footnote or div leaves it as text. A column-0 opener after a list does not close the list while a paragraph is open: without that separation it is a lazy line of that paragraph, like a heading or a quote (C2-B-024). With no paragraph open, the list closes as for any column-0 line (C2-B-026), and the opener still needs that separation. The block is frontmatter (C2-A-049) and its payload is opaque.
+
+**C2-B-233** Pending top-level attribute lines immediately above a typed opener attach to the frontmatter node (C2-B-090). When those lines start on line 1, the opener is document frontmatter even though it stands on a later line; no preceding blank line is needed. Without pending attributes, C2-B-232 requires a preceding blank line. A key on the block is for lookup, not a link or cross-reference target (C2-A-218).
+
+**C2-B-231** The keys `carve` and `carve-version` declare the document version only when read from the line-1 frontmatter block. Later blocks do not set or override that version.
+
+**C2-B-165** Only a byte-order mark may come before a line-1 opener, and a longer run of hyphens on line 1 is text. A byte-order mark at the start of the source is not content: it is skipped before line 1 is read, whatever line 1 holds, and offsets count its bytes (C2-A-141). It is no code point of line 1, so the first character behind it has the column it would have without the mark.
 
 The opener is taken without a scan for the closer (C2-B-189). A document that starts with a thematic break writes `***`.
 
@@ -5550,7 +5738,7 @@ Example 281 (unverified)
 
 **C2-B-178** The head of a table is its leading rows that have a header cell and no other cell (C2-B-174). Where the source declares no grouping, the rest of the rows form one body.
 
-**C2-B-179** `header-rows` sets the number of head rows of a delimited table. C2-B-209 and C2-B-210 state its default and its value.
+**C2-B-179** `header-rows` sets the number of head rows of a table. C2-B-186, C2-B-209 and C2-B-210 state its default and its value.
 
 **C2-B-180** A delimited table, a `csv` or `tsv` fence that the `table` attribute marks, is always a table, and `delimited-table-malformed` reports an unclosed quote as C2-B-181 states, with severity error.
 
@@ -5606,15 +5794,15 @@ A vertical mark without a horizontal mark or `?` before it is no mark: `{^}` is 
 
 **C2-B-183** Spans resolve backward only: a span mark never joins a cell to its right or below.
 
-**C2-B-184** Each fragment of a continuation row joins the cell of its column in the row above, and an empty fragment adds nothing. Each fragment is an inline content by itself (C2-B-223), so every inline form opens and closes inside one physical row, and an opener whose closer is not in its own fragment is text, as at the end of a cell. The cell holds the nodes of its fragments in order, with one space of text between two fragments: `` `a `` continued by `` b` `` is the text `` `a b` ``. Span marks are read from the first line of the row; a fragment whose column holds a span mark joins the cell that covers that column once spans are resolved, and under a span mark that joins nothing it joins the cell that holds the mark (C2-B-173).
+**C2-B-184** Each fragment of a continuation row joins the cell of its column in the row above, and an empty fragment adds nothing. Each fragment is an inline content by itself (C2-B-223), so every inline form opens and closes inside one physical row, and an opener whose closer is not in its own fragment is text, as at the end of a cell. The cell holds the nodes of its fragments in order, with one space of text between two fragments: `` `a `` continued by `` b` `` is the text `` `a b` ``. Span marks are read from the first line of the row; a fragment whose column holds a span mark joins the cell that covers that column once spans are resolved, and under a span mark that joins nothing it joins the cell that holds the mark (C2-B-173). A cell that covers several grid positions holds its fragments position by position: the positions it covers in row-major order, its own first, and the fragments of one position in the order of their rows, as in 0.1. So `| a | < |` continued by `+ b | c |` and `+ d | e |` gives the cell `a b d c e`.
 
 **C2-B-185** A fragment of a continuation row reads no cell prefix, no span mark and no row attribute.
 
-**C2-B-186** On a pipe table `header-rows` has no effect on the head, and `deprecated-table-attribute` reports it.
+**C2-B-186** On a pipe table a valid `header-rows` count sets the head as on a delimited table (C2-B-209): the first N rows, whatever their cells, so a head can hold data cells. Without the key the head is that of C2-B-178. In 0.1 the key also made the cells of those rows header cells, and `deprecated-table-attribute` reports it.
 
-**C2-B-187** `footer-rows` makes the last rows of a table its footer, counted among the rows below the head only: a head row is never a footer row, and a count larger than the rows below the head takes them all. In 0.1 a lone header row became the footer. `header-cols` has no effect in 0.2.0, `aligns`, `valigns` and `widths` keep their 0.1 definition except that a list with an invalid entry now has no effect at all, and `body-rows`, `body-header-rows` and `body-header-cols` keep their 0.1 definitions, applied to the rows below the 0.2 head. C2-B-210 to C2-B-214, C2-B-227 and C2-B-230 state them.
+**C2-B-187** `footer-rows` makes the last rows of a table its footer, counted among the rows below the head only: a head row is never a footer row, and a count larger than the rows below the head takes them all. An empty `body-rows` (C2-B-230) is the one exception: where it stands and the head of C2-B-178 would take one of the last N rows of a count N not larger than the number of rows, the head ends above those rows, they are the footer, and the table has no body; a count of all the rows leaves no head. So `{footer-rows=1 body-rows}` above `|= A |` and `|= F |` gives the head row `A` and the footer row `F`, whose cell stays a header cell. Without `body-rows`, or with a count larger than the number of rows, the head takes its rows as before. In 0.1 a lone header row became the footer. `header-cols` has no effect in 0.2.0, `aligns`, `valigns` and `widths` keep their 0.1 definition except that a list with an invalid entry now has no effect at all, and `body-rows`, `body-header-rows` and `body-header-cols` keep their 0.1 definitions, applied to the rows below the 0.2 head. C2-B-210 to C2-B-214, C2-B-227 and C2-B-230 state them.
 
-**C2-B-188** A list-table is a div named `list-table` whose body is a list of rows: a later extension defines it, it gives the same table as a pipe table, and this chapter does not restate it.
+**C2-B-188** A list-table is a div named `list-table` whose body is a list of rows: `carve.listTable` defines it (C2-X-076, C2-X-078), it gives the same table as a pipe table, and this chapter does not restate it.
 
 Line 1 ends with a tab and a space, line 2 with two spaces.
 
@@ -6332,7 +6520,7 @@ Example 218 (generated)
 
 :::
 
-The key does not make a head on a pipe table (C2-B-186).
+On a pipe table the key makes a head of the rows it counts, and their cells keep their kind (C2-B-186).
 
 Example 219 (unverified)
 
@@ -6346,8 +6534,10 @@ Example 219 (unverified)
 
 ```html
 <table>
-  <tbody>
+  <thead>
     <tr><td>a</td></tr>
+  </thead>
+  <tbody>
     <tr><td>b</td></tr>
   </tbody>
 </table>
@@ -6427,9 +6617,9 @@ Reported: `table-column-overlap`.
 
 **C2-B-214** `header-cols` has no effect on a pipe table or a delimited table: there it is an ordinary key.
 
-**C2-B-227** A table reads `aligns`, `valigns`, `widths`, `header-rows`, `footer-rows`, `body-rows`, `body-header-rows` and `body-header-cols` from its `attrs`. A key whose value is valid and that applies to the table form is removed from `attrs` once its effect is recorded in the tree, in the groups or in the column fields (C2-A-088, C2-A-089). A valid count that the table clamps (C2-B-187, C2-B-209) is consumed too. A key whose value is invalid (C2-B-210 to C2-B-212, C2-B-230), and `header-rows` on a pipe table (C2-B-186), has no effect and stays in `attrs`. Lint reports a kept invalid value as `table-attribute-invalid`; `deprecated-table-attribute` reports `header-rows` on a pipe table.
+**C2-B-227** A table reads `aligns`, `valigns`, `widths`, `header-rows`, `footer-rows`, `body-rows`, `body-header-rows` and `body-header-cols` from its `attrs`. A key whose value is valid and that applies to the table form is removed from `attrs` once its effect is recorded in the tree, in the groups or in the column fields (C2-A-088, C2-A-089). A valid count that the table clamps (C2-B-187, C2-B-209) is consumed too. A key whose value is invalid (C2-B-210 to C2-B-212, C2-B-230) has no effect and stays in `attrs`. Lint reports a kept invalid value as `table-attribute-invalid`; `deprecated-table-attribute` reports `header-rows` on a pipe table.
 
-**C2-B-230** `body-rows` splits the rows between the head and the foot into bodies, one `table_body` each in source order. Its value is a list of entries separated by commas, spaces around an entry ignored, one entry per body giving its data rows. An entry of `body-rows` and of `body-header-rows` is one or more decimal digits; unlike a count (C2-B-210) it has no empty form. `0` is an empty body, and an empty value gives no body. `body-header-rows`, one entry per body, puts that many rows before the data rows of its body, and every cell of such a row is a header cell. `body-header-cols`, one entry per body, sets `rowHeadColumns` of its body (C2-A-088), and an empty entry sets none; the cells of those columns stay data cells in the tree and are written as header cells (C2-H-056). `body-rows` can stand alone. The two header lists need `body-rows` and exactly one entry per body, and the header and data rows of the bodies must be exactly the rows between the head and the foot; where a value breaks one of these rules, none of the three keys has an effect. The head stays that of C2-B-178 or C2-B-209, so a pipe table writes its head with header marks, not `header-rows` (C2-B-186).
+**C2-B-230** `body-rows` splits the rows between the head and the foot into bodies, one `table_body` each in source order. Its value is a list of entries separated by commas, spaces around an entry ignored, one entry per body giving its data rows. An entry of `body-rows` and of `body-header-rows` is one or more decimal digits; unlike a count (C2-B-210) it has no empty form. `0` is an empty body, and an empty value gives no body. `body-header-rows`, one entry per body, puts that many rows before the data rows of its body, and every cell of such a row is a header cell. `body-header-cols`, one entry per body, sets `rowHeadColumns` of its body (C2-A-088), and an empty entry sets none; the cells of those columns stay data cells in the tree and are written as header cells (C2-H-056). `body-rows` can stand alone. The two header lists need `body-rows` and exactly one entry per body, and the header and data rows of the bodies must be exactly the rows between the head and the foot; where a value breaks one of these rules, none of the three keys has an effect. The head stays that of C2-B-178, C2-B-186 or C2-B-209.
 
 The body keys split the rows below the head into two bodies; the second body starts with a header row, and the first body's first column holds row headers (C2-B-230). The cells of the header row are header cells of a body, so they take `scope="row"` (C2-H-056).
 
@@ -6815,7 +7005,8 @@ Budget: at most 25 exceptions. Every normative statement of the chapter has a cl
 | Construct | Clauses | Exceptions | Examples generated | Examples unverified |
 |---|---|---|---|---|
 | Preliminaries | 9 | 0 | 4 | 4 |
-| Paragraphs and interrupters | 14 | 2 | 6 | 4 |
+| Paragraphs and interrupters | 15 | 2 | 6 | 4 |
+| Labels | 1 | 0 | 0 | 2 |
 | Container ownership and stripping | 7 | 0 | 3 | 7 |
 | Block quotes | 2 | 0 | 5 | 0 |
 | Bullet lists | 3 | 0 | 3 | 0 |
@@ -6825,7 +7016,7 @@ Budget: at most 25 exceptions. Every normative statement of the chapter has a cl
 | Nested lists and the marker line | 5 | 0 | 5 | 1 |
 | Tightness | 3 | 0 | 2 | 3 |
 | Description lists | 14 | 0 | 12 | 5 |
-| Definitions | 8 | 0 | 7 | 7 |
+| Definitions | 9 | 0 | 7 | 12 |
 | Attribute lines | 17 | 1 | 12 | 11 |
 | Fences, divs and comment blocks | 10 | 0 | 6 | 6 |
 | The fence opener and titles | 7 | 1 | 4 | 9 |
@@ -6833,15 +7024,15 @@ Budget: at most 25 exceptions. Every normative statement of the chapter has a cl
 | Comments | 12 | 2 | 14 | 10 |
 | Captions | 6 | 0 | 12 | 3 |
 | Headings | 5 | 0 | 3 | 6 |
-| One-line constructs | 11 | 0 | 8 | 5 |
+| One-line constructs | 14 | 0 | 8 | 6 |
 | Thematic break | 2 | 0 | 4 | 1 |
-| Frontmatter | 5 | 0 | 5 | 2 |
+| Frontmatter | 8 | 0 | 5 | 2 |
 | Tables | 35 | 0 | 22 | 21 |
 | The fallback rule | 2 | 0 | 3 | 1 |
 | Facts set at close | 1 | 0 | 2 | 0 |
-| **Total** | **209** | **8** | **170** | **119** |
+| **Total** | **218** | **8** | **170** | **127** |
 
-The chapter has 209 clauses, and 8 exceptions against a budget of 25. The clause count includes the exceptions. Clause ids are stable: a clause added after id 191 takes the next free number and stands at the end of its section, so ids are not in document order from there on. Freeze candidate 4 deleted C2-B-006, C2-B-023, C2-B-047, C2-B-056, C2-B-134, C2-B-139, C2-B-142, C2-B-143 and C2-B-177, and freeze candidate 5 deleted C2-B-086, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-B-002, C2-B-063, C2-B-064, C2-B-094, C2-B-099, C2-B-103, C2-B-114, C2-B-129, C2-B-144 and C2-B-150, whose rule other clauses state or give; their ids are not reused.
+The chapter has 218 clauses, and 8 exceptions against a budget of 25. The clause count includes the exceptions. Clause ids are stable: a clause added after id 191 takes the next free number and stands at the end of its section, so ids are not in document order from there on. Freeze candidate 4 deleted C2-B-006, C2-B-023, C2-B-047, C2-B-056, C2-B-134, C2-B-139, C2-B-142, C2-B-143 and C2-B-177, and freeze candidate 5 deleted C2-B-086, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-B-002, C2-B-063, C2-B-064, C2-B-094, C2-B-099, C2-B-103, C2-B-114, C2-B-129, C2-B-144 and C2-B-150, whose rule other clauses state or give; their ids are not reused.
 
 ## Not covered
 
