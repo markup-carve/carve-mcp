@@ -1,12 +1,3 @@
-#[cfg(test)]
-use carve::extensions::SemanticSpan;
-#[cfg(test)]
-use carve::{
-    AsciiHeadingIds, Autolink, CheckedRenderOptions, HtmlImportOptions, Mode, Options, RenderLoss,
-    RenderTarget as CarveRenderTarget, SmartTypographyMode, Wikilinks, lint_carve, migrate_djot,
-    migrate_html, with_render_loss_report,
-};
-use regex::Regex;
 use rmcp::{
     RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -29,7 +20,7 @@ use crate::{
     blocks::{BlockScope, get_blocks, sha256_text},
     resources,
     splice::{EditFailure, ReplaceRequest, replace_source},
-    workspace::{CARVE_ENGINE_VERSION, Workspace},
+    workspace::Workspace,
 };
 
 pub(crate) const MAX_SOURCE_BYTES: usize = 1_000_000;
@@ -53,15 +44,6 @@ pub(crate) const AST_CHILD_FIELDS: [&str; 13] = [
     "fallback",
     "slots",
 ];
-
-#[cfg(test)]
-fn ast_patch_path(operation: &carve::AstPatchOperation) -> &str {
-    match operation {
-        carve::AstPatchOperation::Add { path, .. }
-        | carve::AstPatchOperation::Replace { path, .. }
-        | carve::AstPatchOperation::Remove { path } => path,
-    }
-}
 
 fn pointer(path: &str, part: &str) -> String {
     format!("{path}/{}", part.replace('~', "~0").replace('/', "~1"))
@@ -564,118 +546,6 @@ fn semantic_ast(value: &Value, strip_metadata: bool) -> Value {
         ),
         _ => value.clone(),
     }
-}
-
-#[cfg(test)]
-fn explain_ast_operations(
-    ast: &Value,
-    operations: &[carve::AstPatchOperation],
-) -> Vec<PatchChangeOutputSchema> {
-    let mut nodes = ast_nodes(ast);
-    nodes.sort_by_key(|right| std::cmp::Reverse(right.0.len()));
-    operations
-        .iter()
-        .map(|operation| {
-            let path = ast_patch_path(operation);
-            let ancestors = nodes.iter().filter(|(node_path, _)| {
-                node_path.is_empty()
-                    || path == node_path
-                    || path
-                        .strip_prefix(node_path)
-                        .is_some_and(|suffix| suffix.starts_with('/'))
-            });
-            let owner = ancestors
-                .clone()
-                .find(|(_, node)| node_identity(node).is_some())
-                .or_else(|| {
-                    ancestors
-                        .clone()
-                        .find(|(_, node)| node.get("type").and_then(Value::as_str) != Some("text"))
-                })
-                .or_else(|| ancestors.into_iter().next());
-            let (owner_type, identity) = owner
-                .map(|(_, node)| {
-                    (
-                        node.get("type")
-                            .and_then(Value::as_str)
-                            .unwrap_or("document"),
-                        node_identity(node),
-                    )
-                })
-                .unwrap_or(("document", None));
-            let identity = identity
-                .map(|identity| human_text(identity, 80))
-                .filter(|identity| !identity.is_empty());
-            let target = identity
-                .map(|identity| format!("{owner_type} “{identity}”"))
-                .unwrap_or_else(|| owner_type.into());
-            let field = path
-                .rsplit('/')
-                .next()
-                .filter(|value| !value.is_empty())
-                .unwrap_or("document")
-                .replace("~1", "/")
-                .replace("~0", "~");
-            let (mut kind, verb) = match operation {
-                carve::AstPatchOperation::Add { .. } => (PatchChangeKind::Add, "Added"),
-                carve::AstPatchOperation::Remove { .. } => (PatchChangeKind::Remove, "Removed"),
-                carve::AstPatchOperation::Replace { .. } => (PatchChangeKind::Replace, "Changed"),
-            };
-            let mut summary = if field == "value" && owner.is_some() {
-                format!("Changed text in {target}.")
-            } else {
-                format!("{verb} {field} on {target}.")
-            };
-            if let carve::AstPatchOperation::Replace { value, .. } = operation
-                && let Ok(after_value) = crate::server::json_value(value)
-                && let (Some(before), Some(after)) = (
-                    value_at_pointer(ast, path).and_then(Value::as_array),
-                    after_value.as_array(),
-                )
-                && before.len() != after.len()
-                && (is_subsequence(before, after) || is_subsequence(after, before))
-            {
-                let count = before.len().abs_diff(after.len());
-                let noun = if count == 1 { "item" } else { "items" };
-                if after.len() > before.len() {
-                    kind = PatchChangeKind::Add;
-                    summary = format!("Added {count} {noun} in {target}.");
-                } else {
-                    kind = PatchChangeKind::Remove;
-                    summary = format!("Removed {count} {noun} in {target}.");
-                }
-            }
-            PatchChangeOutputSchema {
-                kind,
-                path: path.into(),
-                target,
-                summary,
-                extra: std::collections::BTreeMap::new(),
-            }
-        })
-        .collect()
-}
-
-#[cfg(test)]
-fn value_at_pointer<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
-    if path.is_empty() {
-        return Some(value);
-    }
-    value.pointer(path)
-}
-
-#[cfg(test)]
-fn is_subsequence(shorter: &[Value], longer: &[Value]) -> bool {
-    if shorter.len() > longer.len() {
-        return false;
-    }
-    let mut index = 0;
-    for value in longer {
-        if index < shorter.len() && semantic_ast_equal(&shorter[index], value) {
-            index += 1;
-        }
-    }
-    index == shorter.len()
 }
 
 fn semantic_ast_equal(left: &Value, right: &Value) -> bool {
@@ -1735,42 +1605,8 @@ struct UpgradeInput {
     source: String,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct MarkdownDialect {
-    #[serde(default)]
-    highlight: bool,
-    #[serde(default)]
-    superscript: bool,
-    #[serde(default)]
-    math: bool,
-    #[serde(default)]
-    inline_footnotes: bool,
-    // On by default, as in carve-lang 0.1.9 and carve-js 0.1.11 Markdown import.
-    #[serde(default = "default_true")]
-    abbreviations: bool,
-    #[serde(default)]
-    fenced_divs: bool,
-    #[serde(default)]
-    attributes: bool,
-}
-
 fn default_true() -> bool {
     true
-}
-
-impl Default for MarkdownDialect {
-    fn default() -> Self {
-        Self {
-            highlight: false,
-            superscript: false,
-            math: false,
-            inline_footnotes: false,
-            abbreviations: true,
-            fenced_divs: false,
-            attributes: false,
-        }
-    }
 }
 
 fn default_render_preset() -> RenderPreset {
@@ -1820,153 +1656,6 @@ fn writer_prompts() -> Vec<(&'static str, &'static str, &'static str, &'static s
             "Review the authorized documentation workspace with carve_review_workspace. Prioritize problems that affect readers, group repeated diagnostics, call out broken local links and anchors, and propose a small ordered change set. Do not write files without previewing and receiving approval.",
         ),
     ]
-}
-
-#[cfg(test)]
-fn migration_json(result: carve::MigrationResult) -> Value {
-    let diagnostics = result
-        .report
-        .diagnostics
-        .into_iter()
-        .map(|item| {
-            let mut diagnostic = json!({
-                "code": item.code, "message": item.message,
-                "severity": item.severity.as_str(),
-                "fidelity": item.fidelity.as_str(),
-                "confidence": item.confidence.as_str(),
-            });
-            if let Some(path) = item.path {
-                diagnostic["path"] = json!(path);
-            }
-            diagnostic
-        })
-        .collect::<Vec<_>>();
-    let mut report = json!({
-        "schemaVersion": result.report.schema_version,
-        "sourceFormat": result.report.source_format.as_str(),
-        "diagnostics": diagnostics,
-    });
-    if let Some(mode) = result.report.mode {
-        report["mode"] = json!(mode.as_str());
-    }
-    if let Some(adapter) = result.report.adapter {
-        report["adapter"] = json!(adapter.as_str());
-    }
-    json!({
-        "value": result.value,
-        "report": report,
-    })
-}
-
-#[cfg(test)]
-fn migrate_markdown_dialect(
-    source: &str,
-    dialect: Option<&MarkdownDialect>,
-) -> Result<carve::MigrationResult, String> {
-    migrate_markdown_dialect_with(source, dialect, carve::try_migrate_markdown)
-}
-
-// The import is injected so a test can stand in for a refusal no known input reaches.
-#[cfg(test)]
-fn migrate_markdown_dialect_with<E: std::fmt::Display>(
-    source: &str,
-    dialect: Option<&MarkdownDialect>,
-    import: impl Fn(&str) -> Result<carve::MigrationResult, E>,
-) -> Result<carve::MigrationResult, String> {
-    let refused = |error: E| {
-        format!("Markdown migration failed: the Carve writer refused the imported tree ({error}).")
-    };
-    let default = MarkdownDialect::default();
-    let dialect = dialect.unwrap_or(&default);
-    let mut value = source.to_owned();
-    let mut replacements: Vec<String> = Vec::new();
-    let mut token_prefix = "CARVEMCPDIALECTTOKEN".to_owned();
-    while source.contains(&token_prefix) {
-        token_prefix.push('_');
-    }
-    let mut protect = |pattern: &str, replacement: &dyn Fn(&regex::Captures<'_>) -> String| {
-        value = Regex::new(pattern)
-            .unwrap()
-            .replace_all(&value, |caps: &regex::Captures<'_>| {
-                let token = format!("{token_prefix}{}X", replacements.len());
-                replacements.push(replacement(caps));
-                token
-            })
-            .into_owned();
-    };
-    // Dialect extensions are prose syntax. Keep literal code opaque while the
-    // standard Markdown migration and extension rewrites run.
-    protect(r"(?ms)^(```+|~~~+)[^\n]*\n.*?^(?:```+|~~~+)[ \t]*$", &|c| {
-        c[0].to_owned()
-    });
-    protect(r"`+[^`\n]*`+", &|c| c[0].to_owned());
-    if dialect.highlight {
-        protect(r"==([^=\n]+)==", &|c| format!("={}=", &c[1]));
-    }
-    if dialect.superscript {
-        protect(r"\^([^\^\n]+)\^", &|c| format!("{{^{0}^}}", &c[1]));
-    }
-    if dialect.math {
-        protect(r"\$([^$\n]+)\$", &|c| format!("$`{}`", &c[1]));
-    }
-    if dialect.inline_footnotes {
-        protect(r"\^\[([^\]\n]+)\]", &|c| format!("^[{}]", &c[1]));
-    } else {
-        protect(r"\^\[([^\]\n]+)\]", &|c| format!("\\^[{}]", &c[1]));
-    }
-    if dialect.abbreviations {
-        protect(r"(?m)^\*\[([^\]]+)\]:(.*)$", &|c| c[0].to_owned());
-    } else {
-        protect(r"(?m)^\*\[([^\]]+)\]:(.*)$", &|c| format!("\\{}", &c[0]));
-    }
-    if dialect.fenced_divs {
-        protect(r"(?m)^:::(.*)$", &|c| c[0].to_owned());
-    } else {
-        protect(r"(?m)^:::(.*)$", &|c| format!("\\{}", &c[0]));
-    }
-    if dialect.attributes {
-        protect(r"(\[[^\]\n]+\])\{([^{}\n]+)\}", &|c| c[0].to_owned());
-    } else {
-        protect(r"(\[[^\]\n]+\])\{([^{}\n]+)\}", &|c| {
-            format!("{}\\{{{}}}", &c[1], &c[2])
-        });
-    }
-    let mut result = import(&value).map_err(refused)?;
-    let dialect_enabled = dialect.highlight
-        || dialect.superscript
-        || dialect.math
-        || dialect.inline_footnotes
-        || dialect.fenced_divs
-        || dialect.attributes;
-    if dialect_enabled {
-        // The importer cannot vouch for dialect constructs; carve-js reports
-        // this same single row from its native dialect option.
-        result.report.diagnostics = vec![carve::MigrationDiagnostic {
-            code: "fidelity-unverified".to_owned(),
-            message: "Markdown construct assessment is incomplete.".to_owned(),
-            severity: carve::HtmlImportSeverity::Warning,
-            fidelity: carve::MigrationFidelity::Dropped,
-            confidence: carve::MigrationConfidence::Fallback,
-            path: None,
-        }];
-    } else if !replacements.is_empty() {
-        // With no dialect on, every rewrite is an escape or a protected span that
-        // Markdown reads the same way, so assess the input as carve-js does.
-        result.report = import(source).map_err(refused)?.report;
-    }
-    for (index, replacement) in replacements.into_iter().enumerate() {
-        result.value = result
-            .value
-            .replace(&format!("{token_prefix}{index}X"), &replacement);
-    }
-    let trailing_linefeeds = source[source.trim_end_matches(['\r', '\n']).len()..]
-        .bytes()
-        .filter(|&byte| byte == b'\n')
-        .count();
-    if trailing_linefeeds == 0 && result.value.ends_with('\n') {
-        result.value.pop();
-    }
-    Ok(result)
 }
 
 pub(crate) fn utf16_offset(source: &str, byte: usize) -> usize {
@@ -2114,558 +1803,6 @@ fn format_carve_checked_with(source: &str, align_tables: bool) -> Result<FormatR
         losses: output["losses"].as_array().cloned().unwrap_or_default(),
         total_losses: output["totalLosses"].as_u64().unwrap_or(0) as usize,
         truncated: output["truncated"].as_bool().unwrap_or(false),
-    })
-}
-
-#[cfg(test)]
-fn render_carve_checked(document: &carve::Document) -> Result<String, String> {
-    let json = carve::try_to_json(document).map_err(|error| error.to_string())?;
-    if ast_json_deeper_than(&json, MAX_WRITER_DEPTH) {
-        return Err(writer_depth_error());
-    }
-    carve::render_carve(document).map_err(|error| error.to_string())
-}
-
-/// The engine resolver behind the same document policy `carve_read_file` applies.
-///
-/// The policy is checked on the path as written and on the canonical target,
-/// and only a regular file is read: reading a FIFO would pin the worker. What
-/// the engine resolver refuses anyway (missing, outside the root, absolute) is
-/// left to it so its denial classes stay intact.
-#[cfg(test)]
-struct PolicyResolver {
-    root: std::path::PathBuf,
-    inner: carve::FileSystemResolver,
-    source_files: Option<SourceFilePolicy>,
-}
-
-/// Source files (any extension) the resolver may hand out for `@code` includes.
-///
-/// The resolver cannot see the directive's mode, so it admits a non-document
-/// file, records it in `admitted`, and the expansion is re-run with `denied`
-/// naming every such file the engine spliced as Carve instead.
-#[derive(Default)]
-#[cfg(test)]
-struct SourceFilePolicy {
-    denied: std::collections::HashSet<String>,
-    admitted: std::cell::RefCell<std::collections::HashSet<String>>,
-}
-
-/// Re-runs allowed before a document's source-file includes all fall back to the plain document policy.
-#[cfg(test)]
-const MAX_SOURCE_FILE_PASSES: usize = 4;
-
-#[cfg(test)]
-impl PolicyResolver {
-    fn new(root: &std::path::Path) -> std::io::Result<Self> {
-        Ok(Self {
-            root: std::fs::canonicalize(root)?,
-            inner: carve::FileSystemResolver::new(root)?,
-            source_files: None,
-        })
-    }
-
-    /// The resolver for `source`: the document policy, admitting a file of any
-    /// extension only as a `@code` block. A source file the document also
-    /// splices as Carve is refused in both modes, since the resolver cannot
-    /// tell the two directives apart.
-    fn admitting_code(
-        root: &std::path::Path,
-        source: &str,
-        options: &Options<'_>,
-        source_path: Option<&str>,
-    ) -> std::io::Result<Self> {
-        let mut denied = std::collections::HashSet::new();
-        let parse_options = Options {
-            positions: true,
-            extensions: options.extensions.clone(),
-            ..Options::default()
-        };
-        for pass in 0..=MAX_SOURCE_FILE_PASSES {
-            let mut resolver = Self::new(root)?;
-            if pass < MAX_SOURCE_FILE_PASSES {
-                resolver.source_files = Some(SourceFilePolicy {
-                    denied: denied.clone(),
-                    ..SourceFilePolicy::default()
-                });
-            } else {
-                return Ok(resolver);
-            }
-            let mut include_options = carve::IncludeOptions::new()
-                .with_resolver(&resolver)
-                .collecting_included();
-            if let Some(source_path) = source_path {
-                include_options = include_options.with_source_path(source_path);
-            }
-            let expanded = carve::expand_includes(
-                carve::parse_with_options(source, &parse_options),
-                source,
-                &include_options,
-            );
-            let admitted = resolver
-                .source_files
-                .as_ref()
-                .map(|policy| policy.admitted.borrow().clone())
-                .unwrap_or_default();
-            let spliced = expanded
-                .included
-                .iter()
-                .filter_map(|entry| match entry {
-                    carve::includes::AcceptedInclude::Carve { file, .. }
-                        if admitted.contains(file) =>
-                    {
-                        Some(file.clone())
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            drop(include_options);
-            if spliced.is_empty() {
-                return Ok(resolver);
-            }
-            denied.extend(spliced);
-        }
-        unreachable!("the last pass admits no source file")
-    }
-
-    fn lexical(
-        &self,
-        include_path: &str,
-        ctx: &carve::IncludeContext<'_>,
-    ) -> Option<std::path::PathBuf> {
-        let base = match ctx.stack.last() {
-            Some(parent) => self.root.join(parent).parent()?.to_path_buf(),
-            None => self.root.clone(),
-        };
-        let mut normalized = std::path::PathBuf::new();
-        for component in base.join(include_path).components() {
-            match component {
-                std::path::Component::ParentDir => {
-                    normalized.pop();
-                }
-                std::path::Component::CurDir => {}
-                other => normalized.push(other.as_os_str()),
-            }
-        }
-        Some(normalized)
-    }
-}
-
-#[cfg(test)]
-impl carve::IncludeResolver for PolicyResolver {
-    fn resolve(
-        &self,
-        include_path: &str,
-        ctx: &carve::IncludeContext<'_>,
-    ) -> Result<carve::IncludeResolved, carve::IncludeDenial> {
-        if std::path::Path::new(include_path).is_absolute() {
-            return self.inner.resolve(include_path, ctx);
-        }
-        let Some(requested) = self.lexical(include_path, ctx) else {
-            return self.inner.resolve(include_path, ctx);
-        };
-        let Ok(real) = std::fs::canonicalize(&requested) else {
-            return self.inner.resolve(include_path, ctx);
-        };
-        let (Ok(lexical), Ok(canonical)) = (
-            requested.strip_prefix(&self.root),
-            real.strip_prefix(&self.root),
-        ) else {
-            return self.inner.resolve(include_path, ctx);
-        };
-        if crate::workspace::hidden_path_refusal(lexical).is_some()
-            || crate::workspace::hidden_path_refusal(canonical).is_some()
-            || !std::fs::metadata(&real).is_ok_and(|metadata| metadata.is_file())
-        {
-            return Err(carve::IncludeDenial::Denied);
-        }
-        let source_file = crate::workspace::document_path_refusal(lexical).is_some()
-            || crate::workspace::document_path_refusal(canonical).is_some();
-        if !source_file {
-            return self.inner.resolve(include_path, ctx);
-        }
-        let Some(policy) = &self.source_files else {
-            return Err(carve::IncludeDenial::Denied);
-        };
-        let real = real.to_string_lossy().into_owned();
-        if policy.denied.contains(&real) {
-            return Err(carve::IncludeDenial::Denied);
-        }
-        let resolved = self.inner.resolve(include_path, ctx)?;
-        if let Some(id) = &resolved.id {
-            if policy.denied.contains(id) {
-                return Err(carve::IncludeDenial::Denied);
-            }
-            policy.admitted.borrow_mut().insert(id.clone());
-        }
-        policy.admitted.borrow_mut().insert(real);
-        Ok(resolved)
-    }
-
-    fn unresolved_id(&self, include_path: &str, ctx: &carve::IncludeContext<'_>) -> Option<String> {
-        self.inner.unresolved_id(include_path, ctx)
-    }
-}
-
-/// UTF-16 span of the directive token at a 1-based line and codepoint column.
-///
-/// The engines disagree on the unit of an include site's offsets, so both
-/// servers derive them from the position and the file text instead.
-#[cfg(test)]
-fn directive_span(text: &str, line: usize, column: usize) -> (usize, usize) {
-    let bytes = text.as_bytes();
-    let mut index = 0;
-    for _ in 1..line {
-        match bytes[index..]
-            .iter()
-            .position(|&b| b == b'\n' || b == b'\r')
-        {
-            Some(next) => {
-                index += next + 1;
-                if bytes[index - 1] == b'\r' && bytes.get(index) == Some(&b'\n') {
-                    index += 1;
-                }
-            }
-            None => {
-                index = text.len();
-                break;
-            }
-        }
-    }
-    for character in text[index..].chars().take(column.saturating_sub(1)) {
-        index += character.len_utf8();
-    }
-    let end = if text[index..].starts_with("{{") {
-        text[index + 2..]
-            .find("}}")
-            .map_or(index, |close| index + 2 + close + 2)
-    } else {
-        index
-    };
-    (utf16_offset(text, index), utf16_offset(text, end))
-}
-
-/// Lint `source` and the content its includes pull in, under the policy the render tools use.
-///
-/// Mirrors carve-js `lintIncludes`: a finding inside an included file carries
-/// that file's root-relative `file` and the directive chain that reached it,
-/// with positions in that file.
-#[cfg(test)]
-fn lint_values_with_includes(
-    workspace: Option<&Workspace>,
-    root_index: Option<usize>,
-    source_path: Option<&str>,
-    source: &str,
-    platforms: &[LintPlatform],
-) -> Result<Vec<Value>, String> {
-    let Some(root_index) = root_index else {
-        if source_path.is_some() {
-            return Err(
-                "sourcePath requires includeRootIndex; without a root, includes stay literal."
-                    .into(),
-            );
-        }
-        return Ok(lint_values(source, platforms));
-    };
-    let workspace = workspace.ok_or(
-        "Include expansion needs a configured workspace root. Start carve-mcp with --root.",
-    )?;
-    let (root, source_path) = workspace.include_scope(root_index, source_path)?;
-    let options = Options::default();
-    let resolver = PolicyResolver::admitting_code(&root, source, &options, source_path.as_deref())
-        .map_err(|_| "The configured workspace root cannot be used for includes.".to_owned())?;
-    let mut include_options = carve::IncludeOptions::new()
-        .with_resolver(&resolver)
-        .collecting_included();
-    if let Some(source_path) = &source_path {
-        include_options = include_options.with_source_path(source_path.clone());
-    }
-    let parse_options = Options {
-        positions: true,
-        ..Options::default()
-    };
-    let expanded = carve::expand_includes(
-        carve::parse_with_options(source, &parse_options),
-        source,
-        &include_options,
-    );
-    // CSV/TSV checks on a `@code` include come from the engine's own include lint.
-    let mut delimited = carve::lint::lint_carve_with_options(
-        source,
-        &Options::default().with_lint_includes(include_options.clone()),
-    )
-    .into_iter()
-    .filter(|finding| finding.rule.starts_with("delimited-table-"))
-    .collect::<Vec<_>>();
-
-    let canonical_root = resolver.root.clone();
-    let contained = |value: &str| -> Option<String> {
-        let path = std::path::Path::new(value);
-        if !path.is_absolute() {
-            return Some(value.to_owned());
-        }
-        path.strip_prefix(&canonical_root)
-            .ok()
-            .and_then(|relative| {
-                if relative.as_os_str().is_empty() {
-                    None
-                } else {
-                    Some(relative.to_string_lossy().replace('\\', "/"))
-                }
-            })
-    };
-    let texts: std::cell::RefCell<std::collections::HashMap<String, Option<String>>> =
-        Default::default();
-    let text_of = |id: Option<&str>| -> Option<String> {
-        let Some(id) = id.filter(|id| std::path::Path::new(id).is_absolute()) else {
-            return Some(source.to_owned());
-        };
-        contained(id)?;
-        texts
-            .borrow_mut()
-            .entry(id.to_owned())
-            .or_insert_with(|| std::fs::read_to_string(id).ok())
-            .clone()
-    };
-    let sites = |chain: &[carve::includes::IncludeSite]| -> Value {
-        Value::Array(
-            chain
-                .iter()
-                .map(|site| {
-                    let file = Some(site.file.as_str()).filter(|file| !file.is_empty());
-                    let (start, end) = text_of(file).map_or((0, 0), |text| {
-                        directive_span(&text, site.line, site.column)
-                    });
-                    let mut value = json!({"line": site.line, "column": site.column, "start": start, "end": end});
-                    if let Some(path) = file.and_then(&contained) {
-                        value["file"] = Value::String(path);
-                    }
-                    value
-                })
-                .collect(),
-        )
-    };
-
-    let mut warnings = lint_values(source, platforms);
-    let mut found = Vec::new();
-    for entry in &expanded.included {
-        match entry {
-            carve::includes::AcceptedInclude::Carve {
-                file,
-                included_by,
-                source: content,
-                first_line,
-                selected_lines,
-            } => {
-                let text = text_of(Some(file));
-                for mut finding in lint_values(content, platforms) {
-                    let line = finding["line"].as_u64().unwrap_or(1) as usize + first_line;
-                    if selected_lines.is_some_and(|(start, end)| line < start || line > end) {
-                        continue;
-                    }
-                    let column = finding["column"].as_u64().unwrap_or(1) as usize;
-                    let length = finding["end"].as_u64().unwrap_or(0)
-                        - finding["start"].as_u64().unwrap_or(0);
-                    let start = text.as_deref().map_or(0, |text| {
-                        let (start, _) = directive_span(text, line, column);
-                        start
-                    });
-                    finding["line"] = json!(line);
-                    finding["start"] = json!(start);
-                    finding["end"] = json!(start as u64 + length);
-                    if let Some(path) = contained(file) {
-                        finding["file"] = Value::String(path);
-                    }
-                    finding["includedBy"] = sites(included_by);
-                    found.push(finding);
-                }
-            }
-            carve::includes::AcceptedInclude::Code {
-                file, included_by, ..
-            } => {
-                let text = text_of(Some(file));
-                let (matching, rest): (Vec<_>, Vec<_>) =
-                    delimited.into_iter().partition(|finding| {
-                        finding.file.as_deref() == Some(file.as_str())
-                            && &finding.included_by == included_by
-                    });
-                delimited = rest;
-                for finding in matching {
-                    let (start, end) = text.as_deref().map_or((0, 0), |text| {
-                        (
-                            directive_span(text, finding.line, 1).0,
-                            directive_span(text, finding.line + 1, 1).0,
-                        )
-                    });
-                    let mut value = json!({
-                        "line": finding.line, "column": finding.column, "rule": finding.rule,
-                        "message": finding.message, "start": start, "end": end,
-                        "resourceUri": format!("carve://lint-rules/{}", finding.rule),
-                    });
-                    if let Some(path) = contained(file) {
-                        value["file"] = Value::String(path);
-                    }
-                    value["includedBy"] = sites(included_by);
-                    found.push(value);
-                }
-            }
-        }
-    }
-    for warning in &expanded.warnings {
-        if matches!(
-            warning.rule.as_str(),
-            "include-id-rename" | "include-footnote-rename" | "include-heading-clamp"
-        ) {
-            continue;
-        }
-        let nested = !warning.included_by.is_empty();
-        let file = warning.file.as_deref().filter(|_| nested);
-        let (start, end) = text_of(file).map_or((0, 0), |text| {
-            directive_span(&text, warning.line, warning.column)
-        });
-        let mut value = json!({
-            "line": warning.line, "column": warning.column, "rule": warning.rule,
-            "message": warning.message, "start": start, "end": end,
-            "resourceUri": format!("carve://lint-rules/{}", warning.rule),
-        });
-        if nested {
-            if let Some(path) = file.and_then(&contained) {
-                value["file"] = Value::String(path);
-            }
-            value["includedBy"] = sites(&warning.included_by);
-        }
-        found.push(value);
-    }
-    let mut seen = std::collections::HashSet::new();
-    found.retain(|finding| {
-        finding.get("includedBy").is_none()
-            || seen.insert((
-                finding.get("file").cloned(),
-                finding["line"].clone(),
-                finding["column"].clone(),
-                finding["rule"].clone(),
-            ))
-    });
-    warnings.extend(found);
-    Ok(warnings)
-}
-
-/// Rewrite every `pos.file` to its root-relative path, dropping one outside the root.
-#[cfg(test)]
-fn relativize_positions(value: &mut Value, root: &std::path::Path) {
-    let mut pending = vec![value];
-    while let Some(item) = pending.pop() {
-        match item {
-            Value::Array(items) => pending.extend(items.iter_mut()),
-            Value::Object(fields) => {
-                if let Some(Value::Object(pos)) = fields.get_mut("pos")
-                    && let Some(Value::String(file)) = pos.get("file")
-                {
-                    let path = std::path::Path::new(file);
-                    let relative = if path.is_absolute() {
-                        path.strip_prefix(root)
-                            .ok()
-                            .filter(|relative| !relative.as_os_str().is_empty())
-                            .map(|relative| relative.to_string_lossy().replace('\\', "/"))
-                    } else {
-                        Some(file.clone())
-                    };
-                    match relative {
-                        Some(relative) => {
-                            pos.insert("file".into(), Value::String(relative));
-                        }
-                        None => {
-                            pos.remove("file");
-                        }
-                    }
-                }
-                pending.extend(
-                    fields
-                        .iter_mut()
-                        .filter(|(key, _)| key.as_str() != "pos")
-                        .map(|(_, child)| child),
-                );
-            }
-            _ => {}
-        }
-    }
-}
-
-#[cfg(test)]
-fn prepare_includes(
-    workspace: Option<&Workspace>,
-    root_index: Option<usize>,
-    source_path: Option<&str>,
-    source: &str,
-    options: &Options<'_>,
-    target: CarveRenderTarget,
-) -> Result<Option<(carve::PreparedWithIncludes, std::path::PathBuf)>, String> {
-    let Some(root_index) = root_index else {
-        if source_path.is_some() {
-            return Err(
-                "sourcePath requires includeRootIndex; without a root, includes stay literal."
-                    .into(),
-            );
-        }
-        return Ok(None);
-    };
-    let workspace = workspace.ok_or(
-        "Include expansion needs a configured workspace root. Start carve-mcp with --root.",
-    )?;
-    let (root, source_path) = workspace.include_scope(root_index, source_path)?;
-    let resolver =
-        PolicyResolver::admitting_code(&root, source, options, source_path.as_deref())
-            .map_err(|_| "The configured workspace root cannot be used for includes.".to_owned())?;
-    let mut include_options = carve::IncludeOptions::new().with_resolver(&resolver);
-    if let Some(source_path) = source_path {
-        include_options = include_options.with_source_path(source_path);
-    }
-    let prepared = carve::prepare_doc_with_includes(
-        source,
-        options,
-        &include_options,
-        options.mode,
-        matches!(target, CarveRenderTarget::Html),
-    )
-    .map_err(|error| error.to_string())?;
-    Ok(Some((prepared, root)))
-}
-
-#[cfg(test)]
-fn include_report(
-    prepared: &carve::PreparedWithIncludes,
-    root: &std::path::Path,
-    root_index: usize,
-) -> Value {
-    let contained = |value: &str| {
-        let path = std::path::Path::new(value);
-        if !path.is_absolute() {
-            return Some(value.to_owned());
-        }
-        path.strip_prefix(root).ok().and_then(|relative| {
-            if relative.as_os_str().is_empty() {
-                None
-            } else {
-                Some(relative.to_string_lossy().replace('\\', "/"))
-            }
-        })
-    };
-    json!({
-        "rootIndex": root_index,
-        "warnings": prepared.warnings.iter().map(|warning| {
-            let mut value = json!({
-                "rule": warning.rule, "message": warning.message,
-                "line": warning.line, "column": warning.column,
-            });
-            if let Some(file) = warning.file.as_deref().and_then(&contained) {
-                value["file"] = Value::String(file);
-            }
-            value
-        }).collect::<Vec<_>>(),
-        "dependencies": prepared.dependencies.iter().filter_map(|dependency| contained(&dependency.id).map(|path| json!({
-            "path": path, "resolved": dependency.resolved,
-        }))).collect::<Vec<_>>(),
-        "suppressedWarnings": prepared.suppressed_warnings,
     })
 }
 
@@ -3059,88 +2196,6 @@ impl CarveServer {
             serde_json::to_string_pretty(&json!({"error": message.into()}))
                 .expect("JSON values always serialize"),
         )])
-    }
-
-    /// `format` and `pos` are OMITTED when absent, not sent as null. The
-    /// published render-loss schema types `format` as a string and forbids it
-    /// outright on `destination-denied` and `ruby-flattened` (`"format": false`),
-    /// and types `pos` as an object, so a null on either fails validation for a
-    /// consumer that checks the wire against it (carve-mcp#76).
-    #[cfg(test)]
-    fn loss(loss: RenderLoss) -> Value {
-        let mut row = json!({
-            "code": loss.code, "target": loss.target.as_str(),
-            "nodeType": loss.node_type.as_str(), "message": loss.message,
-        });
-        let fields = row.as_object_mut().expect("loss row is an object");
-        if let Some(format) = loss.format {
-            fields.insert("format".to_string(), json!(format));
-        }
-        if let Some(attribute) = loss.attribute {
-            fields.insert("attribute".to_string(), json!(attribute));
-        }
-        if let Some(style) = loss.style {
-            fields.insert("style".to_string(), json!(style));
-        }
-        if let Some(delim) = loss.delim {
-            fields.insert("delim".to_string(), json!(delim.to_string()));
-        }
-        if let Some(emitted_delim) = loss.emitted_delim {
-            fields.insert("emittedDelim".to_string(), json!(emitted_delim.to_string()));
-        }
-        if let Some(colspan) = loss.colspan {
-            fields.insert("colspan".to_string(), json!(colspan));
-        }
-        if let Some(rowspan) = loss.rowspan {
-            fields.insert("rowspan".to_string(), json!(rowspan));
-        }
-        if let Some(pos) = loss.pos {
-            fields.insert(
-                "pos".to_string(),
-                json!({
-                    "startLine": pos.start_line, "endLine": pos.end_line,
-                    "startColumn": pos.start_column, "endColumn": pos.end_column,
-                    "startOffset": pos.start_offset, "endOffset": pos.end_offset,
-                }),
-            );
-        }
-        row
-    }
-
-    #[cfg(test)]
-    const DENIED: &'static str = "destination-denied";
-
-    /// `sanitizeUrls: false` leaves the denial in place and only asks not to
-    /// hear about it, so the denied rows are dropped from the report and from
-    /// the totals (carve-mcp#78).
-    #[cfg(test)]
-    fn reported_losses(
-        losses: Vec<RenderLoss>,
-        total_losses: usize,
-        truncated: bool,
-        totals_by_code: &std::collections::BTreeMap<&'static str, usize>,
-        sanitize_urls: bool,
-    ) -> (Vec<RenderLoss>, usize, bool) {
-        if sanitize_urls {
-            return (losses, total_losses, truncated);
-        }
-        let total = total_losses - totals_by_code.get(Self::DENIED).copied().unwrap_or(0);
-        let reported: Vec<RenderLoss> = losses
-            .into_iter()
-            .filter(|loss| loss.code != Self::DENIED)
-            .collect();
-        let truncated = reported.len() < total;
-        (reported, total, truncated)
-    }
-
-    #[cfg(test)]
-    fn render_result(result: carve::RenderResult<String>) -> CallToolResult {
-        Self::output(json!({
-            "value": result.value,
-            "losses": result.losses.into_iter().map(Self::loss).collect::<Vec<_>>(),
-            "totalLosses": result.total_losses,
-            "truncated": result.truncated,
-        }))
     }
 }
 
@@ -4821,37 +3876,8 @@ impl ServerHandler for CarveServer {
 
 #[cfg(test)]
 mod tests {
-
-    fn migrate_markdown_dialect_ok(
-        source: &str,
-        dialect: Option<&MarkdownDialect>,
-    ) -> carve::MigrationResult {
-        migrate_markdown_dialect(source, dialect).expect("the writer accepts the import")
-    }
-
-    #[test]
-    fn markdown_deeper_than_the_writer_ceiling_is_an_error_not_a_panic() {
-        // A large stack: an unoptimized build recurses deeper per level than the ceiling allows for.
-        let result = std::thread::Builder::new()
-            .stack_size(256 * 1024 * 1024)
-            .spawn(|| migrate_markdown_dialect(&format!("{} x\n", ">".repeat(1000)), None))
-            .unwrap()
-            .join()
-            .unwrap();
-        assert!(result.unwrap_err().contains("deeper than its ceiling"));
-    }
-
-    #[test]
-    fn a_refused_markdown_tree_is_an_error_not_a_panic() {
-        let result = migrate_markdown_dialect_with("text", None, |_| {
-            Err::<carve::MigrationResult, _>("cannot spell code")
-        });
-        assert_eq!(
-            result.unwrap_err(),
-            "Markdown migration failed: the Carve writer refused the imported tree (cannot spell code)."
-        );
-    }
     use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn unsupported_strict_workspace_review_is_rejected() {
@@ -4863,59 +3889,6 @@ mod tests {
             .is_err()
         );
     }
-    use carve::Profile;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    /// An explicitly set `LinkPolicy::default()` removed the element and never
-    /// reached the render-loss collector, where the implicit default blanks the
-    /// destination and reports it. The two look identical from the policy, so
-    /// this pins the behavior rather than the spelling (carve-mcp#76).
-    #[test]
-    fn a_denied_destination_is_blanked_and_reported() {
-        let options = Options::default()
-            .with_raw_html(false)
-            .with_positions(true)
-            .with_profile(Profile::full());
-        let report = with_render_loss_report(
-            CarveRenderTarget::Html,
-            CheckedRenderOptions::default(),
-            || carve::try_to_html_with_options("[x](javascript:alert(1))\n", &options),
-        )
-        .unwrap();
-
-        assert_eq!(report.value.unwrap(), "<p><a href=\"\">x</a></p>");
-        assert_eq!(report.total_losses, 1);
-        assert_eq!(report.losses[0].code, "destination-denied");
-    }
-
-    /// The published render-loss schema types `format` as a string and forbids
-    /// it on this code outright, and types `pos` as an object, so a null on
-    /// either fails a consumer validating the wire (carve-mcp#76).
-    #[test]
-    fn a_loss_row_omits_the_fields_it_does_not_carry() {
-        let options = Options::default()
-            .with_positions(true)
-            .with_profile(Profile::full());
-        let report = with_render_loss_report(
-            CarveRenderTarget::Html,
-            CheckedRenderOptions::default(),
-            || carve::try_to_html_with_options("[x](javascript:alert(1))\n", &options),
-        )
-        .unwrap();
-        let row = CarveServer::loss(report.losses.into_iter().next().unwrap());
-        let fields = row.as_object().unwrap();
-
-        assert!(
-            !fields.contains_key("format"),
-            "format is null or present: {row}"
-        );
-        assert!(fields.contains_key("pos"));
-        assert!(
-            fields.values().all(|value| !value.is_null()),
-            "a null reached the wire: {row}"
-        );
-    }
-
     fn include_test_root() -> std::path::PathBuf {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -5340,6 +4313,55 @@ mod tests {
     }
 
     #[test]
+    fn retired_engine_checks_use_the_published_server_outputs() {
+        let server = CarveServer::new();
+        let denied = structured(&server.render(call(json!({
+            "source": "[x](javascript:alert(1))\n", "target": "html"
+        }))));
+        let row = &denied["losses"][0];
+        assert_eq!(denied["value"], "<p><a href=\"\">x</a></p>");
+        assert_eq!(denied["totalLosses"], 1);
+        assert_eq!(row["code"], "destination-denied");
+        assert!(row.get("format").is_none());
+        assert_eq!(row["range"], json!({"startOffset": 0, "endOffset": 24}));
+        assert!(
+            row.as_object()
+                .unwrap()
+                .values()
+                .all(|value| !value.is_null())
+        );
+
+        let gfm = structured(&server.migrate(call(json!({
+            "source": "| A | B |\n| --- | --- |\n| a | b |\n", "format": "gfm"
+        }))));
+        assert_eq!(gfm["value"], "|= A |= B |\n| a | b |\n");
+        assert_eq!(gfm["report"]["sourceFormat"], "gfm");
+        for (source, expected) in [
+            ("a\n", "a\n"),
+            ("# H\n", "= H\n"),
+            ("- a\n- b\n", "- a\n- b\n"),
+            ("a\n\n", "a\n"),
+            ("a\n\n\n", "a\n"),
+            ("a\r\n\r\n", "a\n"),
+            ("\n\n", "\n"),
+            ("a", "a\n"),
+        ] {
+            let migrated = structured(&server.migrate(call(json!({
+                "source": source, "format": "markdown"
+            }))));
+            assert_eq!(migrated["value"], expected, "source: {source:?}");
+        }
+        let footnote = structured(&server.parse(call(json!({
+            "source": "Text[^a]\n\n[^a]: Note\n"
+        }))));
+        assert_eq!(
+            footnote["children"][0]["children"][1]["type"],
+            "footnote_ref"
+        );
+        assert_eq!(footnote["children"][0]["children"][1]["key"], "a");
+    }
+
+    #[test]
     fn parse_reads_back_a_tree_deeper_than_serde_json_allows() {
         let source = (0..40)
             .map(|index| format!("{}- x\n", " ".repeat(index * 2)))
@@ -5372,187 +4394,6 @@ mod tests {
         );
         let fits = server.parse(call(json!({"source": source, "positions": false})));
         assert_ne!(fits.is_error, Some(true));
-    }
-
-    #[test]
-    fn rust_tools_expand_only_under_an_authorized_root() {
-        let root = include_test_root();
-        std::fs::write(root.join("book.crv"), "{{ chapter.crv }}").unwrap();
-        std::fs::write(root.join("chapter.crv"), "Included text.").unwrap();
-        let workspace = Workspace::new(
-            std::slice::from_ref(&root),
-            false,
-            crate::workspace::ReviewConfiguration::default(),
-        )
-        .unwrap();
-        let options = Options::default().with_positions(true);
-        let (prepared, canonical_root) = prepare_includes(
-            Some(&workspace),
-            Some(0),
-            Some("book.crv"),
-            "{{ chapter.crv }}",
-            &options,
-            CarveRenderTarget::Html,
-        )
-        .unwrap()
-        .unwrap();
-        let html = carve::render_html_with_options(&prepared.doc, &options).unwrap();
-        assert!(html.contains("Included text."));
-        assert_eq!(
-            include_report(&prepared, &canonical_root, 0)["dependencies"],
-            json!([{"path":"chapter.crv","resolved":true}])
-        );
-        let (missing, _) = prepare_includes(
-            Some(&workspace),
-            Some(0),
-            Some("book.crv"),
-            "Intro.\nText {{ absent.crv }}\n",
-            &options,
-            CarveRenderTarget::Html,
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(
-            include_report(&missing, &canonical_root, 0)["warnings"][0],
-            json!({
-                "rule": "include-unresolved",
-                "message": "Include \"absent.crv\" could not be resolved.",
-                "line": 2,
-                "column": 6,
-                "file": "book.crv",
-            })
-        );
-
-        let without_root = CarveServer::new();
-        let properties = without_root.tools.get("carve_render").unwrap().input_schema["properties"]
-            .as_object()
-            .unwrap();
-        assert!(!properties.contains_key("includeRootIndex"));
-        let with_root = CarveServer::with_workspace(Some(workspace));
-        let properties = with_root.tools.get("carve_render").unwrap().input_schema["properties"]
-            .as_object()
-            .unwrap();
-        assert!(properties.contains_key("includeRootIndex"));
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn a_rewritten_dialect_construct_is_not_reported_as_literal_text() {
-        let diagnostic = |source, dialect: Option<&MarkdownDialect>| {
-            let report = migrate_markdown_dialect_ok(source, dialect).report;
-            let first = &report.diagnostics[0];
-            (
-                first.code.clone(),
-                first.fidelity.as_str().to_owned(),
-                first.confidence.as_str().to_owned(),
-            )
-        };
-        // The dialect pass swaps each construct for an opaque token, and a
-        // document of plain tokens looks to the importer like literal text it
-        // can certify as preserved. The report has to describe what came in.
-        let highlight = MarkdownDialect {
-            highlight: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            diagnostic("==marked==", Some(&highlight)),
-            (
-                "fidelity-unverified".to_owned(),
-                "dropped".to_owned(),
-                "fallback".to_owned()
-            )
-        );
-        // With no dialect on, the escaped `^[` reads as Markdown text, so the
-        // input itself is assessed, as carve-js 0.1.13 does.
-        assert_eq!(
-            diagnostic("^[note]", None),
-            (
-                "markdown-paragraph".to_owned(),
-                "preserved".to_owned(),
-                "exact".to_owned()
-            )
-        );
-        assert_eq!(
-            diagnostic("Text", None),
-            (
-                "literal-text-verified".to_owned(),
-                "preserved".to_owned(),
-                "exact".to_owned()
-            )
-        );
-    }
-
-    #[test]
-    fn abbreviation_definitions_import_by_default() {
-        let source = "*[HTML]: Hyper Text\n\nHTML";
-        assert!(
-            migrate_markdown_dialect_ok(source, None)
-                .value
-                .starts_with("*[HTML]:")
-        );
-        let off = MarkdownDialect {
-            abbreviations: false,
-            ..Default::default()
-        };
-        assert!(
-            migrate_markdown_dialect_ok(source, Some(&off))
-                .value
-                .starts_with("\\*[HTML]:")
-        );
-    }
-
-    #[test]
-    fn markdown_dialect_is_explicit() {
-        assert_eq!(
-            migrate_markdown_dialect_ok("==marked==", None).value,
-            "==marked=="
-        );
-        assert_eq!(
-            migrate_markdown_dialect_ok(
-                "==marked==",
-                Some(&MarkdownDialect {
-                    highlight: true,
-                    ..Default::default()
-                })
-            )
-            .value,
-            "=marked="
-        );
-        assert_eq!(
-            migrate_markdown_dialect_ok("^[note]", None).value,
-            "\\^[note]"
-        );
-        assert_eq!(
-            migrate_markdown_dialect_ok(
-                "^[note]",
-                Some(&MarkdownDialect {
-                    inline_footnotes: true,
-                    ..Default::default()
-                })
-            )
-            .value,
-            "^[note]"
-        );
-    }
-
-    #[test]
-    fn markdown_migration_keeps_input_final_newline() {
-        for (source, expected) in [
-            ("a\n", "a\n"),
-            ("# H\n", "# H\n"),
-            ("- a\n- b\n", "- a\n- b\n"),
-            ("a\n\n", "a\n"),
-            ("a\n\n\n", "a\n"),
-            ("a\r\n\r\n", "a\n"),
-            ("\n\n", "\n"),
-            (
-                "| A | B |\n| --- | --- |\n| a | b |\n",
-                "|= A |= B |\n| a | b |\n",
-            ),
-        ] {
-            assert_eq!(migrate_markdown_dialect_ok(source, None).value, expected);
-        }
-        assert_eq!(migrate_markdown_dialect_ok("a", None).value, "a");
     }
 
     #[test]
@@ -5595,22 +4436,6 @@ mod tests {
     }
 
     #[test]
-    fn dialect_placeholder_cannot_collide_with_source_text() {
-        let source = "CARVEMCPDIALECTTOKEN0X ==marked==";
-        assert_eq!(
-            migrate_markdown_dialect_ok(
-                source,
-                Some(&MarkdownDialect {
-                    highlight: true,
-                    ..Default::default()
-                })
-            )
-            .value,
-            "CARVEMCPDIALECTTOKEN0X =marked="
-        );
-    }
-
-    #[test]
     fn unified_diffs_have_context_and_preserve_missing_newlines() {
         let (value, truncated) =
             unified_diff("docs/übersicht.crv", "a   \nkeep", "a\nkeep", 10_000);
@@ -5638,16 +4463,6 @@ mod tests {
         // which the wire spelled `id` before carve-lang 0.1.7.
         assert!(plan("Text[^a]\n\n[^a]: Note\n").contains("while references remain"));
         assert!(!plan("[^a]: Note\n").contains("while references remain"));
-    }
-
-    #[test]
-    fn a_footnote_reference_carries_its_label_on_the_wire() {
-        let json = carve::to_json(&carve::parse("Text[^a]\n\n[^a]: Note\n"));
-        let reference = json
-            .split("\"type\":\"footnote_ref\"")
-            .nth(1)
-            .expect("the document has a footnote reference");
-        assert!(reference.starts_with(",\"label\":\"a\""), "{reference}");
     }
 
     #[test]
