@@ -501,10 +501,11 @@ impl Workspace {
                         continue;
                     }
                 };
-                let encoded = carve2::api::encode_tree_with(
-                    &included.tree,
-                    carve2::api::EncodeOptions { positions: false },
-                );
+                let encoded = carve2::api::encode_tree_with(&included.tree, {
+                    let mut options = carve2::api::EncodeOptions::default();
+                    options.positions = false;
+                    options
+                });
                 if let Ok(tree) = crate::server::json_value(&encoded) {
                     let mut ids = BTreeSet::new();
                     collect_anchor_ids(&tree, &mut ids, false);
@@ -877,22 +878,28 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    // A git pin of a merged engine commit is allowed outside a release;
-    // scripts/release-check.mjs requires the exact registry pin at publish time.
+    // The test-only 0.1 crate shares the package name, so select the runtime version.
     #[test]
     fn reported_engine_version_matches_the_locked_engine() {
         let lock = include_str!("../Cargo.lock");
         let block = lock
             .split("[[package]]")
-            .find(|block| block.contains("\nname = \"carve-lang\"\n"))
-            .expect("Cargo.lock has a carve-lang package");
+            .find(|block| {
+                block.contains("\nname = \"carve-lang\"\n")
+                    && block.contains(&format!("\nversion = \"{CARVE_ENGINE_VERSION}\"\n"))
+            })
+            .expect("Cargo.lock has the runtime carve-lang package");
         assert!(block.contains(&format!("\nversion = \"{CARVE_ENGINE_VERSION}\"\n")));
+        assert!(
+            block
+                .contains("\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n")
+        );
         let manifest = include_str!("../Cargo.toml");
         let line = manifest
             .lines()
             .find(|line| line.starts_with("carve2 = "))
             .expect("Cargo.toml declares the Carve 0.2 engine");
-        assert!(line.contains("git = "));
+        assert!(line.contains(&format!("version = \"={CARVE_ENGINE_VERSION}\"")));
     }
 
     fn temporary_root() -> PathBuf {

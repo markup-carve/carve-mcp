@@ -9,9 +9,10 @@ function resourceText(name: string): string {
   return readFileSync(new URL(name, RESOURCE_DIR), 'utf8');
 }
 
-const source = JSON.parse(resourceText('SOURCE.json')) as { repository: string; branch: string; commit: string; documents: string[] };
+const source = JSON.parse(resourceText('SOURCE.json')) as { repository: string; branch?: string; tag?: string; commit: string; documents: string[] };
 /** The markup-carve/carve commit the vendored 0.2 resources come from. */
 export const SPEC_SOURCE_COMMIT = source.commit;
+const sourceRef = source.tag ? `tag \`${source.tag}\`` : `branch \`${source.branch}\``;
 export const specDocumentNames = source.documents.map((name) => name.replace(/\.md$/, ''));
 
 export const authoringGuide = `# Carve authoring quick start
@@ -96,7 +97,7 @@ export function ruleIndexMarkdown(): string {
   return `# Normative Carve ${SPEC_VERSION} rule index
 
 The clauses below come from the Carve ${SPEC_VERSION} specification at
-markup-carve/carve commit \`${SPEC_SOURCE_COMMIT}\` (branch \`${source.branch}\`).
+markup-carve/carve commit \`${SPEC_SOURCE_COMMIT}\` (${sourceRef}).
 The server engine is @markup-carve/carve ${ENGINE_VERSION}.
 
 ${lines.join('\n')}
@@ -117,7 +118,7 @@ export function ruleMarkdown(ruleId: string): string | undefined {
 export function specIndexMarkdown(): string {
   return `# Carve ${SPEC_VERSION} specification
 
-Vendored from markup-carve/carve commit \`${SPEC_SOURCE_COMMIT}\` (branch \`${source.branch}\`).
+Vendored from markup-carve/carve commit \`${SPEC_SOURCE_COMMIT}\` (${sourceRef}).
 
 ${specDocumentNames.map((name) => `- \`carve://spec/${name}\``).join('\n')}
 `;

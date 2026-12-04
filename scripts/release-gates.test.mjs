@@ -51,6 +51,13 @@ describe('Rust release gates', () => {
     expect(() => assertExactEnginePin(`${manifest}carve-lang = "0.1"\n\n[dev-dependencies]\ncarve-lang = "=0.1.7"\n`, lock)).toThrow('carve-lang = "=0.1.7"');
     expect(() => assertExactEnginePin(`${manifest}carve-lang = { git = "https://github.com/markup-carve/carve-rs", rev = "${sha}" }\n`, lock)).toThrow('carve-lang = "=0.1.7"');
   });
+  it('selects the runtime engine when legacy tests lock another carve-lang version', () => {
+    const lock = root + entry('carve-lang', 'registry+https://github.com/rust-lang/crates.io-index')
+      + '[[package]]\nname = "carve-lang"\nversion = "0.2.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n';
+    expect(() => assertExactEnginePin(`${manifest}carve-lang = "=0.2.0"\n\n[dev-dependencies]\ncarve = { package = "carve-lang", version = "=0.1.7" }\n`, lock)).not.toThrow();
+    expect(() => assertExactEnginePin(`${manifest}carve2 = { package = "carve-lang", version = "=0.2.0" }\n`, lock)).not.toThrow();
+    expect(() => assertExactEnginePin(`${manifest}carve-lang = "=0.2.1"\n`, lock)).toThrow('carve-lang = "=0.2.0"');
+  });
   it('accepts an explicit immutable Git commit for ancestry verification', () => {
     expect(immutableGithubPin(`git+https://github.com/markup-carve/carve-rs.git?rev=${sha}#${sha}`))
       .toEqual({ repository: 'markup-carve/carve-rs', revision: sha });

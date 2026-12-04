@@ -1,5 +1,9 @@
 # Carve 0.2: status
 
+Carve 0.2.0 was released on 4 December 2026. The text of `spec/0.2/` at tag `0.2.0` is normative. It changes only by a recorded ruling.
+
+## Freeze candidate history
+
 **Freeze candidate 18.** The 21 November ruling on typed metadata blocks after line 1 (#6324) reopens the 0.2.0 syntax and tree contract before the tag. C2-B-231 to C2-B-233, C2-A-218 and C2-W-152 state the added rules; the conformance rows CC-1581 to CC-1613 pin the cases. The JavaScript prototype is held while the engines port the final contract.
 
 **Freeze candidate 17.** The candidate is the text of `spec/0.2/` on the branch `next2` of `markup-carve/carve`. It is not released and carries no tag. A frozen text changes only by a ruling recorded with its reason; a ruling on a frozen clause makes a new revision of the candidate, and a round of such rulings a new candidate.
@@ -68,17 +72,17 @@ The recount of #7395 replaces the hand readings of candidates 1 to 18, so its Ru
 
 | Document | Prefix | Clauses | Rules | Exceptions | Labeled | Examples |
 |---|---|---|---|---|---|---|
-| `syntax-blocks.md` | C2-B | 218 | 616 | 78 | 8 | 297 |
+| `syntax-blocks.md` | C2-B | 218 | 617 | 78 | 8 | 297 |
 | `syntax-inline.md` | C2-I | 111 | 339 | 66 | 15 | 133 |
-| `ast.md` | C2-A | 204 | 579 | 68 | 3 | 0 |
-| `html.md` | C2-H | 210 | 838 | 58 | 6 | 86 |
-| `writer.md` | C2-W | 151 | 732 | 69 | 6 | 47 |
+| `ast.md` | C2-A | 204 | 580 | 68 | 3 | 0 |
+| `html.md` | C2-H | 210 | 851 | 58 | 6 | 86 |
+| `writer.md` | C2-W | 151 | 738 | 69 | 6 | 47 |
 | `source-layout.md` | C2-L | 54 | 144 | 7 | 0 | 0 |
 | `includes.md` | C2-N | 96 | 329 | 25 | 2 | 41 |
-| `extensions.md` | C2-X | 81 | 297 | 21 | 0 | 0 |
-| `import-html.md` | C2-M | 102 | 365 | 25 | 1 | 69 |
-| `tooling.md` | C2-T | 53 | 183 | 10 | 0 | 0 |
-| **Total** | | **1,280** | **4,422** | **427** | **41** | **673** |
+| `extensions.md` | C2-X | 82 | 314 | 22 | 0 | 0 |
+| `import-html.md` | C2-M | 103 | 392 | 27 | 1 | 69 |
+| `tooling.md` | C2-T | 53 | 184 | 10 | 0 | 0 |
+| **Total** | | **1,282** | **4,488** | **430** | **41** | **673** |
 
 In candidates 4 and 5 the columns Rules and Exceptions are the counts of the candidate before moved by the change of each commit of the round, not a recount. Revision 1 of candidate 5 adds no clause and does not move these two columns. Candidate 6 adds one clause, C2-B-230, and amends others; it does not move these two columns either, so they wait for a recount. Candidate 7 adds C2-H-201 and the forty clauses of `tooling.md`; its row of Rules and Exceptions is the count of that document's author, not a rubric reading, and the other rows do not move. The reduction of 17 November 2026 deletes clauses whose rule other clauses state or give; it moves the columns Clauses and Labeled, not Rules and Exceptions, since the rules stay. Candidate 8 recounts the row of `tooling.md`: one rule per sentence of its clauses and one exception per carve-out (C2-T-002, C2-T-009, C2-T-010, C2-T-016, C2-T-031, C2-T-032, C2-T-038), which corrects the author's count of candidate 7. Candidate 9 adds C2-W-138 and C2-L-059 and amends other clauses; it moves the column Clauses, and Rules and Exceptions wait for a recount.
 
@@ -508,6 +512,8 @@ The ruling on #6531 numbers headings by depth and has `carve.headingNumbers`, `c
 - `carve-rs`: `table_of_contents()` nests the entry after a skipped level by level, not by depth (EXT-101, carve-rs#4701).
 
 ## Engine gaps from the attribute value line break ruling of 24 November (#6542)
+
+The ruling on #7519 changes the import: the importer reads each line break as a space and reports `import-whitespace-normalized` (C2-M-052), so CC-2010 and CC-2011 expect that hint. The writer rule for a supplied tree (CC-2012) stands.
 
 The ruling on #6542 (option A) gives an attribute value of a supplied tree that holds a line feed its nearest form: one space in place of each line feed, in double quotes, with `field-unspellable` at the path of the value; the node and its other attributes are kept (C2-W-050, C2-W-117). Clause cases CC-2010 to CC-2012 are added. Measured on `carve-js` `next2` `fdd53bf7`: the import refuses with `writer-refused`, and the write reports `structure-unspellable` for the span and the document. The issue measured `carve-php` writing the value over two lines with no report and `carve-rs` writing it unquoted over two lines; both read back as text.
 
@@ -1000,3 +1006,41 @@ On Djot import a block attribute applies only to the next block in its own conta
 
 - `carve-js`: markup-carve/carve-js#6105.
 - `carve-php` and `carve-rs`: port it (CC-2695 to CC-2699, CC-2800 to CC-2808, REG-RS5212).
+
+## Engine gaps from the HTML rowspan zero ruling of 3 December (#7438)
+
+C2-M-039 gives an HTML `rowspan="0"` the remaining rows of its HTML row group. If C2-M-037 moves leading rows into the head, the span stops at the last row of its Carve group and is reported with `import-structure-repaired`, also when it is cut to one row. A `rowspan` of 0 in the last row of its HTML group gives no span and no report. Clause cases CC-2833 to CC-2837 cover an implied body, the last row, an explicit head, and a body split by head promotion, once to two rows and once to one.
+
+- `carve-js`, `carve-php` and `carve-rs`: implement the HTML row group span and the head promotion clamp (CC-2833 to CC-2837).
+
+## Engine gaps from the wrapped alt text ruling of 3 December (#7516)
+
+An imported image whose alt text holds a line feed is no block image (C2-M-023, C2-B-197), and its alt text is read in a form that source spells (C2-M-038, C2-M-043, C2-M-050). Clause cases CC-2922 to CC-2928, and four GFM and Djot import examples that end in `7516`.
+
+- `carve-js`: the importer change is in markup-carve/carve-js#6176.
+- `carve-php` and `carve-rs`: all of them.
+
+## Engine gaps from the Djot link definition ruling of 3 December (#7495)
+
+On Djot import, spaces and tabs after the destination of a link definition are dropped, on the first line and on each continuation line, where djot.js 0.3.2 reads the line as text. Clause cases CC-2901 to CC-2905.
+
+- `carve-js`: the importer change is in markup-carve/carve-js#6163.
+- `carve-php`: the split form (CC-2903, CC-2904). `carve-rs`: all of them.
+
+## Engine gaps from the attribute value line break ruling of 3 December (#7519)
+
+A line break in an HTML attribute value or in a Markdown link title is one space, reported with `import-whitespace-normalized`, and the import goes on (C2-M-052). Clause cases CC-2010, CC-2011 and CC-2934 to CC-2938.
+
+- `carve-js`, `carve-php` and `carve-rs`: read the line break as a space on import.
+
+## Engine gaps from the HTML language value fix of 3 December (#7533)
+
+On HTML import, a `lang` whose value is no language tag is the ordinary key `lang` (C2-M-052). Clause cases CC-2948 to CC-2951.
+
+- `carve-js`, `carve-php` and `carve-rs`: keep such a value as a key.
+
+## Engine gaps from the document language ruling of 3 December (#7545)
+
+`carve import` reports the loss of the document `lang` or `dir` and writes the source; the loss does not fail the file alone (C2-T-034). Clause cases CC-2954 to CC-2957, CC-2958 and CC-2959.
+
+- `carve-js`, `carve-php` and `carve-rs`: do not refuse a page for its document `lang` or `dir`.

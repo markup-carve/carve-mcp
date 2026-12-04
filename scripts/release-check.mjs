@@ -54,9 +54,8 @@ const packed = JSON.parse(packOutput);
 const [{ filename }] = Array.isArray(packed) ? packed : Object.values(packed);
 const installDirectory = await mkdtemp(join(tmpdir(), 'carve-mcp-install-'));
 execFileSync('npm', ['init', '--yes'], { cwd: installDirectory, stdio: 'ignore' });
-// The temporary carve-js git pin has no committed dist/ and relies on its
-// prepare script when npm installs it. A registry release will carry dist/,
-// but --ignore-scripts makes the current release candidate unstartable.
+// Development Git pins may need a prepare script. Registry releases include
+// dist/ and must install without running dependency scripts.
 const installEnv = { ...process.env };
 for (const secret of ['ACTIONS_ID_TOKEN_REQUEST_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_URL', 'GITHUB_TOKEN', 'NODE_AUTH_TOKEN']) {
   delete installEnv[secret];

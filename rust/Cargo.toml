@@ -1,6 +1,6 @@
 [package]
 name = "carve-mcp"
-version = "0.1.13"
+version = "0.2.0"
 publish = false
 edition = "2024"
 rust-version = "1.89"
@@ -14,7 +14,7 @@ categories = ["command-line-utilities", "text-processing"]
 
 [dependencies]
 atomic-write-file = "0.3.1"
-carve2 = { package = "carve-lang", git = "https://github.com/markup-carve/carve-rs", rev = "9c94a72608331979cb4ffff1c620d5b1db95ab08" }
+carve2 = { package = "carve-lang", version = "=0.2.0" }
 rmcp = { version = "3.2.0", features = ["transport-io"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }

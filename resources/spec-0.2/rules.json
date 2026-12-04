@@ -1,5 +1,5 @@
 {
- "commit": "7bde3969a2bc067ead6ca05997191736a637ee44",
+ "commit": "8d4bd6530fece8d0ba2823f426faf373464f5ec9",
  "rules": [
   {
    "id": "C2-A-001",
@@ -414,7 +414,7 @@
   {
    "id": "C2-A-084",
    "document": "ast.md",
-   "text": "A `figure_group` carries block `children` in source order and an optional `caption`, the caption of the group. Its panels are the tables among its children, and the image paragraphs, code blocks, quotes and math blocks among them that carry a caption; there is no separate panel list."
+   "text": "A `figure_group` carries block `children` in source order and an optional `caption`, the caption of the group. Its panels are the tables among its children, and the image paragraphs, code blocks, quotes and math blocks among them that carry a caption; there is no separate panel list. An extension node that stands for a captioned code block (C2-X-082) is a panel too."
   },
   {
    "id": "C2-A-086",
@@ -1124,7 +1124,7 @@
   {
    "id": "C2-X-023",
    "document": "extensions.md",
-   "text": "A reader without the extension resolves, renders and writes the fallback as core content, except where the Carve writer has a source form under C2-X-027. A writer without the extension writes that source form only when the written text parses back to one core node of that form and name whose canonical content is `body`, and otherwise writes the fallback and reports `structure-unspellable`. The source form it writes reports no loss: it reads back as that core node, which a reader with the extension claims again, and it is an exception to the equality of C2-W-002."
+   "text": "A reader without the extension resolves, renders and writes the fallback as core content, except where the Carve writer has a source form under C2-X-027. A writer without the extension writes that source form only when the written text parses back to one core node of that form and name whose canonical content is `body`, and otherwise writes the fallback and reports `structure-unspellable`. The source form it writes reports no loss: it reads back as that core node, which a reader with the extension claims again, and it is an exception to the equality of C2-W-002. The source form is written only where the title of that core node also gives the `title` of the record (C2-X-026)."
   },
   {
    "id": "C2-X-024",
@@ -1139,7 +1139,7 @@
   {
    "id": "C2-X-026",
    "document": "extensions.md",
-   "text": "`source.body` is the canonical Carve spelling of the claimed node's content, without its opener, closer or attached outer attributes."
+   "text": "`source.body` is the canonical Carve spelling of the claimed node's content, without its opener, closer or attached outer attributes. For a div, `source.title` is the canonical Carve spelling of the title as it stands between the quotes of the opener (C2-B-120). So `::: details \"The *big* one\"` gives `The *big* one`. For a fence it is the text of the title."
   },
   {
    "id": "C2-X-027",
@@ -1169,7 +1169,7 @@
   {
    "id": "C2-X-032",
    "document": "extensions.md",
-   "text": "Resolution visits one view of an extension node: its `children` and named slots when a renderer is registered in the selected mode's channel (C2-X-033, C2-X-052) for its name and version or for an extension node whose slots hold it, and the profile admits the node (C2-H-163), and its fallback otherwise. So a node the profile degrades is resolved in its fallback, which its degraded form writes (C2-H-165). Validation and the limits visit all of them. Resolution does not execute or inspect props, payload or source text."
+   "text": "Resolution visits one view of an extension node: its `children` and named slots when a renderer is registered in the selected mode's channel (C2-X-033, C2-X-052) for its name and version or for an extension node whose slots hold it, and the profile admits the node (C2-H-163), and its fallback otherwise. C2-X-082 adds the caption of a claimed code block. So a node the profile degrades is resolved in its fallback, which its degraded form writes (C2-H-165). Validation and the limits visit all of them. Resolution does not execute or inspect props, payload or source text."
   },
   {
    "id": "C2-X-033",
@@ -1184,7 +1184,7 @@
   {
    "id": "C2-X-050",
    "document": "extensions.md",
-   "text": "A host transform or renderer exception does not escape the engine. When a transform throws, the engine retains the claimed core node and reports a diagnostic that names the extension. When a renderer throws or returns a value that is not a string, the engine renders the extension fallback and reports a diagnostic that names the extension. That fallback is written unresolved, since resolution visited the slots (C2-X-032): its references, footnote references and cross-references render as unresolved text (C2-H-085, C2-H-086) and its headings carry no generated id, and the diagnostic says that the fallback was written unresolved. The size of a renderer's HTML string is the host's responsibility."
+   "text": "A host transform or renderer exception does not escape the engine. When a transform throws, the engine retains the claimed core node and reports a diagnostic that names the extension. When a renderer throws or returns a value that is not a string, the engine renders the extension fallback and reports a diagnostic that names the extension. That fallback is written unresolved, since resolution visited the slots (C2-X-032): its references, footnote references and cross-references render as unresolved text (C2-H-085, C2-H-086) and its headings carry no generated id, except in the caption of a claimed code block (C2-X-082), and the diagnostic says that the fallback was written unresolved. The size of a renderer's HTML string is the host's responsibility."
   },
   {
    "id": "C2-X-051",
@@ -1194,7 +1194,12 @@
   {
    "id": "C2-X-035",
    "document": "extensions.md",
-   "text": "With no matching renderer, the HTML renderer writes the fallback and reports `extension-fallback-rendered`. Where the HTML renderer writes the fallback of an extension node that carries attributes (an `id`, a class or a pair, C2-A-032), here or after a renderer fails (C2-X-050), it writes the fallback inside a `<div>` for a block extension and a `<span>` for an inline extension, and that element carries the attributes by the rules of every element (C2-H-010 to C2-H-014). A node without attributes adds no element."
+   "text": "With no matching renderer, the HTML renderer writes the fallback and reports `extension-fallback-rendered`. Where the HTML renderer writes the fallback of an extension node that carries attributes (an `id`, a class or a pair, C2-A-032), here or after a renderer fails (C2-X-050), it writes the fallback inside a `<div>` for a block extension and a `<span>` for an inline extension, and that element carries the attributes by the rules of every element (C2-H-010 to C2-H-014). A node without attributes adds no element. A node that stands for a captioned code block adds none either (C2-X-082)."
+  },
+  {
+   "id": "C2-X-082",
+   "document": "extensions.md",
+   "text": "A block extension node *stands for a captioned code block* where its fallback is that one code block with its caption (C2-A-082) and its `source` record has the form `fence`, or it has neither a `source` record nor children nor slots. Resolution visits that caption in either view of C2-X-032, with the extension node as the block that carries it. So the caption takes its number (C2-H-149), a cross-reference to the id of the node resolves (C2-H-095), and in a figure group the node is a panel (C2-A-084). The HTML renderer writes the `<figure>` and the `<figcaption>` of C2-H-062 to C2-H-065, with the output of the registered renderer in place of the `<pre>`. The figure takes the attributes of the node. The line options of C2-H-063 and the keys `alt` and `inline`, which an image fence reads (C2-X-059), stay on the node that the renderer receives, a copy without the caption in its fallback. The host tells the renderer that it writes the figure, and a renderer with a figure of its own then leaves it out. Where no renderer matches or the renderer fails, the node is written as that code block with the attributes of the node, so C2-X-035 adds no `<div>`; the report stays. The Carve writer writes the caption line below the source form of C2-X-027."
   },
   {
    "id": "C2-X-036",
@@ -1304,7 +1309,7 @@
   {
    "id": "C2-X-059",
    "document": "extensions.md",
-   "text": "The standard `imgFence` matchers claim code fences whose language is `img` or `image` and whose body is SVG source, producing `carve.imgFence.img` or `carve.imgFence.image`, respectively. Its fallback is that core code block without its attributes (C2-X-024). Its trusted sanitizer removes unsafe elements with their descendants and unsafe attributes, then accepts only a single well-formed SVG root it can reduce to a bounded image without scripts, event attributes, active or external references, or foreign content. The accepted root supplies the SVG default namespace to its descendants unless an `xmlns` declaration changes it. A child whose namespace after the `xmlns` declarations in scope is not the SVG namespace is foreign content and is removed with its descendants: a child with `xmlns=\"urn:x\"` or `xmlns=\"\"` is removed, while one with `xmlns=\"http://www.w3.org/2000/svg\"` stays. If it cannot, the renderer writes the fallback and reports its failure under C2-X-050. Every childless element of the sanitized SVG tree serializes self-closing, including an element emptied by sanitization. A namespace declaration `xmlns:xlink` is not written when its value, with character references read, is empty or holds a space, tab, line feed, carriage return or U+00A0 anywhere; a child `xmlns` is not written when its value holds any of those whitespace characters: such a value is no URI reference, so `xmlns:xlink=\" urn:x\"` and `xmlns:xlink=\"&#160;\"` write nothing, while `xmlns:xlink=\"urn:x\"` stays. Other namespace values on surviving elements are unchanged, including non-ASCII and relative values. It writes the standard SVG namespace on the root and percent-encodes the accepted SVG as UTF-8 in a `data:image/svg+xml` URL for the `src` of one `<img>`; the encoded URL may be no longer than the existing 8 MiB extension payload bound (C2-X-030). The fence’s authored `alt` attribute supplies the image’s alt text; without it, the image writes `alt=\"\"`, even when the SVG has a `<title>`. The other authored attributes are written on the `<img>` under C2-H-009 to C2-H-014."
+   "text": "The standard `imgFence` matchers claim code fences whose language is `img` or `image` and whose body is SVG source, producing `carve.imgFence.img` or `carve.imgFence.image`, respectively. Its fallback is that core code block without its attributes (C2-X-024). Its trusted sanitizer removes unsafe elements with their descendants and unsafe attributes, then accepts only a single well-formed SVG root it can reduce to a bounded image without scripts, event attributes, active or external references, or foreign content. The accepted root supplies the SVG default namespace to its descendants unless an `xmlns` declaration changes it. A child whose namespace after the `xmlns` declarations in scope is not the SVG namespace is foreign content and is removed with its descendants: a child with `xmlns=\"urn:x\"` or `xmlns=\"\"` is removed, while one with `xmlns=\"http://www.w3.org/2000/svg\"` stays. If it cannot, the renderer writes the fallback and reports its failure under C2-X-050. Every childless element of the sanitized SVG tree serializes self-closing, including an element emptied by sanitization. A namespace declaration `xmlns:xlink` is not written when its value, with character references read, is empty or holds a space, tab, line feed, carriage return or U+00A0 anywhere; a child `xmlns` is not written when its value holds any of those whitespace characters: such a value is no URI reference, so `xmlns:xlink=\" urn:x\"` and `xmlns:xlink=\"&#160;\"` write nothing, while `xmlns:xlink=\"urn:x\"` stays. Other namespace values on surviving elements are unchanged, including non-ASCII and relative values. It writes the standard SVG namespace on the root and percent-encodes the accepted SVG as UTF-8 in a `data:image/svg+xml` URL for the `src` of one `<img>`; the encoded URL may be no longer than the existing 8 MiB extension payload bound (C2-X-030). The fence’s authored `alt` attribute supplies the image’s alt text; without it, the image writes `alt=\"\"`, even when the SVG has a `<title>`. The other authored attributes are written on the `<img>` under C2-H-009 to C2-H-014. For a captioned fence they are written on its `<figure>` (C2-X-082)."
   },
   {
    "id": "C2-X-060",
@@ -1794,7 +1799,7 @@
   {
    "id": "C2-H-063",
    "document": "html.md",
-   "text": "The `attrs`, `lang` and `dir` of such a block are written on its `<figure>`, its id included (C2-A-183). The block inside carries only what it generates itself, so a captioned block image is the bare `<img>` (C2-H-020). The line options of a code block (C2-H-211) are the exception: the class `line-numbers` and the keys `data-line-start` and `data-highlight` stay on its `<pre>` and are not written on the `<figure>`."
+   "text": "The `attrs`, `lang` and `dir` of such a block are written on its `<figure>`, its id included (C2-A-183). The block inside carries only what it generates itself, so a captioned block image is the bare `<img>` (C2-H-020). The line options of a code block (C2-H-211) are the exception: the class `line-numbers` and the keys `data-line-start` and `data-highlight` stay on its `<pre>` and are not written on the `<figure>`. C2-X-082 adds the keys `alt` and `inline` for a code block that an extension claims."
   },
   {
    "id": "C2-H-064",
@@ -1869,7 +1874,7 @@
   {
    "id": "C2-H-214",
    "document": "html.md",
-   "text": "A snippet definition renders nothing. A snippet use renders the copy that the expansion put at its place (C2-N-091): an inline use the nodes of the copy, inside a `<span>` that carries the definition's attributes when it has any, and a block use one `<p>` that holds the copy and carries those attributes. A use that was not expanded renders its source spelling `{{ $name }}` as text, a block use inside a `<p>` (C2-N-093). The copy renders as the same nodes elsewhere would: a link in a copy that stands in link text is unwrapped (C2-H-081), and a note mark in it moves behind the outermost link (C2-H-088)."
+   "text": "A snippet definition renders nothing. A snippet use renders the copy that the expansion put at its place (C2-N-091): an inline use the nodes of the copy, inside a `<span>` that carries the definition's attributes when it has any, and a block use one `<p>` that holds the copy and carries those attributes. A use that was not expanded renders its source spelling `{{ $name }}` as text, a block use inside a `<p>` (C2-N-093). The `<p>` of a block use, expanded or not, is the element of the `snippet_use` and carries the line the use starts on under C2-H-016; the nodes of the copy carry none (C2-A-158). The copy renders as the same nodes elsewhere would: a link in a copy that stands in link text is unwrapped (C2-H-081), and a note mark in it moves behind the outermost link (C2-H-088)."
   },
   {
    "id": "C2-H-072",
@@ -2199,12 +2204,12 @@
   {
    "id": "C2-H-185",
    "document": "html.md",
-   "text": "A carrier whose value is malformed, which contradicts the HTML around it or which contradicts another carrier of its element is ignored. The column \"Ignored when\" of C2-H-186 lists these cases for each name. Where two carriers contradict each other, both are ignored. A carrier that is ignored sets no tree fact, and the other carriers of its element are read as usual. A collapsed or shortcut form carrier contradicts the text of its element when the element, written in that form beside a definition of its key where the document has one, does not parse back to a reference of that form with that key; this read-back decides, not a comparison of the HTML text with the key (C2-H-186)."
+   "text": "A carrier whose value is malformed, which contradicts the HTML around it or which contradicts another carrier of its element is ignored. The column \"Ignored when\" of C2-H-186 lists these cases for each name. Where two carriers contradict each other, both are ignored. A carrier that is ignored sets no tree fact, and the other carriers of its element are read as usual. A collapsed or shortcut form carrier contradicts the text of its element when the element, written in that form beside a definition of its key where the document has one, does not parse back to a reference of that form with that key; this read-back decides, not a comparison of the HTML text with the key (C2-H-186). A `data-carve-ref` whose key has no spelling is ignored, and no definition is rebuilt for it: the element, written as a full reference or in the form it carries, beside the definition of its key where the document has one, does not parse back to that reference and that definition. A key with an unescaped `]`, or with `%%` after a space (C2-I-077), fits no label of a full reference. One with an unescaped `[` fits such a label but no definition label, so it has a spelling where the reference finds a heading and needs no definition (C2-H-198). A collapsed reference has a spelling where its own text spells a key with brackets in that way (C2-I-072), and a collapsed or shortcut image where its alt text, which is not parsed (C2-I-074), is a key with `%%`. In a table cell, a `|` behind an odd run of backslashes has no spelling either (C2-B-169). So is a `data-carve-ref` on the first element of its key where that element has an empty `href` or `src`: it would give the definition (C2-H-191), and a definition has a destination (C2-B-083)."
   },
   {
    "id": "C2-H-186",
    "document": "html.md",
-   "text": "An importer never keeps a reserved name as an authored attribute, whether it reads the carrier or ignores it. What a reader does with each name:"
+   "text": "An importer never keeps a reserved name as an authored attribute, whether it reads the carrier or ignores it. In a stanza of a `data-carve-line-block`, a `<br>` and a `soft_break` (C2-M-015) end the `line` at any inline depth: each inline node with `children` that is open there has one copy per line, with its fields. A line feed directly after a `<br>` is part of the same line end. The copies have a budget (C2-M-119). A copy that holds nothing is not written, an `attrs.id` stays on the first copy that is written, and a node of which no copy is written reads as one with no content (C2-M-069). What a reader does with each name:"
   },
   {
    "id": "C2-H-187",
@@ -2474,7 +2479,7 @@
   {
    "id": "C2-M-114",
    "document": "import-html.md",
-   "text": "The caller may set `maxNodes`, a nonnegative count of parsed HTML nodes and extra table slots covered by spans. An import that would exceed it is refused with a typed import-limit error before a tree is returned."
+   "text": "The caller may set `maxNodes`, a nonnegative count of parsed HTML nodes and extra table slots covered by spans. An import that would exceed it is refused with a typed import-limit error before a tree is returned. Each later copy that C2-M-119 makes counts as one more node."
   },
   {
    "id": "C2-M-007",
@@ -2509,7 +2514,7 @@
   {
    "id": "C2-M-014",
    "document": "import-html.md",
-   "text": "Inside inline content, an element that `elements` maps to a block is read as a `span` of its inline content, with its attributes, and is reported with `import-element-mapped`. The HTML parser already closes a `<p>` before a block element, so this happens only inside other inline elements, as in `<em><p>x</p></em>`."
+   "text": "Inside inline content, an element that `elements` maps to a block is read as a `span` of its inline content, with its attributes, and is reported with `import-element-mapped`. One space of text stands between that span and the content directly before or after it, unless whitespace or a break stands there, inside the span or beside it, so that no word is joined across the edge of the block (C2-W-012). The same holds for the rows and cells of a table read this way, and between two pieces of content with an empty block element between them. The space is not reported. The HTML parser already closes a `<p>` before a block element, so this happens only inside other inline elements, as in `<em><p>x</p></em>`, and in a heading, a term or a title."
   },
   {
    "id": "C2-M-015",
@@ -2529,7 +2534,7 @@
   {
    "id": "C2-M-018",
    "document": "import-html.md",
-   "text": "At the start and at the end of the inline content of a block, whitespace of every kind is removed, and so is a `soft_break`. A no-break space is no whitespace and stays."
+   "text": "At the start and at the end of the inline content of a block, whitespace of every kind is removed, and so is a `soft_break`. A no-break space is no whitespace and stays. Whitespace inside an inline node there is the content of that node and stays, except in the `span` a denied image falls back to (C2-M-051)."
   },
   {
    "id": "C2-M-019",
@@ -2562,9 +2567,14 @@
    "text": "In a line block read from `data-carve-line-block` (C2-H-186), a run of U+00A0 in a `text` node of a line, with no space or tab of that node beside it, reads as that many spaces when it leads the line or holds two or more characters: it is the whitespace C2-H-043 writes. A lone U+00A0 inside the line stays (C2-H-195 row 3), and so does the value of a code span, a math node and a raw node (C2-M-022). These spaces are content of the line: C2-M-018 does not remove them, and they are not reported."
   },
   {
+   "id": "C2-M-119",
+   "document": "import-html.md",
+   "text": "The copies that C2-H-186 makes of an inline node at the line ends of a stanza draw on one budget per import, with the numbers of C2-H-201; the source length is the length of the imported text in UTF-8 bytes. The first copy of a node that is written draws nothing. Each later one costs what C2-N-094 counts for a copy of the node without its `children`, so a later copy of `<em title=\"T\">` costs 32 + 8 + 5 + 1 = 46 bytes. The copies of a node draw in line order, after those of the nodes it holds. A copy that costs more than what remains draws nothing and is not made: its content stands in the line without the node. A later copy that fits is still made. The first copy of an import that is not made is reported with `import-structure-repaired` at its element, and the later ones are not reported."
+  },
+  {
    "id": "C2-M-023",
    "document": "import-html.md",
-   "text": "`<p>` is a `paragraph`. A paragraph whose only content is one image is an image paragraph, `role: \"image\"` (C2-H-020); one whose only content is one display `math` node whose value holds no line feed has `role: \"math\"` (C2-A-184). A math block is one display math line (C2-B-198), so a paragraph of one display `math` node whose value holds a line feed is an ordinary paragraph."
+   "text": "`<p>` is a `paragraph`. A paragraph whose only content is one image is an image paragraph, `role: \"image\"` (C2-H-020); one whose only content is one display `math` node whose value holds no line feed has `role: \"math\"` (C2-A-184). A math block is one display math line (C2-B-198), so a paragraph of one display `math` node whose value holds a line feed is an ordinary paragraph. A block image is one line (C2-B-197), so a paragraph of one image whose `alt` holds a line feed is an ordinary paragraph, also where C2-M-013 gives it."
   },
   {
    "id": "C2-M-024",
@@ -2634,12 +2644,12 @@
   {
    "id": "C2-M-038",
    "document": "import-html.md",
-   "text": "A cell that holds no block element holds one `cell_paragraph` of its inline content. A `soft_break` or `hard_break` in it becomes one space (C2-H-195 row 6) and is reported with `import-whitespace-normalized`. A cell that holds a block element holds those blocks, and one empty `cell_paragraph` when every one of them is dropped (C2-M-069, C2-M-070, C2-A-091)."
+   "text": "A cell that holds no block element holds one `cell_paragraph` of its inline content. A `soft_break` or `hard_break` in it becomes one space (C2-H-195 row 6) and is reported with `import-whitespace-normalized`. So does each line feed in the `alt` of an image in it, reported in the same way. A cell that holds a block element holds those blocks, and one empty `cell_paragraph` when every one of them is dropped (C2-M-069, C2-M-070, C2-A-091)."
   },
   {
    "id": "C2-M-039",
    "document": "import-html.md",
-   "text": "`colspan` and `rowspan` above 1, read as HTML integers, give the spans. A `rowspan` of 0 gives no span and is reported with `import-structure-repaired`. A row span that reaches past the last row of its group is clamped to it (C2-A-093) and reported in the same way. The table's `columns` holds one `table_column` for each column the cells fill, counted as a parse counts the columns of a row with spans (C2-B-172), with the slots that row spans from above take in each row."
+   "text": "`colspan` and `rowspan` above 1, read as HTML integers, give the spans. A `rowspan` of 0 spans to the last row of the cell's HTML row group. Where C2-M-037 moves leading rows of that group into the `table_head`, the span is clamped to the last row of the Carve group that holds the cell and reported with `import-structure-repaired`, like any span that reaches past its group. A `rowspan` of 0 on a cell in the last row of its HTML row group gives no span and no report. A row span that reaches past the last row of its group is clamped to it (C2-A-093) and reported in the same way. The table's `columns` holds one `table_column` for each column the cells fill, counted as a parse counts the columns of a row with spans (C2-B-172), with the slots that row spans from above take in each row."
   },
   {
    "id": "C2-M-115",
@@ -2669,7 +2679,7 @@
   {
    "id": "C2-M-043",
    "document": "import-html.md",
-   "text": "Any other `<figure>` that holds one block, which C2-A-082 lets carry a caption and which has none yet, and a `<figcaption>` is that block with the caption in its `caption` slot, and with the attributes of the `<figure>` and of the block element as its attributes, merged as consecutive attribute blocks are (C2-A-035), the figure's first: classes add up, and an id, a key, a `lang` or a `dir` of the block element replaces that of the figure, which is dropped and reported with `import-attribute-dropped` (C2-H-199, C2-A-183). A figure with no `<figcaption>` that holds one block which C2-A-082 lets carry a caption is that block, with the attributes merged in the same way. Every other figure is a `figure_group`: one that holds no block or more than one block, one whose block C2-A-082 does not let carry a caption, and one with a `<figcaption>` whose block has a caption already. The blocks C2-A-082 lets carry a caption are an image or math paragraph, a `code_block`, a `block_quote`, a `table` and a `figure_group`, so a figure around one figure group, of Carve's own markup or of this clause, is that group with the attributes merged in, and with the figure's caption where the group has none. C2-M-118 repairs a group that still stands inside another one."
+   "text": "Any other `<figure>` that holds one block, which C2-A-082 lets carry a caption and which has none yet, and a `<figcaption>` is that block with the caption in its `caption` slot, and with the attributes of the `<figure>` and of the block element as its attributes, merged as consecutive attribute blocks are (C2-A-035), the figure's first: classes add up, and an id, a key, a `lang`, as the language part or as a key, or a `dir` of the block element replaces that of the figure, which is dropped and reported with `import-attribute-dropped` (C2-H-199, C2-A-183). A figure with no `<figcaption>` that holds one block which C2-A-082 lets carry a caption is that block, with the attributes merged in the same way. Only a block image takes a caption (C2-B-197), so in a `<figure>` with a `<figcaption>` whose one block is a paragraph of one image, each line feed in its `alt` is one space, reported with `import-whitespace-normalized`, and the block is an image paragraph. In a `<figure>` with no `<figcaption>` that paragraph keeps its line feeds, and the figure is that block as above. Every other figure is a `figure_group`: one that holds no block or more than one block, one whose block C2-A-082 does not let carry a caption, and one with a `<figcaption>` whose block has a caption already. The blocks C2-A-082 lets carry a caption are an image or math paragraph, a `code_block`, a `block_quote`, a `table` and a `figure_group`, so a figure around one figure group, of Carve's own markup or of this clause, is that group with the attributes merged in, and with the figure's caption where the group has none. C2-M-118 repairs a group that still stands inside another one."
   },
   {
    "id": "C2-M-118",
@@ -2719,7 +2729,7 @@
   {
    "id": "C2-M-050",
    "document": "import-html.md",
-   "text": "`<a>` with an `href` is a `link` whose `href` is the value and whose `tooltip` is its `title`. `<a>` without an `href` is its content, in a `span` when it has attributes. `<img>` is an `image` with `src`, `alt` and `tooltip` from `title`; an `alt` attribute with the empty value makes it decorative, `decorative: true` and no `alt`, and an `<img>` with no `alt` attribute has neither field, its alt text unknown (C2-A-115); an `<img>` with no `src` attribute is an `image` with no `src` field, and keeps its `alt`, its `tooltip` from `title` and its other attributes, so the importer reports nothing and the writer reports the shape (C2-W-011); a `longdesc` is its long description, a paragraph with one link to that URL."
+   "text": "`<a>` with an `href` is a `link` whose `href` is the value and whose `tooltip` is its `title`. `<a>` without an `href` is its content, in a `span` when it has attributes. `<img>` is an `image` with `src`, `alt` and `tooltip` from `title`; an `alt` attribute with the empty value makes it decorative, `decorative: true` and no `alt`, and an `<img>` with no `alt` attribute has neither field, its alt text unknown (C2-A-115); an `<img>` with no `src` attribute is an `image` with no `src` field, and keeps its `alt`, its `tooltip` from `title` and its other attributes, so the importer reports nothing and the writer reports the shape (C2-W-011); a `longdesc` is its long description, a paragraph with one link to that URL. Whitespace (C2-I-067) at the start and the end of the `href` or the `src` is removed, and any other whitespace character in it is percent-encoded, since a destination holds none; a no-break space stays. Each line break in the `title` is one space in the `tooltip`, since a link tail stands on one line (C2-I-069), and is reported with `import-whitespace-normalized`. In the `alt`, the spaces and tabs at a line edge are removed as C2-M-117 removes them in a math value, and a run of line feeds is one line feed, since a paragraph holds no blank line; this is reported with `import-whitespace-normalized`. An element whose reference finds a heading (C2-H-198) keeps the `href` as it stands, with the whitespace of the heading's id."
   },
   {
    "id": "C2-M-051",
@@ -2729,7 +2739,7 @@
   {
    "id": "C2-M-052",
    "document": "import-html.md",
-   "text": "Each attribute of an element is read by the row of `attributes` that matches its name: a row whose match is `name`, `prefix` or `reserved`, and only when none does, the row `*`. Where the row says `key`, the attribute is a key of `attrs` with its name and its value as they stand, in the order the parser gives, except the attribute that C2-M-047 spells in upper case."
+   "text": "Each attribute of an element is read by the row of `attributes` that matches its name: a row whose match is `name`, `prefix` or `reserved`, and only when none does, the row `*`. Where the row says `key`, the attribute is a key of `attrs` with its name and its value as they stand, in the order the parser gives, except the attribute that C2-M-047 spells in upper case. A `lang` whose value is no language tag by C2-I-030, such as `en_US`, is a key as well, since the language part cannot hold it (C2-A-037). An attribute block and a code fence opener stand on one line (C2-I-028, C2-B-117), so each line break in the value of a key, an id or the title of a `<pre>` (C2-M-030) is one space, and each such value is reported once with `import-whitespace-normalized`."
   },
   {
    "id": "C2-M-053",
@@ -2934,7 +2944,7 @@
   {
    "id": "C2-M-099",
    "document": "import-html.md",
-   "text": "This document holds 102 clauses: 101 rules and 1 exception. It holds 69 examples: 46 verified and 23 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes, 24 loss rows and 7 adapter rows."
+   "text": "This document holds 103 clauses: 102 rules and 1 exception. It holds 69 examples: 46 verified and 23 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes, 24 loss rows and 7 adapter rows."
   },
   {
    "id": "C2-N-001",
@@ -4074,7 +4084,7 @@
   {
    "id": "C2-B-083",
    "document": "syntax-blocks.md",
-   "text": "A link definition starts with one line: `[label]:`, one or more spaces, a destination and an optional title, so a label and a colon followed by nothing or only spaces is text. The destination and the title are those of an inline link tail (C2-I-067, C2-I-068), except that the destination holds at least one character: a run without whitespace, then optionally exactly one space and a title in double or in single quotes, then optionally exactly one space and one valid attribute block (C2-I-028), then only spaces and tabs. So `[a]: /u 'T'` has a title, `[a]: /u {.c}` carries the class `c` (C2-B-106), in `[a]: /u\"T\"` and in `[a]: \"T\"` the quotes are part of the destination, and `[a]: /u \"T\"` with two spaces is text. The label does not start with `^`: that shape is tested first and is a footnote definition (C2-B-082). The line directly below that is indented past column 0 continues the definition when it holds exactly the part of that tail the first line left out, after its indent: a title, an attribute block, or a title, one space and an attribute block, then only spaces and tabs. When that line holds a title alone, the line directly below it continues the definition in the same way when it holds an attribute block alone, so a title and an attribute block may each stand on their own indented line, in that order, and a definition takes at most one of each. `carve fmt` writes such a tail as it writes the same tail on the definition line. Any other line ends the definition and is read as if none stood above it, a comment-only line (C2-B-137) too, whatever its indent, so an indented line below that comment is the next block; a tail line is no attribute line, so ` {.c}` below `[a]: /u` gives the definition the class `c` (C2-B-091). An indented line that is neither a title nor an attribute block, as the rest of a destination, is the next block as well, and `link-definition-indented-line` reports it with a hint."
+   "text": "A link definition starts with one line: `[label]:`, one or more spaces, a destination and an optional title, so a label and a colon followed by nothing or only spaces is text. The destination and the title are those of an inline link tail (C2-I-067, C2-I-068), except that the destination holds at least one character: a run without whitespace, then optionally exactly one space and a title in double or in single quotes, then optionally exactly one space and one valid attribute block (C2-I-028), then only spaces and tabs. So `[a]: /u 'T'` has a title, `[a]: /u {.c}` carries the class `c` (C2-B-106), in `[a]: /u\"T\"` and in `[a]: \"T\"` the quotes are part of the destination, and `[a]: /u \"T\"` with two spaces is text. The label does not start with `^`: that shape is tested first and is a footnote definition (C2-B-082). As there, the label holds no unescaped bracket. The line directly below that is indented past column 0 continues the definition when it holds exactly the part of that tail the first line left out, after its indent: a title, an attribute block, or a title, one space and an attribute block, then only spaces and tabs. When that line holds a title alone, the line directly below it continues the definition in the same way when it holds an attribute block alone, so a title and an attribute block may each stand on their own indented line, in that order, and a definition takes at most one of each. `carve fmt` writes such a tail as it writes the same tail on the definition line. Any other line ends the definition and is read as if none stood above it, a comment-only line (C2-B-137) too, whatever its indent, so an indented line below that comment is the next block; a tail line is no attribute line, so ` {.c}` below `[a]: /u` gives the definition the class `c` (C2-B-091). An indented line that is neither a title nor an attribute block, as the rest of a destination, is the next block as well, and `link-definition-indented-line` reports it with a hint."
   },
   {
    "id": "C2-B-084",
@@ -5439,7 +5449,7 @@
   {
    "id": "C2-T-034",
    "document": "tooling.md",
-   "text": "`import` applies C2-T-025 to C2-T-029 to the entries of the importer (C2-M-080) and of the writer: with `--strict-losses` a loss of either fails the file with the category `render-loss` and writes no source. Without it, a writer loss of C2-W-134 fails the file with the category `writer-refused`. Every other loss is written on standard error while the file writes its source, so `image-alt-unknown`, an image whose alt text is unknown (C2-W-011), never fails a file alone. Nor does `image-src-unknown`, an image with no `src` (C2-W-011)."
+   "text": "`import` applies C2-T-025 to C2-T-029 to the entries of the importer (C2-M-080) and of the writer: with `--strict-losses` a loss of either fails the file with the category `render-loss` and writes no source. Without it, a writer loss of C2-W-134 fails the file with the category `writer-refused`. Every other loss is written on standard error while the file writes its source, so `image-alt-unknown`, an image whose alt text is unknown (C2-W-011), never fails a file alone. Nor does `image-src-unknown`, an image with no `src` (C2-W-011). Nor does the `field-unspellable` entry of the `lang` or `dir` of the document node (C2-M-004), although it is a writer loss of C2-W-134."
   },
   {
    "id": "C2-T-035",
@@ -5714,7 +5724,7 @@
   {
    "id": "C2-W-040",
    "document": "writer.md",
-   "text": "A title is written with a backslash before each double quote and before each backslash that stands before ASCII punctuation or at its end, since the title reads escapes (C2-I-033, C2-A-073). A title that holds a line break and a label that holds a closing bracket or a line break have no spelling on an opener (C2-B-117, C2-B-119): the writer leaves that field out and reports `field-unspellable` for it. The opener of a code fence is the run, glued to the language word, then one space and the quoted title when there is one, then one space and the label in brackets when there is one: ```` ```php \"src/Auth.php\" [Composer] ````."
+   "text": "A title is written with a backslash before each double quote and before each backslash that stands before ASCII punctuation or at its end, since the title reads escapes (C2-I-033, C2-A-073). The title of a div source record already holds its escapes and is written as it stands (C2-X-026). A title that holds a line break and a label that holds a closing bracket or a line break have no spelling on an opener (C2-B-117, C2-B-119): the writer leaves that field out and reports `field-unspellable` for it. The opener of a code fence is the run, glued to the language word, then one space and the quoted title when there is one, then one space and the label in brackets when there is one: ```` ```php \"src/Auth.php\" [Composer] ````."
   },
   {
    "id": "C2-W-041",
@@ -5774,7 +5784,7 @@
   {
    "id": "C2-W-055",
    "document": "writer.md",
-   "text": "A definition is written at column 0 at its place among the children of the document (C2-A-052). A footnote definition is `[^key]:`, one space and its first block on the marker line, with its later blocks at the content column (C2-W-024, C2-W-027). An abbreviation definition is `*[key]:`, one space and the expansion, whose leading spaces and tabs are written after that space. An expansion of a supplied tree that holds a line break has no spelling: its nearest form writes one space in place of each line break, so the definition stays one line, and the writer reports `field-unspellable` (C2-W-117). The writer does not move definitions to the end and does not sort them, because their order is part of the tree (C2-A-080)."
+   "text": "A definition is written at column 0 at its place among the children of the document (C2-A-052). A footnote definition is `[^key]:`, one space and its first block on the marker line, with its later blocks at the content column (C2-W-024, C2-W-027). A key that ends in an odd run of backslashes takes one space behind it, as in a reference (C2-W-075). An abbreviation definition is `*[key]:`, one space and the expansion, whose leading spaces and tabs are written after that space. An expansion of a supplied tree that holds a line break has no spelling: its nearest form writes one space in place of each line break, so the definition stays one line, and the writer reports `field-unspellable` (C2-W-117). The writer does not move definitions to the end and does not sort them, because their order is part of the tree (C2-A-080)."
   },
   {
    "id": "C2-W-159",
@@ -5784,7 +5794,7 @@
   {
    "id": "C2-W-056",
    "document": "writer.md",
-   "text": "A link definition is written as `[label]:`, one space, the destination and, when there is one, one space and the title in double quotes. A parsed tree has no link definition with an empty destination, because such a line is text (C2-B-083). For a supplied one the writer reports `field-unspellable`."
+   "text": "A link definition is written as `[label]:`, one space, the destination and, when there is one, one space and the title in double quotes. A key that starts with a caret takes one space before it, since `[^` opens a footnote definition (C2-B-083), and one that ends in an odd run of backslashes takes one space behind it (C2-W-075). Both spaces fold away (C2-I-079). A key that starts with an at-sign takes no space here. A parsed tree has no link definition with an empty destination, because such a line is text (C2-B-083). For a supplied one the writer reports `field-unspellable`."
   },
   {
    "id": "C2-W-057",
@@ -5899,7 +5909,7 @@
   {
    "id": "C2-W-075",
    "document": "writer.md",
-   "text": "A reference is written with the verbatim text the sidecar records (C2-L-022), including its authored backslashes and without spaces and tabs at the end of a line of it (C2-W-022), when reading that text gives the node the tree holds: the same content, the same `key` and the same form (C2-L-006). Otherwise it is written from the tree: its content, then `[key]` for the form `full` or `[]` for the form `collapsed`, and no label tail for the form `shortcut` (C2-L-040). A key that starts with a caret or an at-sign is written with one space before it inside the label brackets, since a label whose first character is one of them is no reference label (C2-I-078) and the space folds away (C2-I-079). The verbatim text goes back after the rounds of C2-W-088, which read every reference from the tree: the references that have it take it all together where the block written with them reads back as the tree in the whole output (C2-W-006, C2-W-089); where it does not, each in document order takes it where the block, with the references before it as decided, still reads back, and keeps its spelling from the tree otherwise. A key difference seen only in a temporary C2-W-088 form is not a loss by itself. Loss is judged on the emitted whole output after the reported-opener fallback, this clause's verbatim restoration and the authored-block fallback of C2-W-088."
+   "text": "A reference is written with the verbatim text the sidecar records (C2-L-022), including its authored backslashes and without spaces and tabs at the end of a line of it (C2-W-022), when reading that text gives the node the tree holds: the same content, the same `key` and the same form (C2-L-006). Otherwise it is written from the tree: its content, then `[key]` for the form `full` or `[]` for the form `collapsed`, and no label tail for the form `shortcut` (C2-L-040). A key that starts with a caret or an at-sign is written with one space before it inside the label brackets, since a label whose first character is one of them is no reference label (C2-I-078) and the space folds away (C2-I-079). A key that ends in an odd run of backslashes is written with one space behind it, since the last backslash would escape the closing bracket (C2-I-076). The verbatim text goes back after the rounds of C2-W-088, which read every reference from the tree: the references that have it take it all together where the block written with them reads back as the tree in the whole output (C2-W-006, C2-W-089); where it does not, each in document order takes it where the block, with the references before it as decided, still reads back, and keeps its spelling from the tree otherwise. A key difference seen only in a temporary C2-W-088 form is not a loss by itself. Loss is judged on the emitted whole output after the reported-opener fallback, this clause's verbatim restoration and the authored-block fallback of C2-W-088."
   },
   {
    "id": "C2-W-076",
@@ -6024,7 +6034,7 @@
   {
    "id": "C2-W-097",
    "document": "writer.md",
-   "text": "A backslash in text is written as two when the next character is ASCII punctuation or a space, or when it ends the line (C2-I-010 to C2-I-012). In the alt text of an image a backslash is written as two when the next character is ASCII punctuation or when it ends the alt text, and a bracket that has no partner in the alt text takes a backslash (C2-I-074). A `[` directly followed by `^` opens a footnote label (C2-I-087) and would end the image text early, so the writer escapes the `]` directly after `[^`, and where a later `]` of the alt text has no partner it escapes the `]` that closes the `[^` pair instead, so that the `[` takes the later one: `[^]]` is written `![[^\\]]]()` and `[^}]{#]` is written `![[^}\\]\\{#]]()`. A code span and a braced comment in the alt text are read raw: their brackets take part in no pairing, and the opening run of one that has no closer in the alt text takes a backslash."
+   "text": "A backslash in text is written as two when the next character is ASCII punctuation or a space, or when it ends the line (C2-I-010 to C2-I-012). In the alt text of an image a backslash is written as two when the next character is ASCII punctuation or when it ends the alt text, and a bracket that has no partner in the alt text takes a backslash (C2-I-074). At the start of each later line of alt text, a list marker with content takes the escape of a text list marker: the bullet or bare dot takes a backslash before it, and an ordered marker takes one before its delimiter, as `- a` becomes `\\- a` and `1. a` becomes `1\\. a`. A `[` directly followed by `^` opens a footnote label (C2-I-087) and would end the image text early, so the writer escapes the `]` directly after `[^`, and where a later `]` of the alt text has no partner it escapes the `]` that closes the `[^` pair instead, so that the `[` takes the later one: `[^]]` is written `![[^\\]]]()` and `[^}]{#]` is written `![[^}\\]\\{#]]()`. A code span and a braced comment in the alt text are read raw: their brackets take part in no pairing, and the opening run of one that has no closer in the alt text takes a backslash."
   },
   {
    "id": "C2-W-098",

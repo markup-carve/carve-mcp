@@ -1,6 +1,6 @@
 # Carve 0.2: importing HTML
 
-Status: part of the freeze candidate of Carve 0.2 on `next2`, frozen with the rest of the core (`STATUS.md` names the candidate); the examples are verified against the reference importer (`import/` of `carve-js`).
+Status: part of Carve 0.2.0; see `STATUS.md`. The examples were checked against the reference importer (`import/` of `carve-js`).
 
 This document defines how an HTML importer turns HTML into a 0.2 tree. `html.md` defines how a tree becomes HTML and, in its section "Import", how the carriers of a render with `roundtrip` are read back (C2-H-182 to C2-H-199). This document covers everything else: HTML from any other tool, Carve HTML rendered without `roundtrip`, and every element and attribute that carries no carrier. The mapping is the one the reference importer follows. No carrier is added: a fact that HTML cannot hold is a loss, and the importer reports it.
 
@@ -30,7 +30,7 @@ Conventions:
 
 **C2-M-006** An input that would give a tree deeper than the nesting limits a reader accepts (C2-A-171, C2-B-190, C2-I-118) is refused. The importer returns no tree, and the command line fails with status 2 and the category `import-input-invalid`, in the form of C2-W-101.
 
-**C2-M-114** The caller may set `maxNodes`, a nonnegative count of parsed HTML nodes and extra table slots covered by spans. An import that would exceed it is refused with a typed import-limit error before a tree is returned.
+**C2-M-114** The caller may set `maxNodes`, a nonnegative count of parsed HTML nodes and extra table slots covered by spans. An import that would exceed it is refused with a typed import-limit error before a tree is returned. Each later copy that C2-M-119 makes counts as one more node.
 
 Example 1 (verified)
 
@@ -177,7 +177,7 @@ Example 63 (unverified)
 :::
 
 
-**C2-M-014** Inside inline content, an element that `elements` maps to a block is read as a `span` of its inline content, with its attributes, and is reported with `import-element-mapped`. The HTML parser already closes a `<p>` before a block element, so this happens only inside other inline elements, as in `<em><p>x</p></em>`.
+**C2-M-014** Inside inline content, an element that `elements` maps to a block is read as a `span` of its inline content, with its attributes, and is reported with `import-element-mapped`. One space of text stands between that span and the content directly before or after it, unless whitespace or a break stands there, inside the span or beside it, so that no word is joined across the edge of the block (C2-W-012). The same holds for the rows and cells of a table read this way, and between two pieces of content with an empty block element between them. The space is not reported. The HTML parser already closes a `<p>` before a block element, so this happens only inside other inline elements, as in `<em><p>x</p></em>`, and in a heading, a term or a title.
 
 The `<p>` inside the `<em>` is read as a span of its inline content (C2-M-014).
 
@@ -237,7 +237,7 @@ b
 
 **C2-M-017** In inline content, spaces and tabs directly before or after a line feed are removed, and a run of line feeds with only spaces and tabs between them is one `soft_break`. A line feed directly before a `<br>` is removed: it is layout (C2-H-195 row 5).
 
-**C2-M-018** At the start and at the end of the inline content of a block, whitespace of every kind is removed, and so is a `soft_break`. A no-break space is no whitespace and stays.
+**C2-M-018** At the start and at the end of the inline content of a block, whitespace of every kind is removed, and so is a `soft_break`. A no-break space is no whitespace and stays. Whitespace inside an inline node there is the content of that node and stays, except in the `span` a denied image falls back to (C2-M-051).
 
 **C2-M-019** A `<br>` at the end of the inline content of a block is removed: it renders no line.
 
@@ -250,6 +250,8 @@ b
 **C2-M-117** In the value of a `math` node, spaces and tabs directly before or after a line feed are removed. A space behind an odd run of backslashes directly before a line feed stays: a parse keeps it (C2-I-002). A line after the first of a math span is a line of its paragraph, and a parse keeps no other space or tab at either edge of such a line (C2-I-002, C2-W-016, C2-W-151), so no source spells them. The removal changes no line of the formula and is reported with `import-whitespace-normalized`.
 
 **C2-M-111** In a line block read from `data-carve-line-block` (C2-H-186), a run of U+00A0 in a `text` node of a line, with no space or tab of that node beside it, reads as that many spaces when it leads the line or holds two or more characters: it is the whitespace C2-H-043 writes. A lone U+00A0 inside the line stays (C2-H-195 row 3), and so does the value of a code span, a math node and a raw node (C2-M-022). These spaces are content of the line: C2-M-018 does not remove them, and they are not reported.
+
+**C2-M-119** The copies that C2-H-186 makes of an inline node at the line ends of a stanza draw on one budget per import, with the numbers of C2-H-201; the source length is the length of the imported text in UTF-8 bytes. The first copy of a node that is written draws nothing. Each later one costs what C2-N-094 counts for a copy of the node without its `children`, so a later copy of `<em title="T">` costs 32 + 8 + 5 + 1 = 46 bytes. The copies of a node draw in line order, after those of the nodes it holds. A copy that costs more than what remains draws nothing and is not made: its content stands in the line without the node. A later copy that fits is still made. The first copy of an import that is not made is reported with `import-structure-repaired` at its element, and the later ones are not reported.
 
 Example 3 (verified)
 
@@ -339,7 +341,7 @@ The no-break space before `c` is the character U+00A0 in the text (C2-H-195 row 
 
 ## Block elements
 
-**C2-M-023** `<p>` is a `paragraph`. A paragraph whose only content is one image is an image paragraph, `role: "image"` (C2-H-020); one whose only content is one display `math` node whose value holds no line feed has `role: "math"` (C2-A-184). A math block is one display math line (C2-B-198), so a paragraph of one display `math` node whose value holds a line feed is an ordinary paragraph.
+**C2-M-023** `<p>` is a `paragraph`. A paragraph whose only content is one image is an image paragraph, `role: "image"` (C2-H-020); one whose only content is one display `math` node whose value holds no line feed has `role: "math"` (C2-A-184). A math block is one display math line (C2-B-198), so a paragraph of one display `math` node whose value holds a line feed is an ordinary paragraph. A block image is one line (C2-B-197), so a paragraph of one image whose `alt` holds a line feed is an ordinary paragraph, also where C2-M-013 gives it.
 
 **C2-M-024** `<h1>` to `<h6>` is a `heading` of that level. `<div role="heading" aria-level="N">` with an integer N above 6 is a heading of level N (C2-H-021), and `role` and `aria-level` are not kept.
 
@@ -644,7 +646,7 @@ Example 50 (unverified)
 
 HTML 4 wrote the foot before the body; the foot is the last group of the tree, where a browser shows it.
 
-**C2-M-038** A cell that holds no block element holds one `cell_paragraph` of its inline content. A `soft_break` or `hard_break` in it becomes one space (C2-H-195 row 6) and is reported with `import-whitespace-normalized`. A cell that holds a block element holds those blocks, and one empty `cell_paragraph` when every one of them is dropped (C2-M-069, C2-M-070, C2-A-091).
+**C2-M-038** A cell that holds no block element holds one `cell_paragraph` of its inline content. A `soft_break` or `hard_break` in it becomes one space (C2-H-195 row 6) and is reported with `import-whitespace-normalized`. So does each line feed in the `alt` of an image in it, reported in the same way. A cell that holds a block element holds those blocks, and one empty `cell_paragraph` when every one of them is dropped (C2-M-069, C2-M-070, C2-A-091).
 
 Example 49 (unverified)
 
@@ -668,7 +670,7 @@ Example 49 (unverified)
 
 The empty paragraph is dropped (C2-M-069), and the cell keeps one empty `cell_paragraph`.
 
-**C2-M-039** `colspan` and `rowspan` above 1, read as HTML integers, give the spans. A `rowspan` of 0 gives no span and is reported with `import-structure-repaired`. A row span that reaches past the last row of its group is clamped to it (C2-A-093) and reported in the same way. The table's `columns` holds one `table_column` for each column the cells fill, counted as a parse counts the columns of a row with spans (C2-B-172), with the slots that row spans from above take in each row.
+**C2-M-039** `colspan` and `rowspan` above 1, read as HTML integers, give the spans. A `rowspan` of 0 spans to the last row of the cell's HTML row group. Where C2-M-037 moves leading rows of that group into the `table_head`, the span is clamped to the last row of the Carve group that holds the cell and reported with `import-structure-repaired`, like any span that reaches past its group. A `rowspan` of 0 on a cell in the last row of its HTML row group gives no span and no report. A row span that reaches past the last row of its group is clamped to it (C2-A-093) and reported in the same way. The table's `columns` holds one `table_column` for each column the cells fill, counted as a parse counts the columns of a row with spans (C2-B-172), with the slots that row spans from above take in each row.
 
 **C2-M-115** An HTML `colspan` above 1,000 is clamped to 1,000 before allocation, without a diagnostic.
 
@@ -831,7 +833,7 @@ Reported: `import-attribute-dropped`.
 
 **C2-M-042** A `<figure>` whose first class is `carve-figure-group` is a `figure_group` whose panels are its `<figure>` children, and whose `<figcaption>` is its caption (C2-H-063, C2-H-064).
 
-**C2-M-043** Any other `<figure>` that holds one block, which C2-A-082 lets carry a caption and which has none yet, and a `<figcaption>` is that block with the caption in its `caption` slot, and with the attributes of the `<figure>` and of the block element as its attributes, merged as consecutive attribute blocks are (C2-A-035), the figure's first: classes add up, and an id, a key, a `lang` or a `dir` of the block element replaces that of the figure, which is dropped and reported with `import-attribute-dropped` (C2-H-199, C2-A-183). A figure with no `<figcaption>` that holds one block which C2-A-082 lets carry a caption is that block, with the attributes merged in the same way. Every other figure is a `figure_group`: one that holds no block or more than one block, one whose block C2-A-082 does not let carry a caption, and one with a `<figcaption>` whose block has a caption already. The blocks C2-A-082 lets carry a caption are an image or math paragraph, a `code_block`, a `block_quote`, a `table` and a `figure_group`, so a figure around one figure group, of Carve's own markup or of this clause, is that group with the attributes merged in, and with the figure's caption where the group has none. C2-M-118 repairs a group that still stands inside another one.
+**C2-M-043** Any other `<figure>` that holds one block, which C2-A-082 lets carry a caption and which has none yet, and a `<figcaption>` is that block with the caption in its `caption` slot, and with the attributes of the `<figure>` and of the block element as its attributes, merged as consecutive attribute blocks are (C2-A-035), the figure's first: classes add up, and an id, a key, a `lang`, as the language part or as a key, or a `dir` of the block element replaces that of the figure, which is dropped and reported with `import-attribute-dropped` (C2-H-199, C2-A-183). A figure with no `<figcaption>` that holds one block which C2-A-082 lets carry a caption is that block, with the attributes merged in the same way. Only a block image takes a caption (C2-B-197), so in a `<figure>` with a `<figcaption>` whose one block is a paragraph of one image, each line feed in its `alt` is one space, reported with `import-whitespace-normalized`, and the block is an image paragraph. In a `<figure>` with no `<figcaption>` that paragraph keeps its line feeds, and the figure is that block as above. Every other figure is a `figure_group`: one that holds no block or more than one block, one whose block C2-A-082 does not let carry a caption, and one with a `<figcaption>` whose block has a caption already. The blocks C2-A-082 lets carry a caption are an image or math paragraph, a `code_block`, a `block_quote`, a `table` and a `figure_group`, so a figure around one figure group, of Carve's own markup or of this clause, is that group with the attributes merged in, and with the figure's caption where the group has none. C2-M-118 repairs a group that still stands inside another one.
 
 Example 18 (verified)
 
@@ -1319,7 +1321,7 @@ $`y`
 
 ## Links and images
 
-**C2-M-050** `<a>` with an `href` is a `link` whose `href` is the value and whose `tooltip` is its `title`. `<a>` without an `href` is its content, in a `span` when it has attributes. `<img>` is an `image` with `src`, `alt` and `tooltip` from `title`; an `alt` attribute with the empty value makes it decorative, `decorative: true` and no `alt`, and an `<img>` with no `alt` attribute has neither field, its alt text unknown (C2-A-115); an `<img>` with no `src` attribute is an `image` with no `src` field, and keeps its `alt`, its `tooltip` from `title` and its other attributes, so the importer reports nothing and the writer reports the shape (C2-W-011); a `longdesc` is its long description, a paragraph with one link to that URL.
+**C2-M-050** `<a>` with an `href` is a `link` whose `href` is the value and whose `tooltip` is its `title`. `<a>` without an `href` is its content, in a `span` when it has attributes. `<img>` is an `image` with `src`, `alt` and `tooltip` from `title`; an `alt` attribute with the empty value makes it decorative, `decorative: true` and no `alt`, and an `<img>` with no `alt` attribute has neither field, its alt text unknown (C2-A-115); an `<img>` with no `src` attribute is an `image` with no `src` field, and keeps its `alt`, its `tooltip` from `title` and its other attributes, so the importer reports nothing and the writer reports the shape (C2-W-011); a `longdesc` is its long description, a paragraph with one link to that URL. Whitespace (C2-I-067) at the start and the end of the `href` or the `src` is removed, and any other whitespace character in it is percent-encoded, since a destination holds none; a no-break space stays. Each line break in the `title` is one space in the `tooltip`, since a link tail stands on one line (C2-I-069), and is reported with `import-whitespace-normalized`. In the `alt`, the spaces and tabs at a line edge are removed as C2-M-117 removes them in a math value, and a run of line feeds is one line feed, since a paragraph holds no blank line; this is reported with `import-whitespace-normalized`. An element whose reference finds a heading (C2-H-198) keeps the `href` as it stands, with the whitespace of the heading's id.
 
 **C2-M-051** A destination is tested with the default deny list of C2-H-159 and C2-H-160. A link whose `href` fails is its content, in a span when it has attributes, and an image whose `src` fails is its alternative text, in a span when it has attributes. A `longdesc` that fails is dropped. Each failure is reported with `import-destination-denied`. The importer applies no other URL policy: a renderer applies its own policy to the tree it is given (C2-H-189).
 
@@ -1369,7 +1371,7 @@ Inline ![I](/i.png){width=10} and gone
 
 ## Attributes
 
-**C2-M-052** Each attribute of an element is read by the row of `attributes` that matches its name: a row whose match is `name`, `prefix` or `reserved`, and only when none does, the row `*`. Where the row says `key`, the attribute is a key of `attrs` with its name and its value as they stand, in the order the parser gives, except the attribute that C2-M-047 spells in upper case.
+**C2-M-052** Each attribute of an element is read by the row of `attributes` that matches its name: a row whose match is `name`, `prefix` or `reserved`, and only when none does, the row `*`. Where the row says `key`, the attribute is a key of `attrs` with its name and its value as they stand, in the order the parser gives, except the attribute that C2-M-047 spells in upper case. A `lang` whose value is no language tag by C2-I-030, such as `en_US`, is a key as well, since the language part cannot hold it (C2-A-037). An attribute block and a code fence opener stand on one line (C2-I-028, C2-B-117), so each line break in the value of a key, an id or the title of a `<pre>` (C2-M-030) is one space, and each such value is reported once with `import-whitespace-normalized`.
 
 **C2-M-053** The attributes that a clause of this document reads for an element, such as `href` on `<a>` or `start` on `<ol>`, are fields of its node and are not kept as keys. A `class` that a convention reads is not kept (C2-M-035).
 
@@ -1971,6 +1973,6 @@ The reference names `_ftn1`, the marker anchor of the note, whose nearest block 
 
 ## Counts
 
-**C2-M-099** This document holds 102 clauses: 101 rules and 1 exception. It holds 69 examples: 46 verified and 23 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes, 24 loss rows and 7 adapter rows.
+**C2-M-099** This document holds 103 clauses: 102 rules and 1 exception. It holds 69 examples: 46 verified and 23 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes, 24 loss rows and 7 adapter rows.
 
 The reduction of 17 November 2026 deleted C2-M-073, whose rule other clauses state or give; its id is not reused.

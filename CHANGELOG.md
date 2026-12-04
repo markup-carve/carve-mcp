@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-04
+
 Both servers move to Carve 0.2: the TypeScript server runs carve-js (#131), the native Rust server runs carve-rs (#144).
 
 ### Breaking

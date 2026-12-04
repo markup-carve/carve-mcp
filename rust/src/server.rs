@@ -3979,12 +3979,11 @@ impl CarveServer {
                 Ok(included) => included,
                 Err(error) => return Self::error(error),
             };
-            let encoded = carve2::api::encode_tree_with(
-                &included.tree,
-                carve2::api::EncodeOptions {
-                    positions: input.positions,
-                },
-            );
+            let encoded = carve2::api::encode_tree_with(&included.tree, {
+                let mut options = carve2::api::EncodeOptions::default();
+                options.positions = input.positions;
+                options
+            });
             let tree = match json_value(&encoded) {
                 Ok(value) => value,
                 Err(error) => return Self::error(format!("AST serialization failed: {error}")),
