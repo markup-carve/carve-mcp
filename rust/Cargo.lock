@@ -68,9 +68,9 @@ dependencies = [
 
 [[package]]
 name = "bumpalo"
-version = "3.20.3"
+version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
+checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "bytes"
@@ -97,8 +97,9 @@ dependencies = [
 
 [[package]]
 name = "carve-lang"
-version = "0.1.14"
-source = "git+https://github.com/markup-carve/carve-rs?rev=9c94a72608331979cb4ffff1c620d5b1db95ab08#9c94a72608331979cb4ffff1c620d5b1db95ab08"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14f516bdfd07938a5340d08b1ca53624e1307d3489d1dac818f39761502f1eea"
 dependencies = [
  "aho-corasick",
  "bumpalo",
@@ -113,6 +114,7 @@ dependencies = [
  "regex-syntax",
  "serde",
  "serde_json",
+ "smallvec",
  "typed-arena",
  "unicode-normalization",
  "zmij",
@@ -123,8 +125,8 @@ name = "carve-mcp"
 version = "0.2.0"
 dependencies = [
  "atomic-write-file",
- "carve-lang 0.1.14 (registry+https://github.com/rust-lang/crates.io-index)",
- "carve-lang 0.1.14 (git+https://github.com/markup-carve/carve-rs?rev=9c94a72608331979cb4ffff1c620d5b1db95ab08)",
+ "carve-lang 0.1.14",
+ "carve-lang 0.2.0",
  "hmac",
  "regex",
  "rmcp",
@@ -1132,6 +1134,9 @@ name = "smallvec"
 version = "1.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9be42f50aa861c555654aa3a37f52f4b1074bacf4e48fe0ef7fa584e80f1f0f"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "stacker"

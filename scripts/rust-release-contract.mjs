@@ -41,11 +41,14 @@ export function assertRegistryRustDependencies(manifest, lock, { allowEngineGit 
 }
 
 export function assertExactEnginePin(manifest, lock) {
-  const locked = cargoLockPackages(lock).find(({ name }) => name === 'carve-lang');
-  if (!locked) throw new Error('Cargo.lock has no carve-lang package.');
+  const locked = cargoLockPackages(lock).filter(({ name, source }) => name === 'carve-lang' && source === CRATES_IO_SOURCE);
+  if (locked.length === 0) throw new Error('Cargo.lock has no registry carve-lang package.');
   const dependencies = /^\[dependencies\][ \t]*(?:#.*)?\r?\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m.exec(manifest)?.[1] ?? '';
-  if (!new RegExp(`^carve-lang = "=${locked.version.replaceAll('.', '\\.')}"`, 'm').test(dependencies)) {
-    throw new Error(`Rust release must pin carve-lang = "=${locked.version}" in Cargo.toml.`);
+  const direct = /^carve-lang = "=([0-9]+\.[0-9]+\.[0-9]+)"$/m.exec(dependencies)?.[1];
+  const aliased = /^carve2 = \{ package = "carve-lang", version = "=([0-9]+\.[0-9]+\.[0-9]+)" \}$/m.exec(dependencies)?.[1];
+  const pin = direct ?? aliased;
+  if (!pin || !locked.some(({ version }) => version === pin)) {
+    throw new Error(`Rust release must pin carve-lang = "=${locked.at(-1).version}" in Cargo.toml.`);
   }
 }
 

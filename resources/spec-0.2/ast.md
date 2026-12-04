@@ -1,6 +1,6 @@
 # Carve 0.2: the AST, contract 2.0
 
-Status: part of the freeze candidate of Carve 0.2 on `next2`, frozen with the rest of the core (`STATUS.md` names the candidate).
+Status: part of Carve 0.2.0; see `STATUS.md`.
 
 This document defines the tree a Carve 0.2 parser returns and its JSON form, which one implementation writes and another reads. It is ported from the contract 2.0 draft on the `next-ast2` branch (PART 12 of the 0.1 grammar, clauses CARVE-P12-nnn) and brought in line with the 0.2 syntax. Spelling that the draft kept in the tree lives in the source-layout sidecar, which has its own document (`source-layout.md`).
 
@@ -354,7 +354,7 @@ The comment of a comment-only line belongs to the open leaf, if any, or else to 
 
 **C2-A-082** In 0.2 a caption attaches to an image, a table, a code block, a quote, a math block or a figure group (C2-B-147). Each of them carries its caption in its own `caption` slot: the `paragraph` of a block image or a math block, the `code_block`, the `block_quote`, the `table` and the `figure_group`. The parser makes no wrapper. A reader refuses a `caption` on a paragraph whose `role` is neither `image` nor `math`. The comment of a comment-only line between a block and its caption (C2-B-137) is placed by C2-B-138: below a block image or a math block it is a child of that paragraph, which is still open, and below a quote a child of the quote's open leaf or of the quote. For a figure group it is the last child of the group, and for a pipe table the last child of the table. Below a code block, which holds no children, it is the sibling after the block (C2-A-145). Below a delimited table, whose closing fence stands before the comment line and which holds no comment children, it is likewise the sibling after the table (C2-A-145).
 
-**C2-A-084** A `figure_group` carries block `children` in source order and an optional `caption`, the caption of the group. Its panels are the tables among its children, and the image paragraphs, code blocks, quotes and math blocks among them that carry a caption; there is no separate panel list.
+**C2-A-084** A `figure_group` carries block `children` in source order and an optional `caption`, the caption of the group. Its panels are the tables among its children, and the image paragraphs, code blocks, quotes and math blocks among them that carry a caption; there is no separate panel list. An extension node that stands for a captioned code block (C2-X-082) is a panel too.
 
 ```json
 {

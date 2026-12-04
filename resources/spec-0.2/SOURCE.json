@@ -1,7 +1,7 @@
 {
   "repository": "markup-carve/carve",
-  "branch": "main",
-  "commit": "7bde3969a2bc067ead6ca05997191736a637ee44",
+  "tag": "0.2.0",
+  "commit": "8d4bd6530fece8d0ba2823f426faf373464f5ec9",
   "documents": [
     "README.md",
     "STATUS.md",

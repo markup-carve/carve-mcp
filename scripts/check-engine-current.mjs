@@ -55,7 +55,13 @@ if (latest) {
 }
 
 const cargoLock = readFileSync(new URL('../rust/Cargo.lock', import.meta.url), 'utf8');
-const rustEngine = cargoLockPackages(cargoLock).find(({ name }) => name === 'carve-lang');
+const cargoManifest = readFileSync(new URL('../rust/Cargo.toml', import.meta.url), 'utf8');
+const runtimePin = /^carve-lang = "=([0-9]+\.[0-9]+\.[0-9]+)"$/m.exec(cargoManifest)?.[1]
+  ?? /^carve2 = \{ package = "carve-lang", version = "=([0-9]+\.[0-9]+\.[0-9]+)" \}$/m.exec(cargoManifest)?.[1];
+const rustPackages = cargoLockPackages(cargoLock).filter(({ name }) => name === 'carve-lang');
+const rustEngine = rustPackages.find(({ version, source }) => runtimePin && version === runtimePin && source === CRATES_IO_SOURCE)
+  ?? rustPackages.find(({ source }) => source?.startsWith('git+'))
+  ?? rustPackages[0];
 if (!rustEngine) throw new Error('rust/Cargo.lock does not pin carve-lang.');
 const rustInstalled = rustEngine.version;
 

@@ -31,14 +31,11 @@ impl Included {
         }
         let written = self
             .host
-            .write_to(
-                target,
-                &self.tree,
-                &api::WriteOptions {
-                    render: self.options.clone(),
-                    ..Default::default()
-                },
-            )
+            .write_to(target, &self.tree, &{
+                let mut opts = api::WriteOptions::default();
+                opts.render = self.options.clone();
+                opts
+            })
             .map_err(|error| error.to_string())?;
         Ok(json!({"output":written.output,"diagnostics":written.diagnostics}))
     }
@@ -145,10 +142,8 @@ pub(crate) fn parse_included_with(
     let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
     let mut includes = api::Includes::new(include_resolver(root.clone(), allowed, replacements));
     includes.file = source_path.map(str::to_string);
-    let mut options = api::Options {
-        includes: Some(includes),
-        ..api::Options::default()
-    };
+    let mut options = api::Options::default();
+    options.includes = Some(includes);
     if let Some(heading_ids) = settings["headingIds"].as_str() {
         options.heading_ids = api::HeadingIds::from_name(heading_ids)
             .ok_or_else(|| format!("Unknown headingIds option {heading_ids}"))?;
@@ -280,7 +275,9 @@ fn include_sites(
     let Ok(included) = parse_included(source, root, 0, source_path, &[], &json!({})) else {
         return BTreeMap::new();
     };
-    let encoded = api::encode_tree_with(&included.tree, api::EncodeOptions { positions: true });
+    let mut encode = api::EncodeOptions::default();
+    encode.positions = true;
+    let encoded = api::encode_tree_with(&included.tree, encode);
     let Ok(tree) = crate::server::json_value(&encoded) else {
         return BTreeMap::new();
     };
@@ -355,14 +352,12 @@ pub(crate) fn lint_warnings(
     scope: Option<(&Path, Option<&str>)>,
     upgrade: bool,
 ) -> Result<Vec<Value>, String> {
-    let mut options = api::LintOptions {
-        upgrade,
-        platforms: platforms
-            .iter()
-            .map(|platform| (*platform).to_string())
-            .collect(),
-        ..Default::default()
-    };
+    let mut options = api::LintOptions::default();
+    options.upgrade = upgrade;
+    options.platforms = platforms
+        .iter()
+        .map(|platform| (*platform).to_string())
+        .collect();
     let root = if let Some((root, source_path)) = scope {
         let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
         let mut includes =
