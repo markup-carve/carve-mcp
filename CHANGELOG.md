@@ -20,6 +20,7 @@ Both servers move to Carve 0.2: the TypeScript server runs carve-js (#131), the 
 
 ### Fixes
 
+- The Docker image installs the MCP SDK 2.4 and Zod 4.6.7, which close three high-severity advisories (#153).
 - `carve_lint` with an include root reports an include finding once, not once from lint and again from the parse (#133).
 - `carve_migrate` with `format: "bbcode"` returns the Carve result instead of an output-schema error (#139).
 - `carve_replace_source` and `carve_reviewed_edit` measure their edits in UTF-8 bytes and keep a block's attribute lines out of the replaced range (#131).
