@@ -31,8 +31,9 @@ describe('documentation resources', () => {
   });
 
   it('resolves the resource of every warning carve_lint returns', () => {
+    // `---` reports only as a migration notice (C2-W-156), so it is linted with upgrade.
     const documents = ['= Title {#x}\n', '>quote\n', '[a]:\n', '[x](#nope)\n', '{{}}\n', 'a\n\n---\n', '_word_\n', ':::\n'];
-    const perDocument = documents.map((document) => lint(document).warnings.map((warning) => warning.rule));
+    const perDocument = documents.map((document) => lint(document, [], undefined, true).warnings.map((warning) => warning.rule));
     for (const [index, found] of perDocument.entries()) expect(found.length, documents[index]).toBeGreaterThan(0);
     const rules = perDocument.flat();
     for (const rule of rules) expect(lintRuleMarkdown(rule), rule).toBeDefined();

@@ -8,7 +8,7 @@ Conventions:
 
 - A clause is a paragraph that starts with an id of the form `C2-M-nnn`. `C2-A-nnn`, `C2-B-nnn`, `C2-H-nnn`, `C2-I-nnn`, `C2-L-nnn` and `C2-W-nnn` name clauses of the AST document, the block and inline chapters, the HTML document, the sidecar document and the writer document.
 - A clause that starts with the word "Exception" is a carve-out from a more general clause. Exceptions are counted at the end.
-- `data/import-html.json` holds the rows the clauses read: `attributes`, `elements`, `conventions`, `codes` and `losses`, and the tables of this document are rows of it too. Where a row and its clause disagree, the clause wins.
+- `data/import-html.json` holds the rows the clauses read: `adapters`, `attributes`, `elements`, `conventions`, `codes` and `losses`, and the tables of this document are rows of it too. Where a row and its clause disagree, the clause wins.
 - Each example is a `compare` container that holds the HTML input, the children of the imported document as JSON without positions and provenance, and the Carve source the canonical writer gives for that tree. The line above it gives its number and status. *Verified* means the reference importer at `carve-js` `next2` commit `0266e137` gives this tree and this source, with the example's import option, and reports every code of the example's `Reported:` line. *Unverified* means the importer differs: the tree and the report were written by hand from the clauses, and the source was then produced by the 0.2 writer from that tree with no loss reported. A line below an example that starts with `Reported:` names codes the import reports; it need not name every one.
 - "Report X" means: add an entry with the code X to the diagnostics record (C2-M-080).
 
@@ -18,17 +18,19 @@ Conventions:
 
 **C2-M-002** The input is a document when, after any leading ASCII whitespace and comments, it starts with `<!doctype` or with `<html`, compared without ASCII case. A document is parsed with the HTML Standard's parsing algorithm for documents. Any other input is a fragment and is parsed with the HTML fragment parsing algorithm with a `body` element as the context element.
 
-**C2-M-003** The importer reads the tree the parser builds, not the input text. So character references are decoded, a carriage return and a CR LF pair are one line feed (C2-H-195 row 1), U+0000 in text is U+FFFD, attribute names are in lower case (C2-H-195 row 13), and the elements the parser opens, closes or moves stand where the parser put them. The importer repeats none of this work and reports none of it.
+**C2-M-003** The importer reads the tree the parser builds, not the input text. So character references are decoded, a carriage return and a CR LF pair are one line feed (C2-H-195 row 1), U+0000 in text is U+FFFD, attribute names are in lower case (C2-H-195 row 12), and the elements the parser opens, closes or moves stand where the parser put them. The importer repeats none of this work and reports none of it.
 
 **C2-M-004** A document's children are the children of its `<body>`. The `lang` of `<body>`, or else of `<html>`, is the `lang` of the document node, and the same holds for a `dir` read as the attribute row `dir` reads it (C2-M-052). Every other attribute of `<html>` and `<body>` is dropped and reported with `import-attribute-dropped`.
 
 **C2-M-005** `<head>` and everything in it are dropped and reported once with `import-element-dropped`: the title, `<meta>`, `<link>`, `<base>`, and the scripts and styles of the head. The doctype is dropped and reported in the same way.
 
-**C2-M-100** An import option that changes the imported tree is an option of this document, which every engine offers: `rawHtml` (C2-M-066), `labels` (C2-M-101) and those that later rulings add, such as an editor adapter. The mapping rows of such an option stand in `data/import-html.json` next to the element rows. What only the command line does with imported files, as importing a directory, is reference tooling (C2-T-003).
+**C2-M-100** An import option that changes the imported tree is an option of this document, which every engine offers: `rawHtml` (C2-M-066), `labels` (C2-M-101), `adapter` (C2-M-102), `listTable` (C2-M-112) and those that later rulings add. The mapping rows of such an option stand in `data/import-html.json` next to the element rows. What only the command line does with imported files, as importing a directory, is reference tooling (C2-T-003).
 
 **C2-M-101** The importer reads `labels` (C2-H-125), the map the HTML was rendered with, a key left out taking its default. An accessible name or text that the renderer writes from a label string, and that equals the string of that key, is generated: it gives no node and no attribute, and the importer reports nothing for it, as for the `aria-label` of an admonition without a title (C2-H-155).
 
 **C2-M-006** An input that would give a tree deeper than the nesting limits a reader accepts (C2-A-171, C2-B-190, C2-I-118) is refused. The importer returns no tree, and the command line fails with status 2 and the category `import-input-invalid`, in the form of C2-W-101.
+
+**C2-M-114** The caller may set `maxNodes`, a nonnegative count of parsed HTML nodes and extra table slots covered by spans. An import that would exceed it is refused with a typed import-limit error before a tree is returned.
 
 Example 1 (verified)
 
@@ -147,7 +149,7 @@ d
 :::
 
 
-**Exception C2-M-013** A run that holds only `<img>` elements, whitespace and comments gives one image paragraph per `<img>` (C2-H-020), not one paragraph.
+**Exception C2-M-013** A run that holds only `<img>` elements, whitespace and comments gives one image paragraph per `<img>` (C2-H-020), not one paragraph. In this test an element read with `unwrap` (C2-M-056) stands for its children and an element read with `drop` counts as nothing, so a `<picture>` around one `<img>` and its `<source>` elements counts as that `<img>`, and a bare `<picture>` gives an image paragraph as a bare `<img>` does.
 
 A run of two images gives two image paragraphs (C2-M-013).
 
@@ -243,7 +245,11 @@ b
 
 **C2-M-021** A run of spaces inside a line is kept: a Carve paragraph holds it, and the renderer writes it back as it stands.
 
-**C2-M-022** The text of `<pre>` is read verbatim, with no rule of this section, and so is the value of a code span, a math node and a raw node.
+**C2-M-022** The text of `<pre>` is read verbatim, with no rule of this section, and so is the value of a code span, a math node and a raw node. Only the line edges of a math value are not: C2-M-117 removes their spaces and tabs.
+
+**C2-M-117** In the value of a `math` node, spaces and tabs directly before or after a line feed are removed. A space behind an odd run of backslashes directly before a line feed stays: a parse keeps it (C2-I-002). A line after the first of a math span is a line of its paragraph, and a parse keeps no other space or tab at either edge of such a line (C2-I-002, C2-W-016, C2-W-151), so no source spells them. The removal changes no line of the formula and is reported with `import-whitespace-normalized`.
+
+**C2-M-111** In a line block read from `data-carve-line-block` (C2-H-186), a run of U+00A0 in a `text` node of a line, with no space or tab of that node beside it, reads as that many spaces when it leads the line or holds two or more characters: it is the whitespace C2-H-043 writes. A lone U+00A0 inside the line stays (C2-H-195 row 3), and so does the value of a code span, a math node and a raw node (C2-M-022). These spaces are content of the line: C2-M-018 does not remove them, and they are not reported.
 
 Example 3 (verified)
 
@@ -333,7 +339,7 @@ The no-break space before `c` is the character U+00A0 in the text (C2-H-195 row 
 
 ## Block elements
 
-**C2-M-023** `<p>` is a `paragraph`. A paragraph whose only content is one image is an image paragraph, `role: "image"` (C2-H-020); one whose only content is one display `math` node has `role: "math"` (C2-A-184).
+**C2-M-023** `<p>` is a `paragraph`. A paragraph whose only content is one image is an image paragraph, `role: "image"` (C2-H-020); one whose only content is one display `math` node whose value holds no line feed has `role: "math"` (C2-A-184). A math block is one display math line (C2-B-198), so a paragraph of one display `math` node whose value holds a line feed is an ordinary paragraph.
 
 **C2-M-024** `<h1>` to `<h6>` is a `heading` of that level. `<div role="heading" aria-level="N">` with an integer N above 6 is a heading of level N (C2-H-021), and `role` and `aria-level` are not kept.
 
@@ -472,7 +478,7 @@ The first box gives the task mark; the second is dropped, and the space before `
 
 Reported: `import-element-dropped`, `import-whitespace-normalized`.
 
-**C2-M-033** A list is loose when an item has a `<p>` with no attribute as its first child, after whitespace and the task box, since a tight list writes that paragraph bare (C2-H-034). A list is also loose when an item holds more than one block that is no list. Otherwise it is tight. A list with one item is tight even so (C2-B-062).
+**C2-M-033** A list is loose when an item has a `<p>` with no attribute as its first child, after whitespace and the task box, since a tight list writes that paragraph bare (C2-H-034). A list is also loose when an item holds more than one block that is no list. Otherwise it is tight. A list with one item is tight even so (C2-B-062). These tests apply only to a list on which the importer accepted no spacing carrier, `data-carve-tight` or `data-carve-loose` (C2-H-186).
 
 **C2-M-034** A child of a list that is no `<li>` is dropped with its content and reported with `import-structure-repaired`. Text that holds only whitespace is not such a child.
 
@@ -611,7 +617,7 @@ Example 15 (verified)
 
 ## Tables
 
-**C2-M-037** `<table>` is a `table`. `<thead>` is a `table_head`, `<tbody>` a `table_body` and `<tfoot>` a `table_foot`. Rows that are direct children of `<table>` form one `table_body` of their own. The groups take the order of C2-A-086: the first `<thead>` is the first group and the first `<tfoot>` the last wherever they stand, as HTML displays them, and this move is not reported; each further `<thead>` or `<tfoot>` is a `table_body` at its place and is reported with `import-structure-repaired`. `<tr>` is a `table_row`, and `<th>` and `<td>` are a `table_cell` with `header` true and false.
+**C2-M-037** `<table>` is a `table`. `<thead>` is a `table_head`, `<tbody>` a `table_body` and `<tfoot>` a `table_foot`. Rows that are direct children of `<table>` form one `table_body` of their own. The groups take the order of C2-A-086: the first `<thead>` is the first group and the first `<tfoot>` the last wherever they stand, as HTML displays them, and this move is not reported; each further `<thead>` or `<tfoot>` is a `table_body` at its place and is reported with `import-structure-repaired`. In a table with no `<thead>`, the leading rows of the first `table_body` whose cells are all `<th>` with no `scope` or with `scope` `col` become the `table_head`, also unreported, and a body they leave empty is dropped. The attributes of a body dropped that way are dropped with it and reported with one `import-attribute-dropped` entry at its `<tbody>` (C2-M-082). In such a table each `<th>` with no `scope` in the leading rows of the first `table_body` whose cells are all `<th>` and that stay in it takes the `scope` `col`, the column header HTML makes it; no source spells a `scope`, so the writer reports it (C2-W-011). `<tr>` is a `table_row`, and `<th>` and `<td>` are a `table_cell` with `header` true and false, in the head as well: `header-rows` spells a head that holds data cells (C2-B-186). With the option `listTable` on, a table one of whose cells holds two or more blocks, or one block that is not a paragraph, is the list table of C2-M-112 instead.
 
 Example 50 (unverified)
 
@@ -638,7 +644,7 @@ Example 50 (unverified)
 
 HTML 4 wrote the foot before the body; the foot is the last group of the tree, where a browser shows it.
 
-**C2-M-038** A cell that holds no block element holds one `cell_paragraph` of its inline content. A `soft_break` or `hard_break` in it becomes one space (C2-H-195 row 7) and is reported with `import-whitespace-normalized`. A cell that holds a block element holds those blocks, and one empty `cell_paragraph` when every one of them is dropped (C2-M-069, C2-M-070, C2-A-091).
+**C2-M-038** A cell that holds no block element holds one `cell_paragraph` of its inline content. A `soft_break` or `hard_break` in it becomes one space (C2-H-195 row 6) and is reported with `import-whitespace-normalized`. A cell that holds a block element holds those blocks, and one empty `cell_paragraph` when every one of them is dropped (C2-M-069, C2-M-070, C2-A-091).
 
 Example 49 (unverified)
 
@@ -662,9 +668,11 @@ Example 49 (unverified)
 
 The empty paragraph is dropped (C2-M-069), and the cell keeps one empty `cell_paragraph`.
 
-**C2-M-039** `colspan` and `rowspan` above 1, read as HTML integers, give the spans. A `rowspan` of 0 gives no span and is reported with `import-structure-repaired`. A row span that reaches past the last row of its group is clamped to it (C2-A-093) and reported in the same way.
+**C2-M-039** `colspan` and `rowspan` above 1, read as HTML integers, give the spans. A `rowspan` of 0 gives no span and is reported with `import-structure-repaired`. A row span that reaches past the last row of its group is clamped to it (C2-A-093) and reported in the same way. The table's `columns` holds one `table_column` for each column the cells fill, counted as a parse counts the columns of a row with spans (C2-B-172), with the slots that row spans from above take in each row.
 
-**C2-M-040** `scope` is kept unless it is the one a render writes on every header cell: `col` in the head and `row` outside it. `align`, or a `style` that is exactly `text-align: left;`, `text-align: right;` or `text-align: center;`, gives the cell's alignment; `valign`, or a `style` that is exactly `vertical-align: top;`, `vertical-align: middle;`, `vertical-align: bottom;` or `vertical-align: baseline;`, gives its vertical alignment; and a `style` that is exactly one `text-align` declaration of that list, one space and one `vertical-align` declaration of this list, as a render writes it (C2-H-057), gives both. Where an attribute and a declaration of the same axis both stand, the declaration gives that axis, and the `align` or `valign` attribute is then dropped and reported with `import-attribute-dropped` (C2-M-075). The values of `scope`, `align` and `valign` compare without ASCII case and are kept in lower case; a value outside the set of its field (C2-A-092) is dropped and reported with `import-attribute-dropped`. The alignments are then resolved backward by C2-B-213, each axis on its own: a body cell that shows the mark of its column's header cell takes it from there, and in a table with no head a column whose cells all show one alignment gives it to the column.
+**C2-M-115** An HTML `colspan` above 1,000 is clamped to 1,000 before allocation, without a diagnostic.
+
+**C2-M-040** `scope` is kept unless it is the one a render writes on every header cell: `col` in the head and `row` outside it. `align`, or a `style` that is exactly `text-align: left;`, `text-align: right;` or `text-align: center;`, gives the cell's alignment; `valign`, or a `style` that is exactly `vertical-align: top;`, `vertical-align: middle;`, `vertical-align: bottom;` or `vertical-align: baseline;`, gives its vertical alignment; and a `style` that is exactly one `text-align` declaration of that list, one space and one `vertical-align` declaration of this list, as a render writes it (C2-H-057), gives both; these spellings are compared exactly, not read as declarations as C2-M-041 reads a `<col>`. Where an attribute and a declaration of the same axis both stand, the declaration gives that axis, and the `align` or `valign` attribute is then dropped and reported with `import-attribute-dropped` (C2-M-075). The values of `scope`, `align` and `valign` compare without ASCII case and are kept in lower case; a value outside the set of its field (C2-A-092) is dropped and reported with `import-attribute-dropped`. The alignments are then resolved backward by C2-B-213, each axis on its own: a body cell that shows the mark of its column's header cell takes it from there, and in a table with no head a column whose cells all show one alignment gives it to the column. A column gives it only on an axis where every column before it gives one too, as an `aligns` or `valigns` list has no empty entry (C2-B-211); the cells of the other columns keep their own marks.
 
 Example 58 (unverified)
 
@@ -717,7 +725,7 @@ Example 54 (unverified)
 
 Reported: `import-attribute-dropped`.
 
-**C2-M-041** A `<col>` of the first `<colgroup>` whose `style` is exactly `width: N%;`, with N a decimal number greater than 0 and at most 100 (C2-B-212), gives its column the width N/100 (C2-H-152); another `style` of a `<col>` gives no width and is dropped and reported with `import-attribute-dropped`. The first `<caption>` is the table's `caption`, read as blocks; each further one is dropped with its content and reported with `import-element-dropped`. Any other child of `<table>`, of a row group or of a row is dropped and reported with `import-structure-repaired`.
+**C2-M-041** The `style` of a `<col>` of the first `<colgroup>` is read as CSS declarations: it is split at each `;`, an empty piece is skipped, and each declaration is a property name, a `:` and a value, each without leading and trailing ASCII whitespace, the name compared without ASCII case. A value that ends in `!` and `important`, compared without ASCII case and with optional ASCII whitespace before and after the `!`, is marked important, and the mark is not part of the value. The `width` declaration that applies is the last one marked important, or else the last one. Where its value is `N%`, with N a decimal number greater than 0 and at most 100 (C2-B-212), it gives the column the width N/100 (C2-H-152); any other value gives no width, also where an earlier `width` declaration holds a percentage. The `style` of a `<col>` is no key: one that gives no width, that holds any other declaration, or whose `width` is marked important, is dropped and reported with `import-attribute-dropped`. The first `<caption>` is the table's `caption`, read as blocks; each further one is dropped with its content and reported with `import-element-dropped`. Any other child of `<table>`, of a row group or of a row is dropped and reported with `import-structure-repaired`.
 
 Example 48 (unverified)
 
@@ -817,11 +825,13 @@ A width above 100 percent is no width of C2-B-212.
 
 Reported: `import-attribute-dropped`.
 
+**C2-M-112** The importer reads the option `listTable`, off by default. With it on, a table one of whose cells holds two or more blocks, or one block that is not a paragraph, is imported as the list table that `carve.listTable` reads (C2-B-188), and every other table as this section states. The list table is a `div` with the class `list-table` before the table's classes and with the table's other attributes. It holds a tight bullet list with one item per row, in the order of the groups, and each item holds a bullet list with one item per cell, loose when it has two or more items and one of them holds more than one block. A row that has no cell and no slot a row span covers gives no item: it is dropped and reported with `import-structure-repaired`, and the counts below are taken over the rows that give an item. A cell's item holds the cell's blocks, a `cell_paragraph` as a `paragraph`, and the cell's attributes, with its own `align` and `valign`, not resolved backward (C2-M-040), as the attributes of the same names. A cell whose blocks are one paragraph that holds only the text `<` or `^` is the exception: its item holds that text as a literal-text span (C2-I-018), `` !`<` `` or `` !`^` ``, which `carve.listTable` never reads as a span mark (C2-X-076), and nothing is reported. A cell's item that holds no block after C2-M-069 holds one line comment with an empty value, as a parse of `- %%` gives, and nothing is reported. A slot that a span covers holds an item with the text `<` or `^`, placed as C2-W-145 places the marks; the row span of a cell with both counts above 1 is dropped and reported with `import-structure-repaired`. The div takes, in this order behind the table's attributes, `header-rows` with the number of rows of the `table_head`, `header-cols` with the smallest number of leading header cells, a covered slot counting as its cell, over the other rows, and `footer-rows` with the number of rows of the `table_foot`, each only when it is above 0. A header cell outside those rows and columns takes the attribute `header` with an empty value. A caption that holds one paragraph gives the div its `title`, the inlines of that paragraph. What a list table has no place for is dropped: a row's attributes, a cell's `scope` and `headerIds`, and a column's width, each reported with `import-attribute-dropped`; another caption, reported with `import-element-dropped`; and the boundary between two bodies, reported with `import-structure-repaired`.
+
 ## Figures
 
 **C2-M-042** A `<figure>` whose first class is `carve-figure-group` is a `figure_group` whose panels are its `<figure>` children, and whose `<figcaption>` is its caption (C2-H-063, C2-H-064).
 
-**C2-M-043** Any other `<figure>` that holds one block, which C2-A-082 lets carry a caption and which has none yet, and a `<figcaption>` is that block with the caption in its `caption` slot, and with the attributes of the `<figure>` and of the block element as its attributes, merged as consecutive attribute blocks are (C2-A-035), the figure's first: classes add up, and an id, a key, a `lang` or a `dir` of the block element replaces that of the figure, which is dropped and reported with `import-attribute-dropped` (C2-H-199, C2-A-183). A figure with no `<figcaption>` that holds one block which C2-A-082 lets carry a caption is that block, with the attributes merged in the same way. Every other figure is a `figure_group`: one that holds no block or more than one block, one whose block C2-A-082 does not let carry a caption, and one with a `<figcaption>` whose block has a caption already.
+**C2-M-043** Any other `<figure>` that holds one block, which C2-A-082 lets carry a caption and which has none yet, and a `<figcaption>` is that block with the caption in its `caption` slot, and with the attributes of the `<figure>` and of the block element as its attributes, merged as consecutive attribute blocks are (C2-A-035), the figure's first: classes add up, and an id, a key, a `lang` or a `dir` of the block element replaces that of the figure, which is dropped and reported with `import-attribute-dropped` (C2-H-199, C2-A-183). A figure with no `<figcaption>` that holds one block which C2-A-082 lets carry a caption is that block, with the attributes merged in the same way. Every other figure is a `figure_group`: one that holds no block or more than one block, one whose block C2-A-082 does not let carry a caption, and one with a `<figcaption>` whose block has a caption already. The blocks C2-A-082 lets carry a caption are an image or math paragraph, a `code_block`, a `block_quote`, a `table` and a `figure_group`, so a figure around one figure group, of Carve's own markup or of this clause, is that group with the attributes merged in, and with the figure's caption where the group has none. C2-M-118 repairs a group that still stands inside another one.
 
 Example 18 (verified)
 
@@ -972,18 +982,148 @@ x
 
 A `class` of spaces only leaves no class, and a tree holds no empty `classes`.
 
+Example 66 (unverified)
+
+::: compare
+
+```html
+<figure class="wide"><figure class="carve-figure-group"><figure class="carve-figure-panel"><img src="a.png" alt="a"><figcaption>a</figcaption></figure><figcaption>G</figcaption></figure></figure>
+```
+
+```json
+[
+  {"type":"figure_group","children":[{"type":"paragraph","children":[{"type":"image","src":"a.png","alt":"a"}],"role":"image","caption":{"type":"caption","children":[{"type":"paragraph","children":[{"type":"text","value":"a"}]}]}}],"attrs":{"classes":["wide"]},"caption":{"type":"caption","children":[{"type":"paragraph","children":[{"type":"text","value":"G"}]}]}}
+]
+```
+
+```carve
+{.wide}
+::: figure
+![a](a.png)
+^ a
+:::
+^ G
+```
+
+:::
+
+The outer figure holds one block, Carve's own figure group, which has no caption yet, so the figure is that group: its class comes first and its caption fills the group's slot.
+
+**C2-M-118** Figure groups do not nest in source (C2-B-127). A `figure_group` that C2-M-042 and C2-M-043 place anywhere inside another `figure_group`, also in a quote, a list item or any other container of its body, is repaired into what source reads for that nesting: a `div` whose classes are `figure` and then the group's classes, with the group's other attributes, that holds the group's children unchanged and then the blocks of its caption. The caption's own attributes are dropped with it. Each repaired group is reported with one `import-structure-repaired` entry at its `<figure>`. This covers a `carve-figure-group` inside another one, a panel that C2-M-043 reads as a group, and a figure that holds a figure group beside another block. A figure group inside no other figure group is not changed.
+
+Example 67 (unverified)
+
+::: compare
+
+```html
+<figure><figure><p>x</p><figcaption>y</figcaption></figure><figcaption>z</figcaption></figure>
+```
+
+```json
+[
+  {"type":"figure_group","children":[{"type":"div","children":[{"type":"paragraph","children":[{"type":"text","value":"x"}]},{"type":"paragraph","children":[{"type":"text","value":"y"}]}],"attrs":{"classes":["figure"]}}],"caption":{"type":"caption","children":[{"type":"paragraph","children":[{"type":"text","value":"z"}]}]}}
+]
+```
+
+```carve
+:::: figure
+{.figure}
+:::
+x
+
+y
+:::
+::::
+^ z
+```
+
+:::
+
+The inner figure holds a plain paragraph, so it is a group (C2-M-043); the outer figure holds that group and has a caption while the group has one too, so it is a group as well. The inner group becomes a div with the class `figure`, and its caption `y` becomes the div's last paragraph.
+
+Reported: `import-structure-repaired`.
+
+Example 68 (unverified)
+
+::: compare
+
+```html
+<figure class="wp-block-gallery"><figure class="wp-block-image"><a href="a.jpg"><img src="a.jpg" alt="a"></a></figure><figure class="wp-block-image"><img src="b.jpg" alt="b"><figcaption>B</figcaption></figure><figcaption>Gallery</figcaption></figure>
+```
+
+```json
+[
+  {"type":"figure_group","children":[{"type":"div","children":[{"type":"paragraph","children":[{"type":"link","href":"a.jpg","children":[{"type":"image","src":"a.jpg","alt":"a"}]}]}],"attrs":{"classes":["figure","wp-block-image"]}},{"type":"paragraph","children":[{"type":"image","src":"b.jpg","alt":"b"}],"role":"image","attrs":{"classes":["wp-block-image"]},"caption":{"type":"caption","children":[{"type":"paragraph","children":[{"type":"text","value":"B"}]}]}}],"attrs":{"classes":["wp-block-gallery"]},"caption":{"type":"caption","children":[{"type":"paragraph","children":[{"type":"text","value":"Gallery"}]}]}}
+]
+```
+
+```carve
+{.wp-block-gallery}
+:::: figure
+{.figure .wp-block-image}
+:::
+[![a](a.jpg)](a.jpg)
+:::
+
+{.wp-block-image}
+![b](b.jpg)
+^ B
+::::
+^ Gallery
+```
+
+:::
+
+A linked image is no image paragraph and carries no caption (C2-A-082), so the first inner figure is a group and the gallery holds two blocks. The nested group becomes a div with the class `figure` before its own class; the import writes source instead of refusing it.
+
+Reported: `import-structure-repaired`.
+
+Example 69 (unverified)
+
+::: compare
+
+```html
+<figure class="carve-figure-group"><figure class="carve-figure-group"><figure class="carve-figure-panel"><img src="a.png" alt="a"><figcaption>a</figcaption></figure><figcaption>inner</figcaption></figure><figcaption>outer</figcaption></figure>
+```
+
+```json
+[
+  {"type":"figure_group","children":[{"type":"div","children":[{"type":"paragraph","children":[{"type":"image","src":"a.png","alt":"a"}],"role":"image","caption":{"type":"caption","children":[{"type":"paragraph","children":[{"type":"text","value":"a"}]}]}},{"type":"paragraph","children":[{"type":"text","value":"inner"}]}],"attrs":{"classes":["figure"]}}],"caption":{"type":"caption","children":[{"type":"paragraph","children":[{"type":"text","value":"outer"}]}]}}
+]
+```
+
+```carve
+:::: figure
+{.figure}
+:::
+![a](a.png)
+^ a
+
+inner
+:::
+::::
+^ outer
+```
+
+:::
+
+Carve's own group markup nested in itself repairs in the same way: the inner panel keeps its caption, and the inner group's caption follows it as a paragraph.
+
+Reported: `import-structure-repaired`.
+
 ## Conventions
 
 **C2-M-035** These elements and classes are read as the Carve node a render writes them for. A class that a convention reads is not kept in `attrs.classes`.
 
 | Convention | Element | Test | Node |
 |---|---|---|---|
-| admonition | `aside` | first class `admonition`, second class a kind of C2-H-154 | admonition; `aria-label` and `aria-labelledby` are not kept |
+| admonition | `aside` | first class `admonition`, second class a kind of C2-H-154 | admonition; an `aria-label` or `aria-labelledby` the renderer derives is not kept (C2-M-101), any other is |
 | admonition-title | `p` | class exactly `admonition-title`, first block of a div, an admonition or a footnote section (C2-M-061) | its title |
 | critic-comment | `span` | first class `critic-comment` | critic_comment |
-| directive | `div` | first class a directive kind: `bibliography`, `footnotes`, `glossary`, `index`, `references`, `toc` | directive (C2-H-195 row 9) |
+| directive | `div` | first class a directive kind: `bibliography`, `footnotes`, `glossary`, `index`, `references`, `toc` | directive (C2-H-195 row 8) |
 | div-label | `p` | class exactly `div-label`, after the title | groupLabel |
-| ext | `span` | first class `ext-NAME`, where NAME is an inline extension name (C2-I-094) | inline_extension NAME (C2-H-195 row 10) |
+| ext | `span` | first class `ext-NAME`, where NAME is an inline extension name (C2-I-094) | inline_extension NAME (C2-H-195 row 9) |
+| ext | `div` | first class `ext-NAME`, where NAME is an inline extension name (C2-I-094), and only inline content | leaf_extension NAME (C2-H-218) |
 | figure-group | `figure` | first class `carve-figure-group` | figure_group |
 | math | `span` | classes `math inline` or `math display`, text between `\(` and `\)` or `\[` and `\]` | math |
 | mention | `span` | first class `mention`, one `strong` child whose text starts with the sigil | mention |
@@ -1075,15 +1215,17 @@ Example 52 (unverified)
 
 `1` is no inline extension name, so the class is an ordinary class.
 
+**C2-M-113** A ranged comment is read as a point comment. A `span` whose first class is `comment-start`, as Pandoc writes a word processor comment, is a `critic_comment` at its place whose value is its text, with the markup inside dropped. Its `data-author` is the key `author` and its `data-date` the key `datetime` (C2-H-210), the class `comment-start` and `data-comment-id` are not kept, and its other attributes are the comment's attributes. The first later `span` whose first class is `comment-end` and whose `data-comment-id` is the same is dropped, and the inlines between the two stay where they stand. Those inlines are the range the comment covers, and a `critic_comment` is a point (C2-I-063), so the range is lost: the comment is reported with one `import-structure-repaired` entry at its `comment-start` (C2-M-082). Where no inline stands between the two, or no `comment-end` follows, no range is lost and nothing is reported. A `comment-start` with no text gives no comment, since a comment holds at least one character: it and its `comment-end` are dropped and reported with one `import-element-dropped` entry at the `comment-start`. A `comment-end` that ends no comment is an ordinary span.
+
 ## Inline elements
 
-**C2-M-044** The inline elements with a Carve counterpart map as `elements` gives: `<em>` and `<i>` to `emphasis`, `<strong>` and `<b>` to `strong`, `<s>` and `<strike>` to `strike`, `<del>` to `delete`, `<ins>` to `insert`, `<mark>` to `highlight`, `<u>` to `underline`, `<sub>` to `subscript`, `<sup>` to `superscript`, and `<span>` to `span`. Each takes its attributes.
+**C2-M-044** The inline elements with a Carve counterpart map as `elements` gives: `<em>` and `<i>` to `emphasis`, `<strong>` and `<b>` to `strong`, `<s>` and `<strike>` to `strike`, `<del>` to `delete`, `<ins>` to `insert`, `<mark>` to `highlight`, `<u>` to `underline`, `<sub>` to `subscript`, `<sup>` to `superscript`, and `<span>` to `span`. Each takes its attributes. The revision keys of C2-H-210 read back: `data-author` on `<ins>` and `<del>` is the key `author`, and `data-author` and `data-datetime` on an editorial comment span (C2-M-035) are `author` and `datetime`. `datetime` and `cite` on `<ins>` and `<del>` are kept as written.
 
 **C2-M-045** `<code>` is a `code` node whose value is its text, with the markup inside dropped.
 
 **C2-M-046** `<br>` is a `hard_break`. `<wbr>` is dropped and reported with `import-element-dropped`: it marks a place where a line may break and renders nothing.
 
-**C2-M-047** `<kbd>` is a `span` with the key `kbd` and an empty value, and `<time>` a span with the key `time` and the value of `datetime`, or an empty value when it has none (C2-H-075). `<abbr>` is an `abbreviation` when an abbreviation template (C2-H-187) defines its text with its `title` as the expansion and it holds no element; otherwise it is a span with the key `abbr` and the value of `title`, or an empty value when it has none.
+**C2-M-047** `<kbd>` is a `span` with the key `kbd` and an empty value, and `<time>` a span with the key `time` and the value of `datetime`, or an empty value when it has none (C2-H-075). `<abbr>` is an `abbreviation` when an abbreviation template (C2-H-187) defines its text with its `title` as the expansion and it holds no element; otherwise it is a span with the key `abbr` and the value of `title`, or an empty value when it has none. An authored attribute of the span's element with the name of that key, as `abbr` on `<abbr>`, is the key in upper case, `ABBR`, `KBD` or `TIME`, with its value, at its place among the other keys and not reported: a span keeps that spelling apart from the key the element gives (C2-A-035), and a render writes it as an attribute that reads back the same way (C2-H-075).
 
 Example 46 (verified)
 
@@ -1177,7 +1319,7 @@ $`y`
 
 ## Links and images
 
-**C2-M-050** `<a>` with an `href` is a `link` whose `href` is the value and whose `tooltip` is its `title`. `<a>` without an `href` is its content, in a `span` when it has attributes. `<img>` is an `image` with `src`, `alt` (empty when absent) and `tooltip` from `title`; a `longdesc` is its long description, a paragraph with one link to that URL.
+**C2-M-050** `<a>` with an `href` is a `link` whose `href` is the value and whose `tooltip` is its `title`. `<a>` without an `href` is its content, in a `span` when it has attributes. `<img>` is an `image` with `src`, `alt` and `tooltip` from `title`; an `alt` attribute with the empty value makes it decorative, `decorative: true` and no `alt`, and an `<img>` with no `alt` attribute has neither field, its alt text unknown (C2-A-115); an `<img>` with no `src` attribute is an `image` with no `src` field, and keeps its `alt`, its `tooltip` from `title` and its other attributes, so the importer reports nothing and the writer reports the shape (C2-W-011); a `longdesc` is its long description, a paragraph with one link to that URL.
 
 **C2-M-051** A destination is tested with the default deny list of C2-H-159 and C2-H-160. A link whose `href` fails is its content, in a span when it has attributes, and an image whose `src` fails is its alternative text, in a span when it has attributes. A `longdesc` that fails is dropped. Each failure is reported with `import-destination-denied`. The importer applies no other URL policy: a renderer applies its own policy to the tree it is given (C2-H-189).
 
@@ -1227,13 +1369,13 @@ Inline ![I](/i.png){width=10} and gone
 
 ## Attributes
 
-**C2-M-052** Each attribute of an element is read by the row of `attributes` that matches its name: a row whose match is `name`, `prefix` or `reserved`, and only when none does, the row `*`. Where the row says `key`, the attribute is a key of `attrs` with its name and its value as they stand, in the order the parser gives.
+**C2-M-052** Each attribute of an element is read by the row of `attributes` that matches its name: a row whose match is `name`, `prefix` or `reserved`, and only when none does, the row `*`. Where the row says `key`, the attribute is a key of `attrs` with its name and its value as they stand, in the order the parser gives, except the attribute that C2-M-047 spells in upper case.
 
 **C2-M-053** The attributes that a clause of this document reads for an element, such as `href` on `<a>` or `start` on `<ol>`, are fields of its node and are not kept as keys. A `class` that a convention reads is not kept (C2-M-035).
 
 **C2-M-054** A name that is no key by C2-I-030, such as `x:y` or `data-ü`, has no spelling in an attribute block. The attribute is dropped and reported with `import-attribute-dropped`.
 
-**C2-M-055** A `style` is a key with its value as written, except the exact declarations of C2-M-040 and C2-M-075. It is not parsed further, and no other tree fact is taken from it. The renderer tests it when it writes it (C2-H-162).
+**C2-M-055** A `style` is a key with its value as written, except the exact declarations of C2-M-040 and C2-M-075 and the `style` of a `<col>`, whose declarations C2-M-041 reads. No other `style` is parsed, and no other tree fact is taken from it. The renderer tests it when it writes it (C2-H-162).
 
 Example 28 (verified)
 
@@ -1369,7 +1511,7 @@ A [fine]{} [print]{} [x]{}
 
 **C2-M-062** An `<a>` with `role="doc-noteref"` or the attribute `data-footnote-ref` is a `footnote_ref` whose key is that of the note its `href` names, or else its fragment without the prefixes of C2-M-061. When its `href` names no note and has no fragment, or a fragment that is empty once the prefixes are cut, it is no note reference: it is read as any `<a>` (C2-M-050), a link that keeps `role` or `data-footnote-ref` as a key. A `<sup>` whose only content is such an `<a>`, or whose first class is `footnote-ref` and which holds one, is that reference alone. The `id` a render generates on a reference (C2-H-088) is not kept.
 
-**C2-M-063** A backlink of a note, an `<a>` with `role="doc-backlink"`, with the attribute `data-footnote-backref` or with the class `footnote-backref`, is dropped without a report, with the spaces before it. A paragraph that held only backlinks is dropped.
+**C2-M-063** A backlink of a note, an `<a>` with `role="doc-backlink"`, with the attribute `data-footnote-backref` or with the class `footnote-backref`, is dropped without a report, with the spaces before it. A paragraph that held only backlinks is dropped. A note that then holds no block, as one whose only content is its backlink, holds one paragraph whose only child is a braced comment with an empty value, as a parse of `[^1]: {%%}` gives, and nothing is reported: a footnote body is never empty (C2-B-082, C2-W-057). The comment renders nothing, so the note renders as before and its reference stays resolved.
 
 **C2-M-064** The footnote definitions stand after the blocks of the document and after the rebuilt link definitions (C2-H-194), in the order of the notes. A footnote section with a title or a label, or with blocks after it, gives a `footnotes` directive at its place (C2-H-158). Its title and its label are the `admonition-title` and `div-label` paragraphs of C2-M-035 among its children before its first `<ol>`; the generated `id` of the title and the `aria-labelledby` of the section are not kept.
 
@@ -1563,7 +1705,9 @@ Reported: `import-element-dropped`.
 
 **C2-M-068** The importer returns a tree that the 0.2 reader accepts and that the writer can spell wherever the HTML holds a fact Carve can hold. C2-M-069 to C2-M-074 state how.
 
-**C2-M-069** A `paragraph`, `heading` or `definition_term` with no content after the rules of this document is dropped. So is an inline node that needs content and has none (C2-W-116), except a `span` with attributes, which Carve spells as `[]{...}`. A drop that loses an attribute is reported with `import-structure-repaired`; one that loses nothing is not reported.
+**C2-M-069** A `paragraph`, `heading` or `definition_term` with no content after the rules of this document is dropped. So is an inline node that needs content and has none (C2-W-116), except a `span` with attributes, which Carve spells as `[]{...}`, or a `link` with `href`, which Carve spells as `[](URL)` even with no content. A drop that loses an attribute is reported with `import-structure-repaired`; one that loses nothing is not reported.
+
+**C2-M-116** A `list_item` or `definition_description` that holds no block after the rules of this document, as when C2-M-069 or C2-M-070 drops every block it held, holds one line comment with an empty value, as a parse of `- %%` or `: %%` gives (C2-A-186, C2-W-057), and nothing is reported. The comment renders nothing, so the item is still an empty `<li>` and the description an empty `<dd>`.
 
 **C2-M-070** A `list` with no item and a `definition_list` with no entry are dropped and reported with `import-structure-repaired`.
 
@@ -1713,18 +1857,24 @@ ab
 | `data-carve-inline-footnote` | a footnote reference and a footnote definition |
 | `data-carve-label` | no `groupLabel` on the code block |
 | `data-carve-line-block` | a div with class `line-block` of paragraphs with hard breaks |
+| `data-carve-loose` | spacing by C2-M-033: a loose list reads as tight if no item begins with an attribute-free `<p>` and no item holds more than one block that is no list |
 | `data-carve-raw` | the payload as text |
 | `data-carve-ref` | an inline link or image with its `href`, `src` and `title`; no definition is rebuilt |
 | `data-carve-ref-collapsed` | as `data-carve-ref` |
 | `data-carve-ref-shortcut` | as `data-carve-ref` |
+| `data-carve-snippet` | the copied content as ordinary content in place of each use |
+| `data-carve-snippet-mark` | as `data-carve-snippet`: each copy keeps its own note mark |
+| `data-carve-snippet-scope` | nothing |
+| `data-carve-snippets` | nothing: the snippet definitions are gone |
+| `data-carve-source-level` | a heading at its shifted level |
 | `data-carve-src` | nothing |
-| `data-carve-tight` | spacing by C2-M-033: a tight list whose item holds more than one block reads as loose |
+| `data-carve-tight` | spacing by C2-M-033: a tight list with more than one item reads as loose if an item holds more than one block that is no list, or begins with an attribute-free `<p>` that C2-H-018 keeps |
 | `data-carve-xref` | a link to `#ID` whose text is the generated text |
 | `data-marker` | the bullet `-` |
 
 **C2-M-092** The list of C2-M-091 is complete as far as known. A tree fact that it does not name is expected to survive a render without `roundtrip` and an import. A round trip that loses another fact is a defect of this specification or of the engine.
 
-**C2-M-093** Evidence, measured on the 434 examples of the specification that the harness of the reference importer reads (`import/scripts/roundtrip.ts`, `carve-js` commit `cd8e431b`), whose importer keeps raw content as the option `rawHtml` on does. With `roundtrip`: 320 trees are equal as they stand and 431 after the losses the harness applies. Without `roundtrip`: 250 are equal as they stand and 337 after the same losses. Of the other 97, 94 differ only in facts of the table above, so 431 are equal after the losses of C2-M-091; this count attributes each remaining difference of the harness to a carrier and is not a mode of the harness. The remaining three are the same three in both runs, and their only differences are C2-H-195 row 8 and the declared head count, which was then the tree field `table_body.headRows` and is now a sidecar fact (C2-A-088); the harness applies neither. With those two all 434 come back equal after the listed losses.
+**C2-M-093** Evidence, measured on the 434 examples of the specification that the harness of the reference importer reads (`import/scripts/roundtrip.ts`, `carve-js` commit `cd8e431b`), whose importer keeps raw content as the option `rawHtml` on does. With `roundtrip`: 320 trees are equal as they stand and 431 after the losses the harness applies. Without `roundtrip`: 250 are equal as they stand and 337 after the same losses. Of the other 97, 94 differ only in facts of the table above, so 431 are equal after the losses of C2-M-091; this count attributes each remaining difference of the harness to a carrier and is not a mode of the harness. The remaining three are the same three in both runs, and their only differences are C2-H-195 row 7 and the declared head count, which was then the tree field `table_body.headRows` and is now a sidecar fact (C2-A-088); the harness applies neither. With those two all 434 come back equal after the listed losses.
 
 Example 40 (verified)
 
@@ -1768,8 +1918,59 @@ See [the guide](/guide "Guide") and [https://example.com](https://example.com).
 
 This is the render of `# Intro`, a paragraph with the reference `[the guide][g]` and the autolink `<https://example.com>`, and a tight list whose first item holds two paragraphs, without `roundtrip`. The generated id comes back as authored, the reference as an inline link with its title, the autolink as a link whose text is its target, and the tight list as loose, since its first item holds two blocks.
 
+## Editor adapters
+
+**C2-M-102** The importer reads the option `adapter`, which names the editor that wrote the HTML: `generic`, the default, `tiptap`, `prosemirror`, `ckeditor`, `tinymce`, `word` or `google-docs`. Any other value is refused with an option error before the import starts, and `--adapter` with any other value with the category `usage`. The rows `adapters` of `data/import-html.json` say what each value does. `generic` and the editor values `tiptap`, `prosemirror`, `ckeditor` and `tinymce` read the input as this document states and nothing more, since its mapping already reads what these editors write. `word` and `google-docs` run the note pass of C2-M-103 to C2-M-110 on the parsed tree before the mapping, the same pass for both: a word processor exports its notes as a pair of links, the reference to the note and the note back to the reference, and the pass reads such a pair as a footnote.
+
+**C2-M-103** In the note pass, an *anchor* is an `<a>` that C2-M-062 and C2-M-063 do not read, whose `href` is `#` and a fragment that is not empty, where the fragment names an element: the first element in document order whose `id` is the fragment, or else the first `<a>` whose `name` is. The *identity* of an anchor is its `id`, or else its `name`. The *block* of an anchor is the element its fragment names when that is an `li`, `div`, `section`, `aside`, `p`, `td` or `blockquote`, and otherwise the nearest ancestor that is one of these, below the `<body>`. When the parent of that block is a `div`, `li`, `section` or `aside` with an `id` that is not empty, and the parent and its descendants hold exactly one element that the fragment of an anchor names, the parent is the block: Word and LibreOffice wrap each note in such an element. An anchor whose block contains it, or that finds no such element below the `<body>`, has no block.
+
+**C2-M-104** An anchor is a *candidate* when it has a block and that block holds an `<a>` whose `href` is `#` and the anchor's identity, or when the classes of the anchor include `footnote-ref` or `footnoteRef`. Of two candidates each inside the block of the other, one is the reference and the other its backlink: the one whose classes include `footnote-ref` or `footnoteRef`, when only one does; else the one whose classes do not include `footnote-back`, when only one does; else the one earlier in document order. Every candidate that is not such a backlink is a *reference*, and its block is a *note*. A note that contains another note is no note, and its references are anchors again. Every other anchor outside the notes whose fragment is that of a reference of a note is a reference of the same note too.
+
+**C2-M-105** The pass then changes the parsed tree, and the mapping reads the changed tree. Each reference becomes a note reference of C2-M-062 to its note, in the place of the reference or, when the reference is the only element of a `<sup>` and the rest of it is whitespace, in the place of that `<sup>`. The attributes of the element it replaces are not kept.
+
+**C2-M-106** A backlink of a note is an `<a>` inside it whose `href` is `#` and the identity of one of its references, whose identity is the fragment of one of its references, or whose classes include `footnote-back`. It leaves the tree with its content, and so does a `<sup>` or `<span>` that it leaves holding only whitespace.
+
+**C2-M-107** A note that is an item of the first `<ol>` of a footnote section (C2-M-061) and has an `id` stays where it is, and its references name it. Every other note leaves its place: the notes, in document order, become the items of one footnote section at the end of the document, each item with the content of its note, and the note element itself and its attributes are not kept. They take the keys `1`, `2` and so on, skipping a key that a footnote section of the input gives.
+
+**C2-M-108** Before the first note that leaves its place, every `<hr>` and `<br>` among its preceding siblings is dropped up to the first that is no whitespace, comment, `<hr>` or `<br>`, and when there is none, the same is done for the preceding siblings of its parent, up to the `<body>`: that is the separator a word processor writes above its notes.
+
+**C2-M-109** An element that holds only whitespace, comments, `<hr>` and `<br>` after the notes have left it is dropped, and so is its parent when that one is left in the same way, up to the `<body>`. The comments of a dropped element take its place, in their order.
+
+**C2-M-110** The pass reports nothing. The references, the backlinks, the separator and the elements it empties are the navigation and the layout of the export, and the attributes of the notes and of the replaced references are its ids and its styling. Every other element, comment and attribute of the input is read by the mapping and reported as in any import, so a comment the pass moves out of a dropped element is a raw node with `rawHtml` on and is reported with `import-element-dropped` with it off (C2-M-065, C2-M-066).
+
+Example 65 (unverified, import option `adapter` set to `word`)
+
+::: compare
+
+```html
+<p>Data<a href="#_ftn1" name="_ftnref1" title=""><span class="MsoFootnoteReference">[1]</span></a> centre.</p>
+<div><br clear="all">
+<hr align="left" size="1" width="33%">
+<div id="ftn1">
+<p><a href="#_ftnref1" name="_ftn1" title=""><span class="MsoFootnoteReference">[1]</span></a> NCAS British Atmospheric Data Centre</p>
+</div>
+</div>
+```
+
+```json
+[
+  {"type":"paragraph","children":[{"type":"text","value":"Data"},{"type":"footnote_ref","key":"1","namespace":"footnote"},{"type":"text","value":" centre."}]},
+  {"type":"footnote","key":"1","namespace":"footnote","children":[{"type":"paragraph","children":[{"type":"text","value":"NCAS British Atmospheric Data Centre"}]}]}
+]
+```
+
+```carve
+Data[^1] centre.
+
+[^1]: NCAS British Atmospheric Data Centre
+```
+
+:::
+
+The reference names `_ftn1`, the marker anchor of the note, whose nearest block is the `<p>`; its parent `<div id="ftn1">` holds one named element, so it is the block. The note points back at `_ftnref1`, the identity of the reference, and the reference comes first. The marker anchor of the note is its backlink, the `<br>` and the `<hr>` before the note are the separator, and the outer `<div>` is left empty. With `adapter` set to `generic`, the same input gives two links and a thematic break.
+
 ## Counts
 
-**C2-M-099** This document holds 85 clauses: 84 rules and 1 exception. It holds 64 examples: 46 verified and 18 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes and 18 loss rows.
+**C2-M-099** This document holds 102 clauses: 101 rules and 1 exception. It holds 69 examples: 46 verified and 23 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes, 24 loss rows and 7 adapter rows.
 
 The reduction of 17 November 2026 deleted C2-M-073, whose rule other clauses state or give; its id is not reused.

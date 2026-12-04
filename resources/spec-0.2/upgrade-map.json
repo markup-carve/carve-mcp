@@ -95,11 +95,11 @@
       "id": "U-010",
       "kind": "rewrite",
       "group": "paragraphs and blocks",
-      "from": "| a | b |\n^ Caption\n# Heading\n",
-      "to": "| a | b |\n^ Caption\n\n# Heading\n",
-      "meaning02": "<table>\n  <caption>Caption\n1 Heading</caption>\n  <tbody>\n    <tr><td>a</td><td>b</td></tr>\n  </tbody>\n</table>",
+      "from": "| a | b |\n^ Caption\n  # Heading\n",
+      "to": "| a | b |\n^ Caption\n\n  # Heading\n",
+      "meaning02": "<table>\n  <caption>Caption\n1 Heading</caption>\n  <tbody>\n    <tr><td>a</td><td>b</td></tr>\n  </tbody>\n</table> A line indented past the caret continues the caption (C2-B-148, C2-B-234), where `#` is the caption number. Since the ruling of 24 November (#6508) an unindented line ends the caption, so `# Heading` at column 0 keeps the 0.1 HTML and `carve upgrade` writes nothing for it.",
       "toolEntry": "U-010",
-      "silent": true
+      "silent": false
     },
     {
       "id": "U-011",
@@ -547,7 +547,7 @@
       "group": "tables",
       "from": "{header-rows=1}\n| a | b |\n| 1 | 2 |\n",
       "to": "|= a |= b |\n| 1 | 2 |\n",
-      "meaning02": "<table>\n  <tbody>\n    <tr><td>a</td><td>b</td></tr>\n    <tr><td>1</td><td>2</td></tr>\n  </tbody>\n</table>",
+      "meaning02": "<table>\n  <thead>\n    <tr><td>a</td><td>b</td></tr>\n  </thead>\n  <tbody>\n    <tr><td>1</td><td>2</td></tr>\n  </tbody>\n</table>",
       "toolEntry": "U-058",
       "silent": true
     },
@@ -695,9 +695,9 @@
       "id": "U-073",
       "kind": "report",
       "group": "inline emphasis and typography",
-      "from": "see config:items[0] and :smile: and x:smile:\n",
-      "to": "see config:items[0] and :smile: and x:smile:\n",
-      "meaning02": "<p>see config:items[0] and :smile: and x:smile:</p>",
+      "from": "see config:items[0] and :smile: and x:smile:, and café#tag\n",
+      "to": "see config:items[0] and :smile: and x:smile:, and café#tag\n",
+      "meaning02": "<p>see config:items[0] and :smile: and x:smile:, and café#tag</p>",
       "toolEntry": "U-073",
       "silent": true
     },
@@ -705,9 +705,9 @@
       "id": "U-074",
       "kind": "none",
       "group": "inline emphasis and typography",
-      "from": "***bold italic*** here\n",
-      "to": "***bold italic*** here\n",
-      "meaning02": "<p>***bold italic*** here</p>",
+      "from": "***bold italic*** here and **b** there\n",
+      "to": "***bold italic*** here and **b** there\n",
+      "meaning02": "<p>***bold italic*** here and **b** there</p>",
       "toolEntry": "U-074",
       "silent": false
     },
@@ -815,19 +815,19 @@
       "id": "U-106",
       "kind": "escape",
       "group": "new block shapes",
-      "from": ":: term\nmore term text\n: first description\n",
-      "to": ":: term\n\nmore term text\n: first description\n",
-      "meaning02": "<dl>\n  <dt>term\nmore term text</dt>\n  <dd>first description</dd>\n</dl>",
+      "from": ":: term\n  more term text\n: first description\n",
+      "to": ":: term\n\n  more term text\n: first description\n",
+      "meaning02": "<dl>\n  <dt>term\nmore term text</dt>\n  <dd>first description</dd>\n</dl> A line indented past the term mark continues the term (C2-B-069, C2-B-234). Since the ruling of 24 November (#6508) an unindented line ends the term, so `more term text` at column 0 keeps the 0.1 HTML and `carve upgrade` writes nothing for it.",
       "toolEntry": "U-106",
-      "silent": true
+      "silent": false
     },
     {
       "id": "U-107",
       "kind": "escape",
       "group": "new block shapes",
-      "from": "| a | b |\n^ first\n^ second\n",
-      "to": "| a | b |\n^ first\n\n^ second\n",
-      "meaning02": "<table>\n  <caption>first\n^ second</caption>\n  <tbody>\n    <tr><td>a</td><td>b</td></tr>\n  </tbody>\n</table>",
+      "from": "| a | b |\n^ first\n  ^ second\n",
+      "to": "| a | b |\n^ first\n\n  ^ second\n",
+      "meaning02": "<table>\n  <caption>first\n^ second</caption>\n  <tbody>\n    <tr><td>a</td><td>b</td></tr>\n  </tbody>\n</table> A caret line indented past the caret continues the caption (C2-B-148, C2-B-234). Since the ruling of 24 November (#6508) an unindented caret line directly below a caption is text (C2-B-149), so `^ second` at column 0 keeps the 0.1 HTML and `carve upgrade` writes nothing for it.",
       "toolEntry": "U-107",
       "silent": true
     },
@@ -1037,7 +1037,7 @@
       "group": "lists",
       "from": " :: t\n: x",
       "to": ":: t\n: x",
-      "meaning02": "<dl>\n  <dt>t\n: x</dt>\n</dl>",
+      "meaning02": "<dl>\n  <dt>t</dt>\n</dl>\n<p>: x</p>",
       "toolEntry": "U-128",
       "silent": true
     },
@@ -1057,7 +1057,7 @@
       "group": "fences, quotes, comments",
       "from": "::: |\n\tx",
       "to": "",
-      "meaning02": "<div class=\"line-block\">\n  <p>\tx</p>\n</div>",
+      "meaning02": "<div class=\"line-block\">\n  <p>&nbsp;&nbsp;&nbsp;&nbsp;x</p>\n</div>",
       "toolEntry": "U-130",
       "silent": true
     },
@@ -1716,8 +1716,8 @@
       "kind": "report",
       "group": "measured container continuation boundaries",
       "from": "> quoted\n+\n- item\n> more\n",
-      "to": "> quoted\n>\n> - item\n> more\n",
-      "meaning02": "C2-B-059 keeps the following quote line inside the quoted list item after the available continuation rewrite. No preserving rewrite was verified for this source.",
+      "to": "> quoted\n>\n> - item\n>\n> more\n",
+      "meaning02": "C2-B-059 keeps the following quote line inside the quoted list item after the available continuation rewrite. For this source `carve upgrade` writes a quoted blank line for the `+` and gives the item the quote mark (U-016), then puts a quoted blank line before `> more` (U-437), which keeps the 0.1 HTML; U-209 reports the shapes no entry rescues.",
       "toolEntry": "U-209",
       "silent": true
     },
@@ -1806,8 +1806,8 @@
       "kind": "report",
       "group": "longer colon run closes shorter div",
       "from": ":::\n::::\n",
-      "to": ":::\n::::\n",
-      "meaning02": "C2-B-109 closes the shorter div with the longer bare colon run. The old source opened a nested div, and a preserving spelling has not been verified.",
+      "to": "::::\n:::\n",
+      "meaning02": "C2-B-109 closes the shorter div with the longer bare colon run. The old source opened a nested div; for this source `carve upgrade` shortens the runs toward the inside, `::::` then `:::` (U-049), which keeps the 0.1 nesting; U-219 reports the shapes it does not rewrite.",
       "toolEntry": "U-219",
       "silent": true
     },
@@ -2167,7 +2167,7 @@
       "group": "rulings of 16 November",
       "from": "a `b c\n",
       "to": "a `b c`\n",
-      "meaning02": "C2-I-017 reads a backtick run with no closer of its length as text; a closing run where the 0.1 code ended keeps <p>a <code>b c</code></p>. An empty unclosed math run is U-396.",
+      "meaning02": "C2-I-017 reads a backtick run with no closer of its length as text; a closing run where the 0.1 code ended keeps <p>a <code>b c</code></p>, with one space before it when the value ends with a backtick (C2-W-077). An empty unclosed math run is U-396, an empty literal-text run U-440, and a value no span spells U-439.",
       "toolEntry": "U-258",
       "silent": true
     },
@@ -2213,13 +2213,13 @@
     },
     {
       "id": "U-265",
-      "kind": "rewrite",
+      "kind": "none",
       "group": "third review",
       "from": "::: |\nRoses  are red\n:::\n",
-      "to": "::: |\nRoses\\ \\ are red\n:::\n",
-      "meaning02": "<div class=\"line-block\">\n  <p>Roses  are red</p>\n</div> C2-H-043 writes only the leading spaces of a line as `&nbsp;`; 0.1 wrote every run of spaces in the line that way. A non-breaking space escape keeps the 0.1 HTML.",
+      "to": "::: |\nRoses  are red\n:::\n",
+      "meaning02": "<div class=\"line-block\">\n  <p>Roses&nbsp;&nbsp;are red</p>\n</div> C2-H-043 writes a run of two or more spaces inside a line as `&nbsp;`, one per space, as 0.1 did (ruling on #6762).",
       "toolEntry": "U-265",
-      "silent": true
+      "silent": false
     },
     {
       "id": "U-267",
@@ -2737,9 +2737,9 @@
       "group": "description ownership",
       "from": ":: c\n%% note\nmore\n",
       "to": "",
-      "meaning02": "<dl>\n  <dt>c\nmore</dt>\n</dl> A comment after a definition term is removed, and the following line continues that term under C2-B-081 and C2-B-083. Report the source range from the comment line through the following retained line.",
+      "meaning02": "<dl>\n  <dt>c</dt>\n</dl>\n<p>more</p> The comment-only line is not seen (C2-B-137), and `more`, which is not indented past the term mark, ends the term (C2-B-234), so the visible HTML is the 0.1 HTML.",
       "toolEntry": "U-379",
-      "silent": true
+      "silent": false
     },
     {
       "id": "U-380",
@@ -3319,6 +3319,106 @@
       "to": "> a\n>\n> - b\n>\n> c\n",
       "meaning02": "<blockquote><p>a\n+\n- b\nc</p></blockquote> With U-016 the item takes the quote mark, and a quote line that 0.1 read as a new paragraph below the item text is then a lazy line of the item (C2-B-012, C2-B-024). A blank line with the shared quote marks keeps the 0.1 blocks. The tool writes it only when the complete 0.1 and 0.2 HTML compare equal.",
       "toolEntry": "U-437",
+      "silent": true
+    },
+    {
+      "id": "U-438",
+      "kind": "rewrite",
+      "group": "upgrade replay",
+      "from": "   1. inner\n1. outer\nlazy\n   2. sibling\n",
+      "to": "   1. inner\n1. outer\nlazy\n\n   2. sibling\n",
+      "meaning02": "<ol>\n  <li>inner</li>\n  <li>outer\nlazy\n2. sibling</li>\n</ol> C2-B-015 reads a nested ordered marker whose first value is not 1 as a lazy text line below an open item paragraph. A blank line before the marker closes that paragraph, so the nested list retains its 0.1 value and HTML. The tool writes this only after comparing the complete HTML.",
+      "toolEntry": "U-438",
+      "silent": true
+    },
+    {
+      "id": "U-439",
+      "kind": "report",
+      "group": "upgrade replay",
+      "from": "a `\n",
+      "to": "",
+      "meaning02": "<p>a `</p> C2-I-017 reads a backtick run with no closer of its length as text, and so is a `!` or `$` glued before it. 0.1 wrote an empty code span for an empty code value; an adjacent closer joins the opener into a wider run, and a separator changes the empty value. A code, literal-text or math value that starts with a space and a backtick, or ends with a backtick and a space, has no spelling either, since C2-I-016 removes that space (C2-W-077). An empty literal-text run that U-440 cannot remove is reported too: 0.1 wrote nothing for it, and the space before it, which 0.2 drops at the end of the content (C2-I-002), or the empty paragraph or heading it filled has no spelling. Report the parsed range of the run and its value; do not rewrite.",
+      "toolEntry": "U-439",
+      "silent": true
+    },
+    {
+      "id": "U-440",
+      "kind": "rewrite",
+      "group": "upgrade replay",
+      "from": "x!``\n",
+      "to": "x\n",
+      "meaning02": "<p>x!``</p> C2-I-017 reads a backtick run with no closer of its length as text, and so is a `!` glued before it; 0.1 wrote nothing for an empty literal-text run at the end of the content. Removing the run keeps <p>x</p>. The tool writes it only when the complete 0.1 and 0.2 HTML compare equal; otherwise U-439 reports the run.",
+      "toolEntry": "U-440",
+      "silent": true
+    },
+    {
+      "id": "U-441",
+      "kind": "rewrite",
+      "group": "rulings of 24 November",
+      "from": "a ` x ` b\n",
+      "to": "a `x` b\n",
+      "meaning02": "<p>a <code> x </code> b</p> C2-I-016 keeps the spaces at the ends of a code span and removes only a space between a backtick and the opening or closing run; 0.1 removed one space from each end when both ends held one. Writing the 0.1 value as C2-W-077 spells it keeps <p>a <code>x</code> b</p>. This holds for a literal-text, math or raw inline span too. A 0.1 value that starts with a space and a backtick or ends with a backtick and a space has no 0.2 spelling (C2-W-077): report the span; do not rewrite. `code-span-padding-kept` reports the span under the lint option `upgrade` (C2-W-156).",
+      "toolEntry": "U-441",
+      "silent": true
+    },
+    {
+      "id": "U-442",
+      "kind": "rewrite",
+      "group": "rulings of 24 November",
+      "from": "![a](a.png)\n^ cap one\ncontinued\n",
+      "to": "![a](a.png)\n^ cap one\n  continued\n",
+      "meaning02": "<figure>\n  <img src=\"a.png\" alt=\"a\">\n  <figcaption>cap one</figcaption>\n</figure>\n<p>continued</p> A caption is a label (C2-B-148, C2-B-234): it holds only the lines directly below it that are indented past its caret. 0.1 joined an unindented line to a caption. Write each line 0.1 joined to a caption at the column of the caption text, behind the caret and its space (C2-W-024). This holds for the caption of an image, a table, a code block, a quote and a figure group, in every container. The tool writes it only when the complete 0.1 and 0.2 HTML compare equal; a line that ends the caption even when indented, such as a fence line, a table row or a thematic break, is not rewritten. A description mark 0.1 read below a term, indented past the term mark, is U-180.",
+      "toolEntry": "U-442",
+      "silent": true
+    },
+    {
+      "id": "U-443",
+      "kind": "rewrite",
+      "group": "rulings of 24 November",
+      "from": "*[A]: B\n  x\n",
+      "to": "*[A]: B\n\n  x\n",
+      "meaning02": "The 0.2 HTML is empty. An abbreviation definition continues on every text line directly below it that is indented past column 0, and each such line joins its expansion (C2-B-084); 0.1 ended the definition at its line and read the indented lines as a paragraph. Write a blank line between the definition and the first line 0.2 would join to it, so the lines stay the paragraph 0.1 read. A line that ends the definition even when indented, such as a fence line, a table row, a thematic break, a region marker line or a comment line, is not rewritten. The tool writes it only when the complete 0.1 and 0.2 HTML compare equal.",
+      "toolEntry": "U-443",
+      "silent": true
+    },
+    {
+      "id": "U-444",
+      "kind": "report",
+      "group": "rulings of 26 November",
+      "from": "- ![a](a.png)\n  ![b](b.png)\n- c\n",
+      "to": "- ![a](a.png)\n  ![b](b.png)\n- c\n",
+      "meaning02": "<ul>\n  <li><p><img src=\"a.png\" alt=\"a\">\n<img src=\"b.png\" alt=\"b\"></p></li>\n  <li>c</li>\n</ul> A paragraph that C2-H-034 writes bare as the first block of a tight list item, or C2-H-040 as the one visible block of a description, keeps its <p> when its bare form would not import as that one paragraph (C2-H-018, #6832): its content is only images, whitespace and comments, which would import as one image paragraph per <img> (Exception C2-M-013), or a bare block image of the same item follows it and would join its run (C2-M-012). 0.1 wrote such a paragraph bare: <li><img src=\"a.png\" alt=\"a\">\n<img src=\"b.png\" alt=\"b\"></li>. The second shape comes from a `+` line before a block image, `- a`, `+`, `![x](i.png)`, `- b`, which U-014 rewrites to a blank line: 0.2 writes <li><p>a</p> and the bare <img>, 0.1 <li>a and the bare <img>. No 0.2 source writes the paragraph bare. The source stays; the tool compares the 0.1 HTML with the <p> added at these paragraphs only and reports each one. A first paragraph with text and no following block image stays bare in both.",
+      "toolEntry": "U-444",
+      "silent": true
+    },
+    {
+      "id": "U-445",
+      "kind": "rewrite",
+      "group": "differences that stay",
+      "from": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[x]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}\n",
+      "to": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\\[x\\]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}]{.a}\n",
+      "meaning02": "The 0.1 shared block and inline depth cap leaves the innermost [x]{.a} literal while 199 outer attributed spans form. In 0.2 each inline content starts at depth zero (C2-I-118), so the inner span forms too. Escape both brackets that 0.1 left as text, keeping the attribute block behind the closer. Write only when the complete 0.1 and 0.2 HTML compare equal; otherwise report U-445 at the bracket range.",
+      "toolEntry": "U-445",
+      "silent": true
+    },
+    {
+      "id": "U-446",
+      "kind": "rewrite",
+      "group": "ruling of 1 December",
+      "from": ":a_[x]\n",
+      "to": "[x]{.ext-a_}\n",
+      "meaning02": "C2-I-094 reads an inline extension name ending in a hyphen or underscore as text. A bracketed span with the original extension class and any attributes preserves the 0.1 default HTML. Write that span only when the complete 0.1 and 0.2 HTML compare equal.",
+      "toolEntry": "U-446",
+      "silent": true
+    },
+    {
+      "id": "U-447",
+      "kind": "report",
+      "group": "ruling of 1 December",
+      "from": "a `x\n:::note\ny`\n",
+      "to": "a `x\n:::note\ny`\n",
+      "meaning02": "C2-B-119 opens a glued div before inline parsing on a line inside a 0.1 multiline code span. Escaping or indenting that line changes the code value, so the source has no preserving 0.2 spelling. Keep the source and report the opener line for manual review.",
+      "toolEntry": "U-447",
       "silent": true
     }
   ],

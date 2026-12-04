@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
-## 0.2.0 - 2026-11-27
+## 0.2.0 - 2026-12-04
 
 Both servers move to Carve 0.2: the TypeScript server runs carve-js (#131), the native Rust server runs carve-rs (#144).
 
@@ -30,7 +30,7 @@ Both servers move to Carve 0.2: the TypeScript server runs carve-js (#131), the 
 - `carve_render` and `carve_check_targets` write Markdown, plain text and ANSI through the engine's exports again (#133).
 - The `semantic-spans` and `wikilinks` extensions work on 0.2 (#133).
 - `carve_migrate` imports Markdown, GFM, Djot and BBCode through the engine library instead of its command line (#133).
-- `carve://spec`, `carve://rules` and `carve://upgrade-map` follow the carve 0.2 spec at 109597c (#133, #143).
+- `carve://spec`, `carve://rules` and `carve://upgrade-map` follow the carve 0.2 spec (#133, #143, #149).
 - The `autolink` extension renders bare URLs again, through the carve-js 0.2 extension (#136).
 - Lint findings from an included file carry the include chain in `includedBy` (#137).
 - `carve_migrate` and the `convert-markdown` prompt point ordinary Markdown at `gfm`; `markdown` is strict CommonMark (#141).
@@ -38,6 +38,7 @@ Both servers move to Carve 0.2: the TypeScript server runs carve-js (#131), the 
 - The native Rust server gains the reference graph, reviewed edit, signed undo and source upgrade tools; its `carve_migrate` has no BBCode import (#144).
 - New `carve_upgrade` tool rewrites Carve 0.1 source as 0.2 and returns the upgrade records (#131).
 - New `carve://spec` and `carve://upgrade-map` resources serve the vendored 0.2 specification and the 0.1-to-0.2 upgrade map (#131).
+- `carve_lint` and `carve_diagnose_and_fix` take `upgrade` to report the 0.1 migration notices (#149).
 
 ## 0.1.13 - 2026-11-12
 

@@ -76,8 +76,8 @@ export function toWarning(diagnostic: Diagnostic, text: string | undefined): War
   };
 }
 
-export function lintDiagnostics(source: string, platforms: readonly LintPlatform[], includes?: IncludeConfig): Diagnostic[] {
-  return lintV2(source, { platforms, ...(includes ? { includes } : {}) });
+export function lintDiagnostics(source: string, platforms: readonly LintPlatform[], includes?: IncludeConfig, upgrade = false): Diagnostic[] {
+  return lintV2(source, { platforms, ...(includes ? { includes } : {}), ...(upgrade ? { upgrade } : {}) });
 }
 
 export type ExtensionName = 'tabs' | 'autolink' | 'semantic-spans' | 'wikilinks';
