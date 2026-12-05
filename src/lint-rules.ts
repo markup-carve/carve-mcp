@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-interface LintRule { id: string; severity: string; status: string; default: string; reports?: string; clauses?: string[] }
+interface LintRule { id: string; severity: string; status: string; default: string; reports?: string; clauses?: string[]; messages?: Array<string | { text: string }> }
 
 const catalog = JSON.parse(readFileSync(new URL('../resources/spec-0.2/lint-rules.json', import.meta.url), 'utf8')) as { rules: LintRule[] };
 const rules = new Map(catalog.rules.filter((rule) => ['kept', 'new', 'renamed'].includes(rule.status)).map((rule) => [rule.id, rule]));
@@ -27,7 +27,7 @@ export function lintRuleMarkdown(name: string): string | undefined {
 }
 
 /** A bounded, stable summary suitable for an agent response or CLI output. */
-export function lintSummary(warnings: ReadonlyArray<{ rule: string; message: string; line: number; column: number }>): string {
+export function lintSummary(warnings: ReadonlyArray<{ rule: string; message: string; line: number; column: number; file?: string }>): string {
   if (warnings.length === 0) return 'No lint findings.';
   const grouped = new Map<string, typeof warnings[number][]>();
   for (const warning of warnings) {
@@ -41,8 +41,10 @@ export function lintSummary(warnings: ReadonlyArray<{ rule: string; message: str
   for (const name of names) {
     const entries = grouped.get(name)!;
     const clauses = rules.get(name)?.clauses?.join(', ') || 'clause unavailable';
-    const guidance = shortGuidance(entries[0]!.message, name);
-    const positions = entries.slice(0, 8).map((entry) => `${entry.line}:${entry.column}`).join(', ');
+    const template = rules.get(name)?.messages?.[0];
+    const trusted = typeof template === 'string' ? template : template?.text ?? '';
+    const guidance = shortGuidance(trusted, name);
+    const positions = entries.slice(0, 8).map((entry) => `${entry.file ? `${entry.file}:` : ''}${entry.line}:${entry.column}`).join(', ');
     const suffix = entries.length > 8 ? `, +${entries.length - 8} more` : '';
     const row = `${name} (${entries.length}) [${clauses}]\n  Fix: ${guidance}\n  At: ${positions}${suffix}`;
     if (shown === 20 || lines.join('\n').length + row.length > 3900) break;

@@ -308,6 +308,15 @@ describe('include options over MCP', () => {
     expect(summary.structuredContent).toEqual({ summary: 'No lint findings.' });
   });
 
+  it('keeps included file names in summary locations', async () => {
+    const { root } = await fixture({ 'a.crv': 'See [a][missing-a].\n', 'b.crv': 'See [b][missing-b].\n' });
+    const client = await connect([root]);
+    const summary = await client.callTool({ name: 'carve_lint_summary', arguments: { source: '{{ a.crv }}\n{{ b.crv }}\n', includeRootIndex: 0 } });
+    const text = (summary.structuredContent as { summary: string }).summary;
+    expect(text).toContain('a.crv:1:');
+    expect(text).toContain('b.crv:1:');
+  });
+
   it('refuses an unauthorized root index through the tool call', async () => {
     const { root } = await fixture({ 'child.crv': 'Child.\n' });
     const client = await connect([root]);

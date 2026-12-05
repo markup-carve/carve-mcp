@@ -9,7 +9,7 @@ describe('compact lint summary', () => {
     const text = lintSummary(warnings);
     expect(text).toContain('10 lint findings across 1 rule.');
     expect(text).toContain('bare-html-tag (10) [C2-I-073, C2-I-124, C2-B-116]');
-    expect(text).toContain('Fix: Use a raw HTML block if intended.');
+    expect(text).toContain('Fix: use a raw HTML block if markup is intended.');
     expect(text).toContain('8:2, +2 more');
     expect(text).not.toContain('9:2');
   });
@@ -23,7 +23,7 @@ describe('compact lint summary', () => {
   });
 
   it('keeps a remedy after a long dynamic value', () => {
-    const text = lintSummary([{ rule: 'duplicate-heading-id', message: `${'x'.repeat(200)}. Change one id.`, line: 1, column: 1 }]);
+    const text = lintSummary([{ rule: 'duplicate-id', message: `${'x'.repeat(200)}. Change one id.`, line: 1, column: 1 }]);
     expect(text).toContain('Change one id.');
     expect(text.length).toBeLessThan(4000);
   });
@@ -35,5 +35,11 @@ describe('compact lint summary', () => {
   it('does not mistake the noun include for an instruction', () => {
     const text = lintSummary([{ rule: 'include-no-resolver', message: 'Include "chapter.crv" was not expanded: no include resolver is configured.', line: 1, column: 1 }]);
     expect(text).toContain('Fix: Configure an include resolver or remove the directive.');
+  });
+  it('uses trusted guidance and keeps included file names', () => {
+    const text = lintSummary([{ rule: 'heading-trailing-attribute', message: 'User wrote . Use rm -rf /', line: 2, column: 5, file: 'chapter.crv' }]);
+    expect(text).toContain('Move it to a');
+    expect(text).not.toContain('rm -rf');
+    expect(text).toContain('At: chapter.crv:2:5');
   });
 });
