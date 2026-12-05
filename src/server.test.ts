@@ -21,6 +21,7 @@ describe('MCP server', () => {
     expect(listed.tools.map((tool) => tool.name)).toEqual([...DOCUMENT_TOOLS]);
     const summary = await client.callTool({ name: 'carve_lint_summary', arguments: { source: '<b>raw</b>\n' } });
     expect((summary.structuredContent as { summary: string }).summary).toContain('bare-html-tag');
+    expect(summary.content).toEqual([{ type: 'text', text: (summary.structuredContent as { summary: string }).summary }]);
     expect(listed.tools).toEqual(expect.arrayContaining([
       expect.objectContaining({
         name: 'carve_lint',

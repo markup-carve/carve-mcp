@@ -3,6 +3,19 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+fn short_guidance(message: &str) -> String {
+    let one_line = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    let chars = one_line.chars().collect::<Vec<_>>();
+    if chars.len() <= 160 {
+        return one_line;
+    }
+    format!(
+        "{} ... {}",
+        chars[..76].iter().collect::<String>(),
+        chars[chars.len() - 76..].iter().collect::<String>()
+    )
+}
+
 pub(crate) fn summarize(warnings: &[Value]) -> String {
     if warnings.is_empty() {
         return "No lint findings.".to_owned();
@@ -43,15 +56,7 @@ pub(crate) fn summarize(warnings: &[Value]) -> String {
             .filter(|value| !value.is_empty())
             .map(String::as_str)
             .unwrap_or("clause unavailable");
-        let guidance = entries[0]["message"]
-            .as_str()
-            .unwrap_or("")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(160)
-            .collect::<String>();
+        let guidance = short_guidance(entries[0]["message"].as_str().unwrap_or(""));
         let positions = entries
             .iter()
             .take(8)
@@ -108,5 +113,13 @@ mod tests {
         assert!(text.contains("[C2-I-073, C2-I-124, C2-B-116]"));
         assert!(text.contains("8:2, +2 more"));
         assert!(!text.contains("9:2"));
+    }
+
+    #[test]
+    fn keeps_remedy_after_long_value() {
+        let warning = json!({"rule":"duplicate-heading-id",
+            "message": format!("{}. Change one id.", "x".repeat(200)),
+            "line": 1, "column": 1});
+        assert!(summarize(&[warning]).contains("Change one id."));
     }
 }

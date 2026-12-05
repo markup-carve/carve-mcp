@@ -116,6 +116,7 @@ const referenceGraphOutput = z.object({ rootIndex: z.number().int(), definitions
 function summary(value: unknown): string {
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>;
+    if (typeof record.summary === 'string') return record.summary;
     if (typeof record.warningCount === 'number') return record.warningCount === 0 ? 'No issues found.' : `Found ${record.warningCount} issue${record.warningCount === 1 ? '' : 's'}.`;
     if (typeof record.filesPrepared === 'number') return `Prepared ${record.filesPrepared} file preview${record.filesPrepared === 1 ? '' : 's'}; ${record.filesChanged} would change.`;
     if (Array.isArray(record.files)) return `Found ${record.files.length} document file${record.files.length === 1 ? '' : 's'}.`;

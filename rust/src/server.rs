@@ -2057,14 +2057,17 @@ impl CarveServer {
 
     fn output(value: Value) -> CallToolResult {
         let summary = value
-            .get("warningCount")
-            .and_then(Value::as_u64)
-            .map(|count| {
-                if count == 0 {
-                    "No issues found.".into()
-                } else {
-                    format!("Found {count} issue{}.", if count == 1 { "" } else { "s" })
-                }
+            .get("summary")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| {
+                value.get("warningCount").and_then(Value::as_u64).map(|count| {
+                    if count == 0 {
+                        "No issues found.".into()
+                    } else {
+                        format!("Found {count} issue{}.", if count == 1 { "" } else { "s" })
+                    }
+                })
             })
             .or_else(|| {
                 value

@@ -8,6 +8,11 @@ const rules = new Map(catalog.rules.filter((rule) => ['kept', 'new', 'renamed'].
 /** The 0.2 lint catalog (spec/0.2/data/lint-rules.json). */
 export const lintRuleNames = [...rules.keys()];
 
+function shortGuidance(message: string): string {
+  const oneLine = message.replace(/\s+/g, ' ');
+  return oneLine.length <= 160 ? oneLine : `${oneLine.slice(0, 76)} ... ${oneLine.slice(-76)}`;
+}
+
 export function lintRuleMarkdown(name: string): string | undefined {
   const rule = rules.get(name.toLowerCase());
   if (!rule) return undefined;
@@ -31,7 +36,7 @@ export function lintSummary(warnings: ReadonlyArray<{ rule: string; message: str
   for (const name of names) {
     const entries = grouped.get(name)!;
     const clauses = rules.get(name)?.clauses?.join(', ') || 'clause unavailable';
-    const guidance = entries[0]!.message.replace(/\s+/g, ' ').slice(0, 160);
+    const guidance = shortGuidance(entries[0]!.message);
     const positions = entries.slice(0, 8).map((entry) => `${entry.line}:${entry.column}`).join(', ');
     const suffix = entries.length > 8 ? `, +${entries.length - 8} more` : '';
     const row = `${name} (${entries.length}) [${clauses}]\n  Fix: ${guidance}\n  At: ${positions}${suffix}`;

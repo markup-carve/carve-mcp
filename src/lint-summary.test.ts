@@ -21,4 +21,10 @@ describe('compact lint summary', () => {
     }));
     expect(lintSummary(warnings)).toContain('Truncated: 10 rules omitted.');
   });
+
+  it('keeps a remedy after a long dynamic value', () => {
+    const text = lintSummary([{ rule: 'duplicate-heading-id', message: `${'x'.repeat(200)}. Change one id.`, line: 1, column: 1 }]);
+    expect(text).toContain('Change one id.');
+    expect(text.length).toBeLessThan(4000);
+  });
 });
