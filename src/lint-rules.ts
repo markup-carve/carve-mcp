@@ -64,7 +64,7 @@ export function lintSummary(warnings: ReadonlyArray<{ rule: string; message: str
     const positions = entries.slice(0, 8).map((entry) => `${entry.file ? `${shortPath(entry.file)}:` : ''}${entry.line}:${entry.column}`).join(', ');
     const suffix = entries.length > 8 ? `, +${entries.length - 8} more` : '';
     const row = `${name} (${entries.length}) [${clauses}]\n  Fix: ${guidance}\n  At: ${positions}${suffix}`;
-    if (shown === 20 || Buffer.byteLength(lines.join('\n'), 'utf8') + Buffer.byteLength(row, 'utf8') > 3900) break;
+    if (shown === 20 || Buffer.byteLength(lines.join('\n'), 'utf8') + 1 + Buffer.byteLength(row, 'utf8') > 3900) break;
     lines.push(row);
     shown++;
   }

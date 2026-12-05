@@ -68,4 +68,11 @@ describe('compact lint summary', () => {
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThan(4096);
     expect(text).toContain('Truncated:');
   });
+  it('counts group separators in the byte threshold', () => {
+    const warnings = Array.from({ length: 20 }, (_, index) =>
+      Array.from({ length: 3 }, () => ({ rule: `rule-${index}`, message: '', line: 1, column: 1, file: 'x'.repeat(59) }))).flat();
+    const text = lintSummary(warnings);
+    expect(text).toContain('Truncated:');
+    expect(Buffer.byteLength(text.replace(/\nTruncated:.*$/s, ''), 'utf8')).toBeLessThanOrEqual(3900);
+  });
 });

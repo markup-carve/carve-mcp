@@ -154,7 +154,7 @@ pub(crate) fn summarize(warnings: &[Value]) -> String {
             "{name} ({}) [{clause}]\n  Fix: {guidance}\n  At: {positions}{suffix}",
             entries.len()
         );
-        if shown == 20 || lines.join("\n").len() + row.len() > 3900 {
+        if shown == 20 || lines.join("\n").len() + 1 + row.len() > 3900 {
             break;
         }
         lines.push(row);
@@ -280,6 +280,21 @@ mod tests {
         let text = summarize(&warnings);
         assert!(text.len() < 4096);
         assert!(text.contains("Truncated:"));
+    }
+
+    #[test]
+    fn counts_group_separators_in_byte_threshold() {
+        let warnings = (0..20)
+            .flat_map(|index| {
+                (0..3).map(move |_| {
+                    json!({"rule": format!("rule-{index}"),
+                    "message":"", "line":1, "column":1, "file":"x".repeat(59)})
+                })
+            })
+            .collect::<Vec<_>>();
+        let text = summarize(&warnings);
+        assert!(text.contains("Truncated:"));
+        assert!(text.split("\nTruncated:").next().unwrap().len() <= 3900);
     }
 
     #[test]
