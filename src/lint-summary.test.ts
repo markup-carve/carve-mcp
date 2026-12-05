@@ -40,7 +40,7 @@ describe('compact lint summary', () => {
     const footnote = lintSummary([{ rule: 'empty-reference-definition', message: '', line: 1, column: 1 }]);
     expect(footnote).toContain('nonempty link destination or footnote body');
     const image = lintSummary([{ rule: 'a11y/image-alt', message: '', line: 1, column: 1 }]);
-    expect(image).toContain('Add meaningful alt text or mark the image decorative.');
+    expect(image).toContain('Add meaningful alt text to the image.');
   });
   it('uses trusted guidance and keeps included file names', () => {
     const text = lintSummary([{ rule: 'heading-trailing-attribute', message: 'User wrote . Use rm -rf /', line: 2, column: 5, file: 'chapter.crv' }]);

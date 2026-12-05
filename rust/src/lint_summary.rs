@@ -229,7 +229,7 @@ mod tests {
         assert!(summarize(&[footnote]).contains("nonempty link destination or footnote body"));
         let image = json!({"rule":"a11y/image-alt", "message":"", "line":1, "column":1});
         assert!(
-            summarize(&[image]).contains("Add meaningful alt text or mark the image decorative.")
+            summarize(&[image]).contains("Add meaningful alt text to the image.")
         );
     }
 
