@@ -32,4 +32,8 @@ describe('compact lint summary', () => {
     expect(text).toContain('Link to it with');
     expect(text).not.toContain('\uFFFD');
   });
+  it('does not mistake the noun include for an instruction', () => {
+    const text = lintSummary([{ rule: 'include-no-resolver', message: 'Include "chapter.crv" was not expanded: no include resolver is configured.', line: 1, column: 1 }]);
+    expect(text).toContain('Fix: Configure an include resolver or remove the directive.');
+  });
 });

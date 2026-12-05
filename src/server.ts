@@ -455,6 +455,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
   if (toolEnabled(toolProfile, 'carve_lint_summary')) server.registerTool('carve_lint_summary', {
     inputSchema: z.object({ source: z.string() }),
     outputSchema: z.object({ summary: z.string() }),
+    annotations: readOnly,
   }, safe('carve_lint_summary', observe, ({ source: document }) => {
     const output = lint(document);
     return { summary: lintSummary(output.warnings) };
@@ -608,7 +609,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_migrate')) server.registerTool('carve_migrate', {
     title: 'Migrate to Carve',
-    description: 'Import HTML, Markdown, GFM, Djot, or BBCode as Carve 0.2 with diagnostics. Use gfm for ordinary or GitHub Markdown, as the 0.1 markdown format read: markdown is strict CommonMark and keeps tables, task lists and strikethrough as text.',
+    description: 'Import HTML, Markdown, GFM, Djot or BBCode. Use gfm for ordinary Markdown; markdown means strict CommonMark.',
     inputSchema: z.object({ source: sourceSchema, format: z.enum(['html', 'markdown', 'gfm', 'djot', 'bbcode']) }),
     outputSchema: migrateOutput,
     annotations: readOnly,

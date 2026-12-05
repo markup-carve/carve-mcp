@@ -8,14 +8,12 @@ const rules = new Map(catalog.rules.filter((rule) => ['kept', 'new', 'renamed'].
 /** The 0.2 lint catalog (spec/0.2/data/lint-rules.json). */
 export const lintRuleNames = [...rules.keys()];
 
-function shortGuidance(message: string): string {
-  const words = message.trim().split(/\s+/);
-  const verbs = new Set(['use', 'change', 'add', 'remove', 'link', 'check', 'give', 'write', 'close', 'escape', 'replace', 'rename', 'move', 'make', 'set', 'mark', 'wrap', 'enable', 'disable', 'open', 'delete', 'include', 'quote', 'separate', 'indent', 'correct', 'specify', 'choose']);
-  let start = 0;
-  for (let index = 0; index < words.length; index++) {
-    if (verbs.has(words[index]!.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, ''))) start = index;
-  }
-  const oneLine = words.slice(start).join(' ');
+function shortGuidance(message: string, rule: string): string {
+  if (rule === 'include-no-resolver') return 'Configure an include resolver or remove the directive.';
+  const verbs = /^(?:use|change|add|remove|link|check|give|write|close|escape|replace|rename|move|make|set|mark|wrap|enable|disable|open|delete|include|quote|separate|indent|correct|specify|choose)\b/i;
+  const sentences = message.trim().split(/[.;]\s+/);
+  const remedy = sentences.reverse().find((sentence) => verbs.test(sentence.trim()));
+  const oneLine = remedy ? remedy.trim().replace(/\s+/g, ' ') : `Check ${rule} at the listed positions against its clause.`;
   const chars = Array.from(oneLine);
   return chars.length <= 160 ? oneLine : `${chars.slice(0, 76).join('')} ... ${chars.slice(-76).join('')}`;
 }
@@ -43,7 +41,7 @@ export function lintSummary(warnings: ReadonlyArray<{ rule: string; message: str
   for (const name of names) {
     const entries = grouped.get(name)!;
     const clauses = rules.get(name)?.clauses?.join(', ') || 'clause unavailable';
-    const guidance = shortGuidance(entries[0]!.message);
+    const guidance = shortGuidance(entries[0]!.message, name);
     const positions = entries.slice(0, 8).map((entry) => `${entry.line}:${entry.column}`).join(', ');
     const suffix = entries.length > 8 ? `, +${entries.length - 8} more` : '';
     const row = `${name} (${entries.length}) [${clauses}]\n  Fix: ${guidance}\n  At: ${positions}${suffix}`;

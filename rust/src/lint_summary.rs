@@ -3,23 +3,30 @@
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-fn short_guidance(message: &str) -> String {
-    let words = message.split_whitespace().collect::<Vec<_>>();
+fn short_guidance(message: &str, rule: &str) -> String {
+    if rule == "include-no-resolver" {
+        return "Configure an include resolver or remove the directive.".to_owned();
+    }
     let verbs = [
         "use", "change", "add", "remove", "link", "check", "give", "write", "close", "escape",
         "replace", "rename", "move", "make", "set", "mark", "wrap", "enable", "disable", "open",
         "delete", "include", "quote", "separate", "indent", "correct", "specify", "choose",
     ];
-    let mut start = 0;
-    for (index, word) in words.iter().enumerate() {
-        let token = word
-            .trim_matches(|ch: char| !ch.is_ascii_alphabetic())
-            .to_ascii_lowercase();
-        if verbs.contains(&token.as_str()) {
-            start = index;
-        }
-    }
-    let one_line = words[start..].join(" ");
+    let sentences = message
+        .split(". ")
+        .flat_map(|part| part.split("; "))
+        .map(str::trim)
+        .collect::<Vec<_>>();
+    let remedy = sentences.iter().rev().find(|sentence| {
+        sentence
+            .split_whitespace()
+            .next()
+            .is_some_and(|first| verbs.contains(&first.to_ascii_lowercase().as_str()))
+    });
+    let one_line = remedy.map_or_else(
+        || format!("Check {rule} at the listed positions against its clause."),
+        |sentence| sentence.split_whitespace().collect::<Vec<_>>().join(" "),
+    );
     let chars = one_line.chars().collect::<Vec<_>>();
     if chars.len() <= 160 {
         return one_line;
@@ -71,7 +78,7 @@ pub(crate) fn summarize(warnings: &[Value]) -> String {
             .filter(|value| !value.is_empty())
             .map(String::as_str)
             .unwrap_or("clause unavailable");
-        let guidance = short_guidance(entries[0]["message"].as_str().unwrap_or(""));
+        let guidance = short_guidance(entries[0]["message"].as_str().unwrap_or(""), name);
         let positions = entries
             .iter()
             .take(8)
@@ -146,5 +153,16 @@ mod tests {
         let text = summarize(&[warning]);
         assert!(text.contains("Link to it with"));
         assert!(!text.contains('\u{FFFD}'));
+    }
+
+    #[test]
+    fn include_noun_is_not_a_remedy() {
+        let warning = json!({"rule":"include-no-resolver",
+            "message":"Include \"chapter.crv\" was not expanded: no include resolver is configured.",
+            "line": 1, "column": 1});
+        assert!(
+            summarize(&[warning])
+                .contains("Fix: Configure an include resolver or remove the directive.")
+        );
     }
 }
