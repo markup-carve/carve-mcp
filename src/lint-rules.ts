@@ -15,3 +15,30 @@ export function lintRuleMarkdown(name: string): string | undefined {
   const reports = rule.reports ? `\n\nReports ${rule.reports}.` : '';
   return `# ${rule.id}\n\nSeverity: ${rule.severity}. Default: ${rule.default}.${reports}${clauses}\n\nThe warning returned by \`carve_lint\` includes the exact location and a document-specific explanation.\n`;
 }
+
+/** A bounded, stable summary suitable for an agent response or CLI output. */
+export function lintSummary(warnings: ReadonlyArray<{ rule: string; message: string; line: number; column: number }>): string {
+  if (warnings.length === 0) return 'No lint findings.';
+  const grouped = new Map<string, typeof warnings[number][]>();
+  for (const warning of warnings) {
+    const group = grouped.get(warning.rule) ?? [];
+    group.push(warning);
+    grouped.set(warning.rule, group);
+  }
+  const names = [...grouped.keys()].sort();
+  const lines = [`${warnings.length} lint finding${warnings.length === 1 ? '' : 's'} across ${names.length} rule${names.length === 1 ? '' : 's'}.`];
+  let shown = 0;
+  for (const name of names) {
+    const entries = grouped.get(name)!;
+    const clauses = rules.get(name)?.clauses?.join(', ') || 'clause unavailable';
+    const guidance = entries[0]!.message.replace(/\s+/g, ' ').slice(0, 160);
+    const positions = entries.slice(0, 8).map((entry) => `${entry.line}:${entry.column}`).join(', ');
+    const suffix = entries.length > 8 ? `, +${entries.length - 8} more` : '';
+    const row = `${name} (${entries.length}) [${clauses}]\n  Fix: ${guidance}\n  At: ${positions}${suffix}`;
+    if (shown === 20 || lines.join('\n').length + row.length > 3900) break;
+    lines.push(row);
+    shown++;
+  }
+  if (shown < names.length) lines.push(`Truncated: ${names.length - shown} rules omitted.`);
+  return lines.join('\n');
+}

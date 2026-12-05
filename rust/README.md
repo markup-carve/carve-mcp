@@ -8,7 +8,7 @@ pinned engine build and the TypeScript server comparison.
 The Rust server uses the pinned Carve 0.2 API and offers the same local tools as
 the TypeScript server:
 
-- Document review: `carve_lint`, `carve_diagnose_and_fix`, `carve_format`,
+- Document review: `carve_lint`, `carve_lint_summary`, `carve_diagnose_and_fix`, `carve_format`,
   `carve_render`, `carve_check_targets`, `carve_parse`
 - Structured edits: `carve_create_ast_patch`, `carve_apply_ast_patch`,
   `carve_select_ast_nodes`, `carve_get_block`, `carve_replace_source`,

@@ -5,7 +5,7 @@ import { CarveRenderError, ENGINE_VERSION as LIB_VERSION, LINT_PLATFORMS as KNOW
 import * as z from 'zod/v4';
 import { applyReversibleStructuredAstPatch, applyStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, format as formatCarve, lint, MAX_AST_PATCH_OPERATIONS, MAX_SEMANTIC_EDIT_STEPS, MAX_SOURCE_BYTES, migrate, parse, parseForTool, planSemanticAstEdit, render, selectAstNodes, upgrade, type SemanticAstEdit, type SemanticAstEditStep } from './tools.js';
 import { authoringGuide, ruleIds, ruleIndexMarkdown, ruleMarkdown, specDocument, specDocumentNames, specIndexMarkdown, upgradeEntryIds, upgradeEntryMarkdown, upgradeMapMarkdown } from './resources.js';
-import { lintRuleMarkdown, lintRuleNames } from './lint-rules.js';
+import { lintRuleMarkdown, lintRuleNames, lintSummary } from './lint-rules.js';
 import { prepareWorkspace, type Workspace, type WorkspaceOptions } from './workspace.js';
 import { includeScope } from './includes.js';
 import { reviewWorkspace } from './project.js';
@@ -23,7 +23,7 @@ import { toolEnabled, type ToolProfile } from './tool-profile.js';
 
 const { version: packageVersion } = createRequire(import.meta.url)('../package.json') as { version: string };
 
-const sourceSchema = z.string().describe(`Document source (maximum ${MAX_SOURCE_BYTES} UTF-8 bytes)`);
+const sourceSchema = z.string().describe('Carve source');
 const ALIGN_TABLES_DESCRIPTION = 'Pad table cells so columns align.';
 const sourceEditOutput = z.object({ start: z.number().int().min(0).describe('Inclusive UTF-8 byte offset'), end: z.number().int().min(0).describe('Exclusive UTF-8 byte offset'), replacement: z.string(),
   kind: z.enum(['formatting', 'syntax-migration', 'quick-fix', 'refactor']), code: z.string().min(1) }).strict();
@@ -442,13 +442,21 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_lint')) server.registerTool('carve_lint', {
     title: 'Lint Carve',
-    description: 'Check Carve source for author-facing problems and silent degradation.',
+    description: 'Find Carve lint issues.',
     inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), upgrade: z.boolean().default(false), ...includeSettings }),
     outputSchema: lintOutput,
     annotations: readOnly,
   }, safe('carve_lint', observe, ({ source: document, platforms, upgrade, includeRootIndex, sourcePath }) => {
     const output = lint(document, platforms, includeScope(workspace, { includeRootIndex, sourcePath }), upgrade);
     return { ...output, warnings: output.warnings.map((warning) => ({ ...warning, resourceUri: `carve://lint-rules/${warning.rule}` })) };
+  }));
+
+  if (toolEnabled(toolProfile, 'carve_lint_summary')) server.registerTool('carve_lint_summary', {
+    inputSchema: z.object({ source: z.string() }),
+    outputSchema: z.object({ summary: z.string() }),
+  }, safe('carve_lint_summary', observe, ({ source: document }) => {
+    const output = lint(document);
+    return { summary: lintSummary(output.warnings) };
   }));
 
   if (toolEnabled(toolProfile, 'carve_diagnose_and_fix')) server.registerTool('carve_diagnose_and_fix', {
@@ -472,7 +480,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_render')) server.registerTool('carve_render', {
     title: 'Render Carve',
-    description: 'Render Carve to HTML, Markdown, plain text, or ANSI terminal text, with loss reporting.',
+    description: 'Render Carve and report losses.',
     inputSchema: z.object({ source: sourceSchema, target: z.enum(['html', 'markdown', 'plain', 'ansi']), ...renderSettings, ...includeSettings }),
     outputSchema: renderOutput,
     annotations: readOnly,
@@ -481,7 +489,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_check_targets')) server.registerTool('carve_check_targets', {
     title: 'Check Carve publishing targets',
-    description: 'Compare one Carve document across HTML, Markdown, plain text, ANSI, GitHub, WordPress, and PDF-stage profiles, returning target-specific warnings, losses, and fallbacks.',
+    description: 'Compare Carve output targets and report losses.',
     inputSchema: z.object({ source: sourceSchema, targets: z.array(z.enum(['html', 'markdown', 'plain', 'ansi', 'github', 'wordpress', 'pdf'])).min(1).max(7).default(['html', 'markdown', 'github', 'wordpress', 'pdf']) }).strict(),
     outputSchema: compatibilityOutput,
     annotations: readOnly,

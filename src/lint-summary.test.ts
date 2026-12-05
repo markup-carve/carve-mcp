@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { lintSummary } from './lint-rules.js';
+
+describe('compact lint summary', () => {
+  it('groups rules, names clauses and caps positions', () => {
+    const warnings = Array.from({ length: 10 }, (_, index) => ({
+      rule: 'bare-html-tag', message: 'Use a raw HTML block if intended.', line: index + 1, column: 2,
+    }));
+    const text = lintSummary(warnings);
+    expect(text).toContain('10 lint findings across 1 rule.');
+    expect(text).toContain('bare-html-tag (10) [C2-I-073, C2-I-124, C2-B-116]');
+    expect(text).toContain('Fix: Use a raw HTML block if intended.');
+    expect(text).toContain('8:2, +2 more');
+    expect(text).not.toContain('9:2');
+  });
+
+  it('reports an empty result and a rule cap', () => {
+    expect(lintSummary([])).toBe('No lint findings.');
+    const warnings = Array.from({ length: 30 }, (_, index) => ({
+      rule: `rule-${index}`, message: 'Change the source.', line: 1, column: 1,
+    }));
+    expect(lintSummary(warnings)).toContain('Truncated: 10 rules omitted.');
+  });
+});

@@ -70,6 +70,7 @@ const cellBlocksAst = { type: 'document', children: [{ type: 'table', rows: [{ t
 const blockSource = '# Héllo 😀\r\n\r\nPära 😀 one\r\n\r\n{#steps}\r\n-   item 😀\r\n-   two\r\n\r\n## Sub\r\n\r\nx\r\n\r\n# Next\r\n\r\ntail';
 
 const calls = [
+  ['carve_lint_summary', { source: '<b>raw</b>\n' }],
   ['carve_check_targets', { source: '|> 1 | 2 |\n| 3 | 4 |\n', targets:['markdown'] }],
   ['carve_check_targets', { source: '|=> A |\n| 1 |\n|=< B |\n', targets:['markdown'] }],
   ['carve_check_targets', { source: '|= A | B |\n'.repeat(101), targets:['markdown'] }],
