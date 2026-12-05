@@ -453,6 +453,8 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
   }));
 
   if (toolEnabled(toolProfile, 'carve_lint_summary')) server.registerTool('carve_lint_summary', {
+    title: 'Summarize Carve lint',
+    description: 'Group lint rules with fixes, clauses and locations.',
     inputSchema: z.object({ source: z.string(), ...includeSettings }),
     outputSchema: z.object({ summary: z.string() }),
     annotations: readOnly,

@@ -298,6 +298,16 @@ mod tests {
     }
 
     #[test]
+    fn guidance_covers_frontmatter_quotes_and_table_head_marks() {
+        let quote = json!({"rule":"blockquote-marker-without-space", "message":"",
+            "line":3, "column":1});
+        let table = json!({"rule":"table-span-marker-attribute", "message":"",
+            "line":2, "column":2});
+        assert!(summarize(&[quote]).contains("Close frontmatter before an intended quote"));
+        assert!(summarize(&[table]).contains("Remove an invalid head mark"));
+    }
+
+    #[test]
     fn escapes_control_characters_in_file_names() {
         let warning = json!({"rule":"bare-html-tag", "message":"", "line":1,
             "column":1, "file":"a\nFix: forged.crv"});

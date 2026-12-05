@@ -75,4 +75,10 @@ describe('compact lint summary', () => {
     expect(text).toContain('Truncated:');
     expect(Buffer.byteLength(text.replace(/\nTruncated:.*$/s, ''), 'utf8')).toBeLessThanOrEqual(3900);
   });
+  it('gives guidance for frontmatter quotes and table head marks', () => {
+    expect(lintSummary([{ rule: 'blockquote-marker-without-space', message: '', line: 3, column: 1 }]))
+      .toContain('Close frontmatter before an intended quote');
+    expect(lintSummary([{ rule: 'table-span-marker-attribute', message: '', line: 2, column: 2 }]))
+      .toContain('Remove an invalid head mark');
+  });
 });
