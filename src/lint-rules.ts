@@ -3,19 +3,24 @@ import { readFileSync } from 'node:fs';
 interface LintRule { id: string; severity: string; status: string; default: string; reports?: string; clauses?: string[]; messages?: Array<string | { text: string }> }
 
 const catalog = JSON.parse(readFileSync(new URL('../resources/spec-0.2/lint-rules.json', import.meta.url), 'utf8')) as { rules: LintRule[] };
+const guidanceByRule = JSON.parse(readFileSync(new URL('../resources/lint-guidance.json', import.meta.url), 'utf8')) as Record<string, string>;
 const rules = new Map(catalog.rules.filter((rule) => ['kept', 'new', 'renamed'].includes(rule.status)).map((rule) => [rule.id, rule]));
 
 /** The 0.2 lint catalog (spec/0.2/data/lint-rules.json). */
 export const lintRuleNames = [...rules.keys()];
 
 function shortGuidance(message: string, rule: string): string {
-  if (rule === 'include-no-resolver') return 'Configure an include resolver or remove the directive.';
   const verbs = /^(?:use|change|add|remove|link|check|give|write|close|escape|replace|rename|move|make|set|mark|wrap|enable|disable|open|delete|include|quote|separate|indent|correct|specify|choose)\b/i;
   const sentences = message.trim().split(/[.;]\s+/);
   const remedy = sentences.reverse().find((sentence) => verbs.test(sentence.trim()));
   const oneLine = remedy ? remedy.trim().replace(/\s+/g, ' ') : `Check ${rule} at the listed positions against its clause.`;
   const chars = Array.from(oneLine);
   return chars.length <= 160 ? oneLine : `${chars.slice(0, 76).join('')} ... ${chars.slice(-76).join('')}`;
+}
+
+function shortPath(path: string): string {
+  const chars = Array.from(path);
+  return chars.length <= 180 ? path : `${chars.slice(0, 60).join('')}...${chars.slice(-100).join('')}`;
 }
 
 export function lintRuleMarkdown(name: string): string | undefined {
@@ -43,8 +48,8 @@ export function lintSummary(warnings: ReadonlyArray<{ rule: string; message: str
     const clauses = rules.get(name)?.clauses?.join(', ') || 'clause unavailable';
     const template = rules.get(name)?.messages?.[0];
     const trusted = typeof template === 'string' ? template : template?.text ?? '';
-    const guidance = shortGuidance(trusted, name);
-    const positions = entries.slice(0, 8).map((entry) => `${entry.file ? `${entry.file}:` : ''}${entry.line}:${entry.column}`).join(', ');
+    const guidance = guidanceByRule[name] ?? shortGuidance(trusted, name);
+    const positions = entries.slice(0, 8).map((entry) => `${entry.file ? `${shortPath(entry.file)}:` : ''}${entry.line}:${entry.column}`).join(', ');
     const suffix = entries.length > 8 ? `, +${entries.length - 8} more` : '';
     const row = `${name} (${entries.length}) [${clauses}]\n  Fix: ${guidance}\n  At: ${positions}${suffix}`;
     if (shown === 20 || lines.join('\n').length + row.length > 3900) break;

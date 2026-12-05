@@ -29,7 +29,7 @@ describe('compact lint summary', () => {
   });
   it('keeps the remedy and valid Unicode for long references', () => {
     const text = lintSummary([{ rule: 'broken-crossref', message: `Cross-reference ${'😀'.repeat(100)} is broken. Link to it with [text](#target).`, line: 3, column: 1 }]);
-    expect(text).toContain('Link to it with');
+    expect(text).toContain('Point the cross-reference at an existing heading or numbered caption.');
     expect(text).not.toContain('\uFFFD');
   });
   it('does not mistake the noun include for an instruction', () => {
@@ -41,5 +41,12 @@ describe('compact lint summary', () => {
     expect(text).toContain('Move it to a');
     expect(text).not.toContain('rm -rf');
     expect(text).toContain('At: chapter.crv:2:5');
+  });
+  it('keeps a rule and location when included paths are long', () => {
+    const file = `chapters/${'nested/'.repeat(75)}part.crv`;
+    const text = lintSummary(Array.from({ length: 8 }, (_, index) => ({ rule: 'unresolved-reference-link', message: 'Missing reference.', line: index + 1, column: 5, file })));
+    expect(text).toContain('unresolved-reference-link (8)');
+    expect(text).toContain('part.crv:1:5');
+    expect(text).not.toContain('Truncated: 1 rules omitted.');
   });
 });

@@ -4,9 +4,6 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 fn short_guidance(message: &str, rule: &str) -> String {
-    if rule == "include-no-resolver" {
-        return "Configure an include resolver or remove the directive.".to_owned();
-    }
     let verbs = [
         "use", "change", "add", "remove", "link", "check", "give", "write", "close", "escape",
         "replace", "rename", "move", "make", "set", "mark", "wrap", "enable", "disable", "open",
@@ -38,12 +35,27 @@ fn short_guidance(message: &str, rule: &str) -> String {
     )
 }
 
+fn short_path(path: &str) -> String {
+    let chars = path.chars().collect::<Vec<_>>();
+    if chars.len() <= 180 {
+        return path.to_owned();
+    }
+    format!(
+        "{}...{}",
+        chars[..60].iter().collect::<String>(),
+        chars[chars.len() - 100..].iter().collect::<String>()
+    )
+}
+
 pub(crate) fn summarize(warnings: &[Value]) -> String {
     if warnings.is_empty() {
         return "No lint findings.".to_owned();
     }
     let catalog: Value = serde_json::from_str(include_str!("../resources/lint-rules.json"))
         .expect("bundled lint rules are valid JSON");
+    let guidance_by_rule: BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../../resources/lint-guidance.json"))
+            .expect("bundled lint guidance is valid JSON");
     let rule_info: BTreeMap<String, (String, String)> = catalog["rules"]
         .as_array()
         .into_iter()
@@ -88,7 +100,10 @@ pub(crate) fn summarize(warnings: &[Value]) -> String {
             .get(*name)
             .map(|info| info.1.as_str())
             .unwrap_or("");
-        let guidance = short_guidance(template, name);
+        let guidance = guidance_by_rule
+            .get(*name)
+            .cloned()
+            .unwrap_or_else(|| short_guidance(template, name));
         let positions = entries
             .iter()
             .take(8)
@@ -97,7 +112,7 @@ pub(crate) fn summarize(warnings: &[Value]) -> String {
                     "{}{}:{}",
                     warning["file"]
                         .as_str()
-                        .map_or_else(String::new, |file| format!("{file}:")),
+                        .map_or_else(String::new, |file| format!("{}:", short_path(file))),
                     warning["line"].as_u64().unwrap_or(1),
                     warning["column"].as_u64().unwrap_or(1)
                 )
@@ -164,7 +179,9 @@ mod tests {
             "message": format!("Cross-reference {} is broken. Link to it with [text](#target).", "😀".repeat(100)),
             "line": 3, "column": 1});
         let text = summarize(&[warning]);
-        assert!(text.contains("Link to it with"));
+        assert!(
+            text.contains("Point the cross-reference at an existing heading or numbered caption.")
+        );
         assert!(!text.contains('\u{FFFD}'));
     }
 
@@ -188,5 +205,20 @@ mod tests {
         assert!(text.contains("Move it to a"));
         assert!(!text.contains("rm -rf"));
         assert!(text.contains("At: chapter.crv:2:5"));
+    }
+
+    #[test]
+    fn long_paths_keep_rule_and_location() {
+        let file = format!("chapters/{}part.crv", "nested/".repeat(75));
+        let warnings = (1..=8)
+            .map(|line| {
+                json!({"rule":"unresolved-reference-link",
+            "message":"Missing reference.", "line":line, "column":5, "file":file})
+            })
+            .collect::<Vec<_>>();
+        let text = summarize(&warnings);
+        assert!(text.contains("unresolved-reference-link (8)"));
+        assert!(text.contains("part.crv:1:5"));
+        assert!(!text.contains("Truncated: 1 rules omitted."));
     }
 }
