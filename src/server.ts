@@ -453,8 +453,8 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
   }));
 
   if (toolEnabled(toolProfile, 'carve_lint_summary')) server.registerTool('carve_lint_summary', {
-    title: 'Summarize Carve lint',
-    description: 'Group lint rules with fixes, clauses and locations.',
+    title: 'Lint summary',
+    description: 'Compact rule groups with fixes.',
     inputSchema: z.object({ source: z.string(), ...includeSettings }),
     outputSchema: z.object({ summary: z.string() }),
     annotations: readOnly,
@@ -465,7 +465,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_diagnose_and_fix')) server.registerTool('carve_diagnose_and_fix', {
     title: 'Diagnose and fix Carve',
-    description: 'Diagnose Carve source, propose bounded fixes, and optionally apply selected safe fix IDs with forward and undo patches. Writer-review fixes are never applied automatically.',
+    description: 'Diagnose source, propose or apply selected safe fix IDs with forward and undo patches. Writer fixes require review.',
     inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), applyFixIds: z.array(z.string()).max(100).default([]), upgrade: z.boolean().default(false) }).strict(),
     outputSchema: diagnosticFixOutput,
     annotations: readOnly,
@@ -476,7 +476,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_format')) server.registerTool('carve_format', {
     title: 'Format Carve',
-    description: 'Format Carve source canonically and report any lossy raw-format nodes.',
+    description: 'Format canonically; report losses.',
     inputSchema: z.object({ source: sourceSchema, alignTables: z.boolean().default(false).describe(ALIGN_TABLES_DESCRIPTION) }),
     outputSchema: renderOutput,
     annotations: readOnly,

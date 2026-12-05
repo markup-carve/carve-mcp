@@ -77,7 +77,7 @@ describe('compact lint summary', () => {
   });
   it('gives guidance for frontmatter quotes and table head marks', () => {
     expect(lintSummary([{ rule: 'blockquote-marker-without-space', message: '', line: 3, column: 1 }]))
-      .toContain('Close frontmatter before an intended quote');
+      .toContain('close frontmatter if open and write `> quote`');
     expect(lintSummary([{ rule: 'table-span-marker-attribute', message: '', line: 2, column: 2 }]))
       .toContain('Remove an invalid head mark');
   });

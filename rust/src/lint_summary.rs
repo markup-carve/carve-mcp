@@ -303,7 +303,7 @@ mod tests {
             "line":3, "column":1});
         let table = json!({"rule":"table-span-marker-attribute", "message":"",
             "line":2, "column":2});
-        assert!(summarize(&[quote]).contains("Close frontmatter before an intended quote"));
+        assert!(summarize(&[quote]).contains("close frontmatter if open and write `> quote`"));
         assert!(summarize(&[table]).contains("Remove an invalid head mark"));
     }
 
