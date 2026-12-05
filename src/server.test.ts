@@ -19,6 +19,9 @@ describe('MCP server', () => {
     // without consulting it, so this is what keeps the declared contract equal
     // to the registered one.
     expect(listed.tools.map((tool) => tool.name)).toEqual([...DOCUMENT_TOOLS]);
+    const summary = await client.callTool({ name: 'carve_lint_summary', arguments: { source: '<b>raw</b>\n' } });
+    expect((summary.structuredContent as { summary: string }).summary).toContain('bare-html-tag');
+    expect(summary.content).toEqual([{ type: 'text', text: (summary.structuredContent as { summary: string }).summary }]);
     expect(listed.tools).toEqual(expect.arrayContaining([
       expect.objectContaining({
         name: 'carve_lint',
@@ -97,7 +100,7 @@ describe('MCP server', () => {
     closeables.push(client, server);
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     expect((await client.listTools()).tools.map(({ name }) => name)).toEqual([
-      'carve_lint', 'carve_render', 'carve_check_targets', 'carve_migrate', 'carve_upgrade',
+      'carve_lint', 'carve_lint_summary', 'carve_render', 'carve_check_targets', 'carve_migrate', 'carve_upgrade',
     ]);
   });
 

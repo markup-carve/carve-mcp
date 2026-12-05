@@ -14,6 +14,7 @@ for(const root of roots){
   writeFileSync(join(root,'index.crv'),'= Home\n\n[Guide](docs/guide.crv#Guide)\n');
   writeFileSync(join(root,'docs/guide.crv'),'= Guide\n\nBody.\n');
   writeFileSync(join(root,'docs/child.crv'),'Child text.\n');
+  writeFileSync(join(root,'docs/summary-warning.crv'),'See [x][missing].\n');
   mkdirSync(join(root,'src'));
   writeFileSync(join(root,'src/server.js'),'// #region start\nexport const shown = 2;\n// #endregion\n');
 }
@@ -44,6 +45,9 @@ try {
   const patch=(await call(typescript,'carve_create_ast_patch',{before:parsed,after})).value.operations;
   const reversible=(await call(typescript,'carve_create_reversible_ast_patch',{before:parsed,after})).value;
   const cases=[
+    ['carve_lint_summary',{source:'<b>raw</b>\n'}],
+    ['carve_lint_summary',{source:`= Title\n\n</#${'😀'.repeat(100)}>\n`}],
+    ['carve_lint_summary',{source:'{{ chapter.crv }}\n'}],
     ['carve_lint',{source}],['carve_diagnose_and_fix',{source}],['carve_format',{source}],
     ...['html','markdown','plain','ansi'].map(target=>['carve_render',{source,target}]),
     ['carve_check_targets',{source,targets:['html','markdown','github','pdf']}],
@@ -62,6 +66,8 @@ try {
     ['carve_render',{source:'{{ src/server.js @region:start @code:js }}\n',target:'html',includeRootIndex:0}],
     ['carve_parse',{source:'{{ docs/child.crv }}\n',includeRootIndex:0}],
     ['carve_lint',{source:'{{ docs/child.crv }}\n',includeRootIndex:0}],
+    ['carve_lint_summary',{source:'{{ docs/child.crv }}\n',includeRootIndex:0}],
+    ['carve_lint_summary',{source:'{{ docs/summary-warning.crv }}\n',includeRootIndex:0}],
     ['carve_workspace_info',{}],['carve_read_file',{rootIndex:0,path:'index.crv'}],
     ['carve_list_files',{rootIndex:0}],['carve_review_workspace',{rootIndex:0}],
     ['carve_reference_graph',{rootIndex:0}],['carve_prepare_edit',{rootIndex:0,path:'index.crv'}],

@@ -583,6 +583,11 @@ struct LintOutputSchema {
 }
 #[allow(dead_code)]
 #[derive(Debug, Serialize, schemars::JsonSchema)]
+struct LintSummaryOutputSchema {
+    summary: String,
+}
+#[allow(dead_code)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 struct DiagnosticFixOutputSchema {
     valid: bool,
@@ -1408,6 +1413,16 @@ struct LintInput {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
+struct LintSummaryInput {
+    source: String,
+    #[serde(default)]
+    include_root_index: Option<usize>,
+    #[serde(default)]
+    source_path: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 struct DiagnosticFixInput {
     #[schemars(description = "Document source (maximum 1000000 UTF-8 bytes)")]
@@ -1836,6 +1851,7 @@ impl ToolProfile {
             Self::Review => matches!(
                 name,
                 "carve_lint"
+                    | "carve_lint_summary"
                     | "carve_diagnose_and_fix"
                     | "carve_format"
                     | "carve_render"
@@ -1844,6 +1860,7 @@ impl ToolProfile {
             Self::Convert => matches!(
                 name,
                 "carve_lint"
+                    | "carve_lint_summary"
                     | "carve_render"
                     | "carve_check_targets"
                     | "carve_migrate"
@@ -1852,6 +1869,7 @@ impl ToolProfile {
             Self::Structure => matches!(
                 name,
                 "carve_lint"
+                    | "carve_lint_summary"
                     | "carve_parse"
                     | "carve_create_ast_patch"
                     | "carve_apply_ast_patch"
@@ -1877,6 +1895,7 @@ impl ToolProfile {
                     | "carve_get_block"
                     | "carve_replace_source"
                     | "carve_lint"
+                    | "carve_lint_summary"
                     | "carve_diagnose_and_fix"
                     | "carve_format"
                     | "carve_render"
@@ -1908,7 +1927,12 @@ impl CarveServer {
             }
         }
         if workspace.is_none() {
-            for name in ["carve_render", "carve_parse", "carve_lint"] {
+            for name in [
+                "carve_render",
+                "carve_parse",
+                "carve_lint",
+                "carve_lint_summary",
+            ] {
                 if let Some(route) = tools.map.get_mut(name)
                     && let Some(Value::Object(properties)) =
                         std::sync::Arc::make_mut(&mut route.attr.input_schema).get_mut("properties")
@@ -2038,14 +2062,17 @@ impl CarveServer {
 
     fn output(value: Value) -> CallToolResult {
         let summary = value
-            .get("warningCount")
-            .and_then(Value::as_u64)
-            .map(|count| {
-                if count == 0 {
-                    "No issues found.".into()
-                } else {
-                    format!("Found {count} issue{}.", if count == 1 { "" } else { "s" })
-                }
+            .get("summary")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .or_else(|| {
+                value.get("warningCount").and_then(Value::as_u64).map(|count| {
+                    if count == 0 {
+                        "No issues found.".into()
+                    } else {
+                        format!("Found {count} issue{}.", if count == 1 { "" } else { "s" })
+                    }
+                })
             })
             .or_else(|| {
                 value
@@ -2604,8 +2631,38 @@ impl CarveServer {
         )
     )]
     fn lint(&self, Parameters(input): Parameters<LintInput>) -> CallToolResult {
+        match self.lint_findings(&input) {
+            Ok(warnings) => Self::output(json!({"valid":warnings.is_empty(),
+                "warningCount":warnings.len(),"warnings":warnings})),
+            Err(error) => Self::error(error),
+        }
+    }
+
+    #[tool(
+        name = "carve_lint_summary",
+        title = "Summarize Carve lint",
+        description = "Group lint rules with fixes, clauses and locations.", output_schema = rmcp::handler::server::tool::schema_for_type::<LintSummaryOutputSchema>(),
+        annotations(read_only_hint = true, destructive_hint = false, open_world_hint = false)
+    )]
+    fn lint_summary(&self, Parameters(input): Parameters<LintSummaryInput>) -> CallToolResult {
+        let lint_input = LintInput {
+            source: input.source,
+            platforms: vec![],
+            upgrade: false,
+            include_root_index: input.include_root_index,
+            source_path: input.source_path,
+        };
+        match self.lint_findings(&lint_input) {
+            Ok(warnings) => {
+                Self::output(json!({"summary":crate::lint_summary::summarize(&warnings)}))
+            }
+            Err(error) => Self::error(error),
+        }
+    }
+
+    fn lint_findings(&self, input: &LintInput) -> Result<Vec<Value>, String> {
         if let Err(error) = Self::checked(&input.source) {
-            return Self::error(error);
+            return Err(error);
         }
         let platforms: Vec<&str> = input
             .platforms
@@ -2616,28 +2673,23 @@ impl CarveServer {
             .collect();
         let (root, path) = if let Some(index) = input.include_root_index {
             let Some(workspace) = self.workspace.as_ref() else {
-                return Self::error(
-                    "Include expansion needs a configured workspace root. Start carve-mcp with --root.",
-                );
+                return Err("Include expansion needs a configured workspace root. Start carve-mcp with --root.".to_owned());
             };
             match workspace.include_scope(index, input.source_path.as_deref()) {
                 Ok((root, path)) => (Some(root), path),
-                Err(error) => return Self::error(error),
+                Err(error) => return Err(error),
             }
         } else {
             if input.source_path.is_some() {
-                return Self::error(
-                    "sourcePath requires includeRootIndex; without a root, includes stay literal.",
+                return Err(
+                    "sourcePath requires includeRootIndex; without a root, includes stay literal."
+                        .to_owned(),
                 );
             }
             (None, None)
         };
         let scope = root.as_deref().map(|root| (root, path.as_deref()));
-        match crate::engine2::lint_warnings(&input.source, &platforms, scope, input.upgrade) {
-            Ok(warnings) => Self::output(json!({"valid":warnings.is_empty(),
-                "warningCount":warnings.len(),"warnings":warnings})),
-            Err(error) => Self::error(error),
-        }
+        crate::engine2::lint_warnings(&input.source, &platforms, scope, input.upgrade)
     }
 
     #[tool(
@@ -4475,10 +4527,10 @@ mod tests {
                 .map(|tool| tool.name.to_string())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(names(ToolProfile::Convert).len(), 5);
+        assert_eq!(names(ToolProfile::Convert).len(), 6);
         assert!(names(ToolProfile::Structure).contains(&"carve_plan_ast_edit".into()));
         assert!(names(ToolProfile::Structure).contains(&"carve_get_block".into()));
         assert!(names(ToolProfile::Structure).contains(&"carve_replace_source".into()));
-        assert_eq!(names(ToolProfile::All).len(), 16);
+        assert_eq!(names(ToolProfile::All).len(), 17);
     }
 }

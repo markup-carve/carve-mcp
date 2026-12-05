@@ -270,6 +270,7 @@ describe('include options over MCP', () => {
     expect(await properties(client, 'carve_render')).not.toContain('includeRootIndex');
     expect(await properties(client, 'carve_parse')).not.toContain('includeRootIndex');
     expect(await properties(client, 'carve_lint')).not.toContain('includeRootIndex');
+    expect(await properties(client, 'carve_lint_summary')).not.toContain('includeRootIndex');
   });
 
   it('advertises the include option once a root is configured, and expands through it', async () => {
@@ -297,6 +298,23 @@ describe('include options over MCP', () => {
       valid: false,
       warnings: [expect.objectContaining({ rule: 'unresolved-reference-link', file: 'child.crv', resourceUri: 'carve://lint-rules/unresolved-reference-link' })],
     }));
+  });
+
+  it('summarizes included content with the same scope as lint', async () => {
+    const { root } = await fixture({ 'child.crv': 'Child text.\n' });
+    const client = await connect([root]);
+    expect(await properties(client, 'carve_lint_summary')).toContain('includeRootIndex');
+    const summary = await client.callTool({ name: 'carve_lint_summary', arguments: { source: '{{ child.crv }}\n', includeRootIndex: 0 } });
+    expect(summary.structuredContent).toEqual({ summary: 'No lint findings.' });
+  });
+
+  it('keeps included file names in summary locations', async () => {
+    const { root } = await fixture({ 'a.crv': 'See [a][missing-a].\n', 'b.crv': 'See [b][missing-b].\n' });
+    const client = await connect([root]);
+    const summary = await client.callTool({ name: 'carve_lint_summary', arguments: { source: '{{ a.crv }}\n{{ b.crv }}\n', includeRootIndex: 0 } });
+    const text = (summary.structuredContent as { summary: string }).summary;
+    expect(text).toContain('a.crv:1:');
+    expect(text).toContain('b.crv:1:');
   });
 
   it('refuses an unauthorized root index through the tool call', async () => {

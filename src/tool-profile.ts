@@ -5,7 +5,7 @@ export type ToolProfile = typeof TOOL_PROFILES[number];
 // order. Release gates compare against this list, so it is the one place a new
 // tool has to be declared.
 export const DOCUMENT_TOOLS = [
-  'carve_lint', 'carve_diagnose_and_fix', 'carve_format', 'carve_render',
+  'carve_lint', 'carve_lint_summary', 'carve_diagnose_and_fix', 'carve_format', 'carve_render',
   'carve_check_targets', 'carve_parse', 'carve_create_ast_patch',
   'carve_apply_ast_patch', 'carve_select_ast_nodes', 'carve_get_block', 'carve_replace_source', 'carve_plan_ast_edit',
   'carve_create_reversible_ast_patch', 'carve_apply_reversible_ast_patch',
@@ -20,11 +20,11 @@ const WORKSPACE_TOOLS = [
 ] as const;
 
 const PROFILE_TOOLS: Record<ToolProfile, ReadonlySet<string>> = {
-  review: new Set(['carve_lint', 'carve_diagnose_and_fix', 'carve_format', 'carve_render', 'carve_check_targets']),
-  convert: new Set(['carve_lint', 'carve_render', 'carve_check_targets', 'carve_migrate', 'carve_upgrade']),
-  structure: new Set(['carve_lint', 'carve_parse', 'carve_create_ast_patch', 'carve_apply_ast_patch',
+  review: new Set(['carve_lint', 'carve_lint_summary', 'carve_diagnose_and_fix', 'carve_format', 'carve_render', 'carve_check_targets']),
+  convert: new Set(['carve_lint', 'carve_lint_summary', 'carve_render', 'carve_check_targets', 'carve_migrate', 'carve_upgrade']),
+  structure: new Set(['carve_lint', 'carve_lint_summary', 'carve_parse', 'carve_create_ast_patch', 'carve_apply_ast_patch',
     'carve_select_ast_nodes', 'carve_get_block', 'carve_replace_source', 'carve_plan_ast_edit', 'carve_create_reversible_ast_patch', 'carve_apply_reversible_ast_patch']),
-  workspace: new Set([...WORKSPACE_TOOLS, 'carve_get_block', 'carve_replace_source', 'carve_lint', 'carve_diagnose_and_fix', 'carve_format', 'carve_render', 'carve_check_targets']),
+  workspace: new Set([...WORKSPACE_TOOLS, 'carve_get_block', 'carve_replace_source', 'carve_lint', 'carve_lint_summary', 'carve_diagnose_and_fix', 'carve_format', 'carve_render', 'carve_check_targets']),
   all: new Set([...DOCUMENT_TOOLS, ...WORKSPACE_TOOLS]),
 };
 

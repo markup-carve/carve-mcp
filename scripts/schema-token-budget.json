@@ -6,6 +6,7 @@
       "workspace": false,
       "tools": [
         "carve_lint",
+        "carve_lint_summary",
         "carve_diagnose_and_fix",
         "carve_format",
         "carve_render",
@@ -17,6 +18,7 @@
       "workspace": false,
       "tools": [
         "carve_lint",
+        "carve_lint_summary",
         "carve_render",
         "carve_check_targets",
         "carve_migrate",
@@ -28,6 +30,7 @@
       "workspace": false,
       "tools": [
         "carve_lint",
+        "carve_lint_summary",
         "carve_parse",
         "carve_create_ast_patch",
         "carve_apply_ast_patch",
@@ -44,6 +47,7 @@
       "workspace": true,
       "tools": [
         "carve_lint",
+        "carve_lint_summary",
         "carve_diagnose_and_fix",
         "carve_format",
         "carve_render",
@@ -67,6 +71,7 @@
       "workspace": false,
       "tools": [
         "carve_lint",
+        "carve_lint_summary",
         "carve_diagnose_and_fix",
         "carve_format",
         "carve_render",
@@ -92,6 +97,7 @@
       "workspace": true,
       "tools": [
         "carve_lint",
+        "carve_lint_summary",
         "carve_diagnose_and_fix",
         "carve_format",
         "carve_render",
