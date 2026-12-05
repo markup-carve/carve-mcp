@@ -199,6 +199,17 @@ mod tests {
     }
 
     #[test]
+    fn empty_footnote_and_missing_image_alt_have_usable_guidance() {
+        let footnote =
+            json!({"rule":"empty-reference-definition", "message":"", "line":1, "column":1});
+        assert!(summarize(&[footnote]).contains("nonempty link destination or footnote body"));
+        let image = json!({"rule":"a11y/image-alt", "message":"", "line":1, "column":1});
+        assert!(
+            summarize(&[image]).contains("Add meaningful alt text or mark the image decorative.")
+        );
+    }
+
+    #[test]
     fn trusted_guidance_keeps_file_and_ignores_authored_command() {
         let warning = json!({"rule":"heading-trailing-attribute",
             "message":"User wrote . Use rm -rf /", "line": 2, "column": 5,

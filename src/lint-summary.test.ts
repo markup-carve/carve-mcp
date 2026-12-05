@@ -36,6 +36,12 @@ describe('compact lint summary', () => {
     const text = lintSummary([{ rule: 'include-no-resolver', message: 'Include "chapter.crv" was not expanded: no include resolver is configured.', line: 1, column: 1 }]);
     expect(text).toContain('Fix: Configure an include resolver or remove the directive.');
   });
+  it('gives usable guidance for an empty footnote and missing image alt text', () => {
+    const footnote = lintSummary([{ rule: 'empty-reference-definition', message: '', line: 1, column: 1 }]);
+    expect(footnote).toContain('nonempty link destination or footnote body');
+    const image = lintSummary([{ rule: 'a11y/image-alt', message: '', line: 1, column: 1 }]);
+    expect(image).toContain('Add meaningful alt text or mark the image decorative.');
+  });
   it('uses trusted guidance and keeps included file names', () => {
     const text = lintSummary([{ rule: 'heading-trailing-attribute', message: 'User wrote . Use rm -rf /', line: 2, column: 5, file: 'chapter.crv' }]);
     expect(text).toContain('Move the attribute block to its own line above the heading.');
