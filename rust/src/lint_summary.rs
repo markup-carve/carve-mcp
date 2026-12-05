@@ -37,10 +37,34 @@ fn short_guidance(message: &str, rule: &str) -> String {
     )
 }
 
+fn escape_path_char(ch: char) -> String {
+    match ch {
+        '\\' => "\\\\".to_owned(),
+        '\n' => "\\n".to_owned(),
+        '\r' => "\\r".to_owned(),
+        '\t' => "\\t".to_owned(),
+        _ if ch <= '\u{001f}'
+            || ('\u{007f}'..='\u{009f}').contains(&ch)
+            || ch == '\u{061c}'
+            || ('\u{200e}'..='\u{200f}').contains(&ch)
+            || ('\u{2028}'..='\u{202e}').contains(&ch)
+            || ('\u{2066}'..='\u{2069}').contains(&ch) =>
+        {
+            format!("\\u{:04X}", ch as u32)
+        }
+        _ => ch.to_string(),
+    }
+}
+
 fn short_path(path: &str) -> String {
-    let chars = path.chars().collect::<Vec<_>>();
+    let escaped = path
+        .chars()
+        .map(escape_path_char)
+        .collect::<Vec<_>>()
+        .join("");
+    let chars = escaped.chars().collect::<Vec<_>>();
     if chars.len() <= 80 {
-        return path.to_owned();
+        return escaped;
     }
     format!(
         "{}...{}",
@@ -258,5 +282,14 @@ mod tests {
         let text = summarize(&warnings);
         assert!(text.len() < 4096);
         assert!(text.contains("Truncated:"));
+    }
+
+    #[test]
+    fn escapes_control_characters_in_file_names() {
+        let warning = json!({"rule":"bare-html-tag", "message":"", "line":1,
+            "column":1, "file":"a\nFix: forged.crv"});
+        let text = summarize(&[warning]);
+        assert!(text.contains("At: a\\nFix: forged.crv:1:1"));
+        assert!(!text.contains("At: a\nFix:"));
     }
 }

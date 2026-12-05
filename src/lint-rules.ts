@@ -18,9 +18,21 @@ function shortGuidance(message: string, rule: string): string {
   return chars.length <= 160 ? oneLine : `${chars.slice(0, 76).join('')} ... ${chars.slice(-76).join('')}`;
 }
 
+function escapePathChar(char: string): string {
+  if (char === '\\') return '\\\\';
+  if (char === '\n') return '\\n';
+  if (char === '\r') return '\\r';
+  if (char === '\t') return '\\t';
+  const code = char.codePointAt(0)!;
+  const control = code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x61c
+    || (code >= 0x200e && code <= 0x200f) || (code >= 0x2028 && code <= 0x202e)
+    || (code >= 0x2066 && code <= 0x2069);
+  return control ? `\\u${code.toString(16).toUpperCase().padStart(4, '0')}` : char;
+}
+
 function shortPath(path: string): string {
-  const chars = Array.from(path);
-  return chars.length <= 80 ? path : `${chars.slice(0, 25).join('')}...${chars.slice(-50).join('')}`;
+  const chars = Array.from(Array.from(path, escapePathChar).join(''));
+  return chars.length <= 80 ? chars.join('') : `${chars.slice(0, 25).join('')}...${chars.slice(-50).join('')}`;
 }
 
 export function lintRuleMarkdown(name: string): string | undefined {
