@@ -228,9 +228,7 @@ mod tests {
             json!({"rule":"empty-reference-definition", "message":"", "line":1, "column":1});
         assert!(summarize(&[footnote]).contains("nonempty link destination or footnote body"));
         let image = json!({"rule":"a11y/image-alt", "message":"", "line":1, "column":1});
-        assert!(
-            summarize(&[image]).contains("Add meaningful alt text to the image.")
-        );
+        assert!(summarize(&[image]).contains("Add meaningful alt text to the image."));
     }
 
     #[test]
