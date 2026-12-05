@@ -453,11 +453,11 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
   }));
 
   if (toolEnabled(toolProfile, 'carve_lint_summary')) server.registerTool('carve_lint_summary', {
-    inputSchema: z.object({ source: z.string() }),
+    inputSchema: z.object({ source: z.string(), ...includeSettings }),
     outputSchema: z.object({ summary: z.string() }),
     annotations: readOnly,
-  }, safe('carve_lint_summary', observe, ({ source: document }) => {
-    const output = lint(document);
+  }, safe('carve_lint_summary', observe, ({ source: document, includeRootIndex, sourcePath }) => {
+    const output = lint(document, [], includeScope(workspace, { includeRootIndex, sourcePath }));
     return { summary: lintSummary(output.warnings) };
   }));
 

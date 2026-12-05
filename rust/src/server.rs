@@ -1412,8 +1412,13 @@ struct LintInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
 struct LintSummaryInput {
     source: String,
+    #[serde(default)]
+    include_root_index: Option<usize>,
+    #[serde(default)]
+    source_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -2644,8 +2649,8 @@ impl CarveServer {
             source: input.source,
             platforms: vec![],
             upgrade: false,
-            include_root_index: None,
-            source_path: None,
+            include_root_index: input.include_root_index,
+            source_path: input.source_path,
         };
         match self.lint_findings(&lint_input) {
             Ok(warnings) => {

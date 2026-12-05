@@ -65,6 +65,7 @@ try {
     ['carve_render',{source:'{{ src/server.js @region:start @code:js }}\n',target:'html',includeRootIndex:0}],
     ['carve_parse',{source:'{{ docs/child.crv }}\n',includeRootIndex:0}],
     ['carve_lint',{source:'{{ docs/child.crv }}\n',includeRootIndex:0}],
+    ['carve_lint_summary',{source:'{{ docs/child.crv }}\n',includeRootIndex:0}],
     ['carve_workspace_info',{}],['carve_read_file',{rootIndex:0,path:'index.crv'}],
     ['carve_list_files',{rootIndex:0}],['carve_review_workspace',{rootIndex:0}],
     ['carve_reference_graph',{rootIndex:0}],['carve_prepare_edit',{rootIndex:0,path:'index.crv'}],
