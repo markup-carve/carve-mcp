@@ -1644,7 +1644,7 @@ fn writer_prompts() -> Vec<(&'static str, &'static str, &'static str, &'static s
             "convert-markdown",
             "Convert Markdown safely",
             "Convert Markdown to Carve while explaining fidelity warnings.",
-            "Convert the supplied Markdown with carve_migrate. Explain fidelity diagnostics in plain language, preserve meaning and structure, then lint the converted Carve. Do not hide dropped or degraded content.",
+            "Convert the supplied Markdown with carve_import. Explain fidelity diagnostics in plain language, preserve meaning and structure, then lint the converted Carve. Do not hide dropped or degraded content.",
         ),
         (
             "prepare-for-github",
@@ -1863,7 +1863,7 @@ impl ToolProfile {
                     | "carve_lint_summary"
                     | "carve_render"
                     | "carve_check_targets"
-                    | "carve_migrate"
+                    | "carve_import"
                     | "carve_upgrade"
             ),
             Self::Structure => matches!(
@@ -3686,9 +3686,9 @@ impl CarveServer {
     }
 
     #[tool(
-        name = "carve_migrate",
-        title = "Migrate to Carve",
-        description = "Migrate HTML, Markdown, Djot, or BBCode source to Carve with version 2 fidelity diagnostics.", output_schema = rmcp::handler::server::tool::schema_for_type::<MigrateOutputSchema>(),
+        name = "carve_import",
+        title = "Import to Carve",
+        description = "Import HTML, Markdown, GFM, or Djot source to Carve with fidelity diagnostics.", output_schema = rmcp::handler::server::tool::schema_for_type::<MigrateOutputSchema>(),
         annotations(
             read_only_hint = true,
             destructive_hint = false,

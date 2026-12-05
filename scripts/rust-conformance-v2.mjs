@@ -60,7 +60,7 @@ try {
     ['carve_plan_ast_edit',{source,selector:{kind:'heading-id',value:'Title'},edit:{kind:'replace-text',text:'Changed'}}],
     ['carve_create_reversible_ast_patch',{before:parsed,after}],
     ['carve_apply_reversible_ast_patch',{source,patch:reversible}],
-    ...['html','markdown','gfm','djot'].map(format=>['carve_migrate',{source:format==='html'?'<p>Hello</p>':'# Hello\n',format}]),
+    ...['html','markdown','gfm','djot'].map(format=>['carve_import',{source:format==='html'?'<p>Hello</p>':'# Hello\n',format}]),
     ['carve_upgrade',{source:'# Hello\n'}],
     ['carve_render',{source:'{{ docs/child.crv }}\n',target:'html',includeRootIndex:0}],
     ['carve_render',{source:'{{ src/server.js @region:start @code:js }}\n',target:'html',includeRootIndex:0}],

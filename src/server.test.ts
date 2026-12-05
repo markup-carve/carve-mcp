@@ -72,7 +72,7 @@ describe('MCP server', () => {
     closeables.push(client, server);
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     for (const [format, source] of [['html', '<p><b>Hello</b></p>'], ['markdown', '**Hello**'], ['gfm', '~~gone~~'], ['djot', '*Hello*'], ['bbcode', '[b]Hello[/b]']]) {
-      const migrated = await client.callTool({ name: 'carve_migrate', arguments: { source, format } });
+      const migrated = await client.callTool({ name: 'carve_import', arguments: { source, format } });
       expect(migrated.isError, format).not.toBe(true);
       expect(migrated.structuredContent, format).toMatchObject({ report: { sourceFormat: format } });
     }
@@ -100,7 +100,7 @@ describe('MCP server', () => {
     closeables.push(client, server);
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
     expect((await client.listTools()).tools.map(({ name }) => name)).toEqual([
-      'carve_lint', 'carve_lint_summary', 'carve_render', 'carve_check_targets', 'carve_migrate', 'carve_upgrade',
+      'carve_lint', 'carve_lint_summary', 'carve_render', 'carve_check_targets', 'carve_import', 'carve_upgrade',
     ]);
   });
 

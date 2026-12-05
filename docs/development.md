@@ -184,7 +184,7 @@ quotes, ellipses and dashes, `false` keeps what the author typed); the 0.1
 extension, the `autolink` extension and the `semantic-spans` and `wikilinks`
 bundles of `@markup-carve/carve/extensions` work.
 
-`carve_migrate` imports HTML through the core entry and Markdown, GFM, Djot and
+`carve_import` imports HTML through the core entry and Markdown, GFM, Djot and
 BBCode through `@markup-carve/carve/import`, since 0.2 specifies no importer for
 them (C2-T-003). It has no dialect switches on 0.2. Raw HTML passthrough is disabled by default (`rawHtml`), and
 the URL policy blanks dangerous schemes unless a caller explicitly disables it.
