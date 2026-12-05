@@ -182,7 +182,13 @@ and extensions. On Carve 0.2 smart typography is a boolean (`true` substitutes
 quotes, ellipses and dashes, `false` keeps what the author typed); the 0.1
 `glyph`, `source` and `{ "quotes": false }` shapes are gone. The `tabs`
 extension, the `autolink` extension and the `semantic-spans` and `wikilinks`
-bundles of `@markup-carve/carve/extensions` work.
+bundles of `@markup-carve/carve/extensions` work. `citations` registers its
+matcher, renderer, and document transform; `citationMode` selects `numbered`
+or `author-date`.
+`imgFence` registers both the `img` and `image` SVG fences with the engine's
+sanitizer. `headingShift` (0 through 5) and `profile` (`full`, `article`,
+`comment`, `minimal`) pass through to the renderer. Markdown export accepts
+`headingShift`; plain and ANSI export refuse it.
 
 `carve_import` imports HTML through the core entry and Markdown, GFM, Djot and
 BBCode through `@markup-carve/carve/import`, since 0.2 specifies no importer for

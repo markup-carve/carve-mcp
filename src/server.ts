@@ -32,14 +32,17 @@ const sourcePatchOutput = z.object({ version: z.literal(1), sourceFingerprint: z
   unresolved: z.array(sourceEditOutput.extend({ message: z.string().min(1) })) }).strict();
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
 const renderSettings = {
-  preset: z.enum(['default', 'portable', 'static-html']).default('default').describe('portable gives ascii-lower heading IDs; static-html is HTML-only.'),
-  headingIds: z.enum(['off', 'keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower']).optional().describe('Generated heading ID policy; overrides the preset.'),
-  strictLosses: z.boolean().default(false).describe('Fail instead of returning output when content would be lost.'),
-  maxRenderLosses: z.number().int().min(0).max(10_000).optional().describe('Maximum detailed losses to return.'),
-  smartTypography: z.boolean().optional().describe('Typographic quotes and dashes.'),
-  extensions: z.array(z.enum(['tabs', 'autolink', 'semantic-spans', 'wikilinks'])).max(4).default([]).describe('Opt-in extensions.'),
-  allowRawHtml: z.boolean().default(false).describe('Pass trusted raw HTML through on HTML output (rawHtml). Disabled by default.'),
-  sanitizeUrls: z.boolean().default(true).describe('Report blocked authored URL schemes as render losses. A dangerous scheme is always blanked; this server never emits one.'),
+  preset: z.enum(['default', 'portable', 'static-html']).default('default'),
+  headingIds: z.enum(['off', 'keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower']).optional().describe('Heading ID policy.'),
+  headingShift: z.number().int().min(0).max(5).optional().describe('Shift HTML or Markdown headings.'),
+  profile: z.enum(['full', 'article', 'comment', 'minimal']).optional(),
+  strictLosses: z.boolean().default(false).describe('Fail on render loss.'),
+  maxRenderLosses: z.number().int().min(0).max(10_000).optional(),
+  smartTypography: z.boolean().optional().describe('Use typographic glyphs.'),
+  extensions: z.array(z.enum(['tabs', 'autolink', 'semantic-spans', 'wikilinks', 'citations', 'imgFence'])).max(6).default([]).describe('Opt-in extensions.'),
+  citationMode: z.enum(['numbered', 'author-date']).optional().describe('Citation style.'),
+  allowRawHtml: z.boolean().default(false),
+  sanitizeUrls: z.boolean().default(true).describe('Report denied URLs; always blank them.'),
 };
 
 const warningOutput = z.object({
