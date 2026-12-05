@@ -37,13 +37,13 @@ fn short_guidance(message: &str, rule: &str) -> String {
 
 fn short_path(path: &str) -> String {
     let chars = path.chars().collect::<Vec<_>>();
-    if chars.len() <= 180 {
+    if chars.len() <= 80 {
         return path.to_owned();
     }
     format!(
         "{}...{}",
-        chars[..60].iter().collect::<String>(),
-        chars[chars.len() - 100..].iter().collect::<String>()
+        chars[..25].iter().collect::<String>(),
+        chars[chars.len() - 50..].iter().collect::<String>()
     )
 }
 
@@ -220,5 +220,20 @@ mod tests {
         assert!(text.contains("unresolved-reference-link (8)"));
         assert!(text.contains("part.crv:1:5"));
         assert!(!text.contains("Truncated: 1 rules omitted."));
+    }
+
+    #[test]
+    fn long_unicode_paths_keep_rule_details() {
+        let file = format!("{}.crv", "😀".repeat(515));
+        let warnings = (1..=8)
+            .map(|line| {
+                json!({"rule":"unresolved-reference-link",
+            "message":"Missing reference.", "line":line, "column":5, "file":file})
+            })
+            .collect::<Vec<_>>();
+        let text = summarize(&warnings);
+        assert!(text.contains("unresolved-reference-link (8)"));
+        assert!(!text.contains("Truncated: 1 rules omitted."));
+        assert!(!text.contains('\u{FFFD}'));
     }
 }

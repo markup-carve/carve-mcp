@@ -20,7 +20,7 @@ function shortGuidance(message: string, rule: string): string {
 
 function shortPath(path: string): string {
   const chars = Array.from(path);
-  return chars.length <= 180 ? path : `${chars.slice(0, 60).join('')}...${chars.slice(-100).join('')}`;
+  return chars.length <= 80 ? path : `${chars.slice(0, 25).join('')}...${chars.slice(-50).join('')}`;
 }
 
 export function lintRuleMarkdown(name: string): string | undefined {

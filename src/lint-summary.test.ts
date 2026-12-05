@@ -49,4 +49,11 @@ describe('compact lint summary', () => {
     expect(text).toContain('part.crv:1:5');
     expect(text).not.toContain('Truncated: 1 rules omitted.');
   });
+  it('keeps rule details for long Unicode paths', () => {
+    const file = `${'😀'.repeat(515)}.crv`;
+    const text = lintSummary(Array.from({ length: 8 }, (_, index) => ({ rule: 'unresolved-reference-link', message: 'Missing reference.', line: index + 1, column: 5, file })));
+    expect(text).toContain('unresolved-reference-link (8)');
+    expect(text).not.toContain('Truncated: 1 rules omitted.');
+    expect(text).not.toContain('\uFFFD');
+  });
 });
