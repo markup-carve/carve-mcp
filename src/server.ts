@@ -609,13 +609,13 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
     return { ...applied, ...(includeAst ? { ast } : {}), ...(document.fromFile ? { sha256: document.sha256 } : {}) };
   }));
 
-  if (toolEnabled(toolProfile, 'carve_migrate')) server.registerTool('carve_migrate', {
-    title: 'Migrate to Carve',
+  if (toolEnabled(toolProfile, 'carve_import')) server.registerTool('carve_import', {
+    title: 'Import to Carve',
     description: 'Import HTML, Markdown, GFM, Djot or BBCode. Use gfm for ordinary Markdown; markdown means strict CommonMark.',
     inputSchema: z.object({ source: sourceSchema, format: z.enum(['html', 'markdown', 'gfm', 'djot', 'bbcode']) }),
     outputSchema: migrateOutput,
     annotations: readOnly,
-  }, safe('carve_migrate', observe, ({ source: document, format: sourceFormat }) => migrate(document, sourceFormat)));
+  }, safe('carve_import', observe, ({ source: document, format: sourceFormat }) => migrate(document, sourceFormat)));
 
   if (toolEnabled(toolProfile, 'carve_upgrade')) server.registerTool('carve_upgrade', {
     title: 'Upgrade Carve 0.1 to 0.2',

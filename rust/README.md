@@ -14,7 +14,7 @@ the TypeScript server:
   `carve_select_ast_nodes`, `carve_get_block`, `carve_replace_source`,
   `carve_plan_ast_edit`, `carve_create_reversible_ast_patch`,
   `carve_apply_reversible_ast_patch`
-- Conversion: `carve_migrate`, `carve_upgrade`
+- Conversion: `carve_import`, `carve_upgrade`
 - Workspace: `carve_workspace_info`, `carve_read_file`, `carve_list_files`,
   `carve_review_workspace`, `carve_reference_graph`, `carve_prepare_edit`,
   `carve_prepare_workspace_edits`, `carve_write_file`, `carve_reviewed_edit`,
