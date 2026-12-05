@@ -5,7 +5,7 @@ import { CarveRenderError, ENGINE_VERSION as LIB_VERSION, LINT_PLATFORMS as KNOW
 import * as z from 'zod/v4';
 import { applyReversibleStructuredAstPatch, applyStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, format as formatCarve, lint, MAX_AST_PATCH_OPERATIONS, MAX_SEMANTIC_EDIT_STEPS, MAX_SOURCE_BYTES, migrate, parse, parseForTool, planSemanticAstEdit, render, selectAstNodes, upgrade, type SemanticAstEdit, type SemanticAstEditStep } from './tools.js';
 import { authoringGuide, ruleIds, ruleIndexMarkdown, ruleMarkdown, specDocument, specDocumentNames, specIndexMarkdown, upgradeEntryIds, upgradeEntryMarkdown, upgradeMapMarkdown } from './resources.js';
-import { lintRuleMarkdown, lintRuleNames } from './lint-rules.js';
+import { lintRuleMarkdown, lintRuleNames, lintSummary } from './lint-rules.js';
 import { prepareWorkspace, type Workspace, type WorkspaceOptions } from './workspace.js';
 import { includeScope } from './includes.js';
 import { reviewWorkspace } from './project.js';
@@ -23,7 +23,7 @@ import { toolEnabled, type ToolProfile } from './tool-profile.js';
 
 const { version: packageVersion } = createRequire(import.meta.url)('../package.json') as { version: string };
 
-const sourceSchema = z.string().describe(`Document source (maximum ${MAX_SOURCE_BYTES} UTF-8 bytes)`);
+const sourceSchema = z.string().describe('Carve source');
 const ALIGN_TABLES_DESCRIPTION = 'Pad table cells so columns align.';
 const sourceEditOutput = z.object({ start: z.number().int().min(0).describe('Inclusive UTF-8 byte offset'), end: z.number().int().min(0).describe('Exclusive UTF-8 byte offset'), replacement: z.string(),
   kind: z.enum(['formatting', 'syntax-migration', 'quick-fix', 'refactor']), code: z.string().min(1) }).strict();
@@ -116,6 +116,7 @@ const referenceGraphOutput = z.object({ rootIndex: z.number().int(), definitions
 function summary(value: unknown): string {
   if (value && typeof value === 'object') {
     const record = value as Record<string, unknown>;
+    if (typeof record.summary === 'string') return record.summary;
     if (typeof record.warningCount === 'number') return record.warningCount === 0 ? 'No issues found.' : `Found ${record.warningCount} issue${record.warningCount === 1 ? '' : 's'}.`;
     if (typeof record.filesPrepared === 'number') return `Prepared ${record.filesPrepared} file preview${record.filesPrepared === 1 ? '' : 's'}; ${record.filesChanged} would change.`;
     if (Array.isArray(record.files)) return `Found ${record.files.length} document file${record.files.length === 1 ? '' : 's'}.`;
@@ -442,7 +443,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_lint')) server.registerTool('carve_lint', {
     title: 'Lint Carve',
-    description: 'Check Carve source for author-facing problems and silent degradation.',
+    description: 'Find Carve lint issues.',
     inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), upgrade: z.boolean().default(false), ...includeSettings }),
     outputSchema: lintOutput,
     annotations: readOnly,
@@ -451,9 +452,20 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
     return { ...output, warnings: output.warnings.map((warning) => ({ ...warning, resourceUri: `carve://lint-rules/${warning.rule}` })) };
   }));
 
+  if (toolEnabled(toolProfile, 'carve_lint_summary')) server.registerTool('carve_lint_summary', {
+    title: 'Lint summary',
+    description: 'Compact rule groups with fixes.',
+    inputSchema: z.object({ source: z.string(), ...includeSettings }),
+    outputSchema: z.object({ summary: z.string() }),
+    annotations: readOnly,
+  }, safe('carve_lint_summary', observe, ({ source: document, includeRootIndex, sourcePath }) => {
+    const output = lint(document, [], includeScope(workspace, { includeRootIndex, sourcePath }));
+    return { summary: lintSummary(output.warnings) };
+  }));
+
   if (toolEnabled(toolProfile, 'carve_diagnose_and_fix')) server.registerTool('carve_diagnose_and_fix', {
     title: 'Diagnose and fix Carve',
-    description: 'Diagnose Carve source, propose bounded fixes, and optionally apply selected safe fix IDs with forward and undo patches. Writer-review fixes are never applied automatically.',
+    description: 'Diagnose source, propose or apply selected safe fix IDs with forward and undo patches. Writer fixes require review.',
     inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), applyFixIds: z.array(z.string()).max(100).default([]), upgrade: z.boolean().default(false) }).strict(),
     outputSchema: diagnosticFixOutput,
     annotations: readOnly,
@@ -464,7 +476,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_format')) server.registerTool('carve_format', {
     title: 'Format Carve',
-    description: 'Format Carve source canonically and report any lossy raw-format nodes.',
+    description: 'Format canonically; report losses.',
     inputSchema: z.object({ source: sourceSchema, alignTables: z.boolean().default(false).describe(ALIGN_TABLES_DESCRIPTION) }),
     outputSchema: renderOutput,
     annotations: readOnly,
@@ -472,7 +484,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_render')) server.registerTool('carve_render', {
     title: 'Render Carve',
-    description: 'Render Carve to HTML, Markdown, plain text, or ANSI terminal text, with loss reporting.',
+    description: 'Render Carve and report losses.',
     inputSchema: z.object({ source: sourceSchema, target: z.enum(['html', 'markdown', 'plain', 'ansi']), ...renderSettings, ...includeSettings }),
     outputSchema: renderOutput,
     annotations: readOnly,
@@ -481,7 +493,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_check_targets')) server.registerTool('carve_check_targets', {
     title: 'Check Carve publishing targets',
-    description: 'Compare one Carve document across HTML, Markdown, plain text, ANSI, GitHub, WordPress, and PDF-stage profiles, returning target-specific warnings, losses, and fallbacks.',
+    description: 'Compare Carve output targets and report losses.',
     inputSchema: z.object({ source: sourceSchema, targets: z.array(z.enum(['html', 'markdown', 'plain', 'ansi', 'github', 'wordpress', 'pdf'])).min(1).max(7).default(['html', 'markdown', 'github', 'wordpress', 'pdf']) }).strict(),
     outputSchema: compatibilityOutput,
     annotations: readOnly,
@@ -599,7 +611,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
 
   if (toolEnabled(toolProfile, 'carve_migrate')) server.registerTool('carve_migrate', {
     title: 'Migrate to Carve',
-    description: 'Import HTML, Markdown, GFM, Djot, or BBCode as Carve 0.2 with diagnostics. Use gfm for ordinary or GitHub Markdown, as the 0.1 markdown format read: markdown is strict CommonMark and keeps tables, task lists and strikethrough as text.',
+    description: 'Import HTML, Markdown, GFM, Djot or BBCode. Use gfm for ordinary Markdown; markdown means strict CommonMark.',
     inputSchema: z.object({ source: sourceSchema, format: z.enum(['html', 'markdown', 'gfm', 'djot', 'bbcode']) }),
     outputSchema: migrateOutput,
     annotations: readOnly,
