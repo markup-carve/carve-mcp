@@ -145,16 +145,16 @@ function includeWarning(diagnostic: Diagnostic, scope: IncludeScope, read: (file
 }
 
 export function expandDocument(source: string, extensions: readonly ExtensionDefinition[], scope: IncludeScope): { doc: DocumentNode; includes: IncludeReport } {
-  const { document, diagnostics, suppressedDiagnostics } = parseTreeWithDiagnostics(source, { extensions, includes: includeConfig(scope) });
-  relativizePositions(document, scope.root);
+  const { tree, diagnostics, suppressedDiagnostics } = parseTreeWithDiagnostics(source, { extensions, includes: includeConfig(scope) });
+  relativizePositions(tree, scope.root);
   const read = textReader(scope, source);
   const warnings = diagnostics.filter((entry) => entry.code.startsWith('include')).map((entry) => includeWarning(entry, scope, read));
   const dependencies: IncludeDependencyReport[] = [];
-  for (const dependency of includeDependencies(document)) {
+  for (const dependency of includeDependencies(tree)) {
     const path = contained(scope.root, resolve(scope.root, dependency.file ?? dependency.path));
     if (path && !dependencies.some((seen) => seen.path === path)) dependencies.push({ path, resolved: dependency.read });
   }
-  return { doc: document, includes: { rootIndex: scope.rootIndex, warnings, dependencies, suppressedWarnings: suppressedDiagnostics } };
+  return { doc: tree, includes: { rootIndex: scope.rootIndex, warnings, dependencies, suppressedWarnings: suppressedDiagnostics } };
 }
 
 export type IncludedLintWarning = Warning & { includedBy?: Array<{ file?: string; line: number; column: number; start: number; end: number }> };
