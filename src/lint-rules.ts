@@ -10,10 +10,10 @@ const rules = new Map(catalog.rules.filter((rule) => ['kept', 'new', 'renamed'].
 export const lintRuleNames = [...rules.keys()];
 
 function shortGuidance(message: string, rule: string): string {
-  const verbs = /^(?:use|change|add|remove|link|check|give|write|close|escape|replace|rename|move|make|set|mark|wrap|enable|disable|open|delete|include|quote|separate|indent|correct|specify|choose)\b/i;
+  const verbs = /^(?:use|change|add|remove|link|check|give|write|close|escape|replace|rename|move|make|set|mark|wrap|enable|disable|open|delete|quote|separate|indent|correct|specify|choose)\b/i;
   const sentences = message.trim().split(/[.;]\s+/);
   const remedy = sentences.reverse().find((sentence) => verbs.test(sentence.trim()));
-  const oneLine = remedy ? remedy.trim().replace(/\s+/g, ' ') : `Check ${rule} at the listed positions against its clause.`;
+  const oneLine = remedy && !remedy.includes('${') ? remedy.trim().replace(/\s+/g, ' ') : `Check ${rule} at the listed positions against its clause.`;
   const chars = Array.from(oneLine);
   return chars.length <= 160 ? oneLine : `${chars.slice(0, 76).join('')} ... ${chars.slice(-76).join('')}`;
 }
@@ -52,7 +52,7 @@ export function lintSummary(warnings: ReadonlyArray<{ rule: string; message: str
     const positions = entries.slice(0, 8).map((entry) => `${entry.file ? `${shortPath(entry.file)}:` : ''}${entry.line}:${entry.column}`).join(', ');
     const suffix = entries.length > 8 ? `, +${entries.length - 8} more` : '';
     const row = `${name} (${entries.length}) [${clauses}]\n  Fix: ${guidance}\n  At: ${positions}${suffix}`;
-    if (shown === 20 || lines.join('\n').length + row.length > 3900) break;
+    if (shown === 20 || Buffer.byteLength(lines.join('\n'), 'utf8') + Buffer.byteLength(row, 'utf8') > 3900) break;
     lines.push(row);
     shown++;
   }

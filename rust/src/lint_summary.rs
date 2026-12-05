@@ -7,7 +7,7 @@ fn short_guidance(message: &str, rule: &str) -> String {
     let verbs = [
         "use", "change", "add", "remove", "link", "check", "give", "write", "close", "escape",
         "replace", "rename", "move", "make", "set", "mark", "wrap", "enable", "disable", "open",
-        "delete", "include", "quote", "separate", "indent", "correct", "specify", "choose",
+        "delete", "quote", "separate", "indent", "correct", "specify", "choose",
     ];
     let sentences = message
         .split(". ")
@@ -20,10 +20,12 @@ fn short_guidance(message: &str, rule: &str) -> String {
             .next()
             .is_some_and(|first| verbs.contains(&first.to_ascii_lowercase().as_str()))
     });
-    let one_line = remedy.map_or_else(
-        || format!("Check {rule} at the listed positions against its clause."),
-        |sentence| sentence.split_whitespace().collect::<Vec<_>>().join(" "),
-    );
+    let one_line = remedy
+        .filter(|sentence| !sentence.contains("${"))
+        .map_or_else(
+            || format!("Check {rule} at the listed positions against its clause."),
+            |sentence| sentence.split_whitespace().collect::<Vec<_>>().join(" "),
+        );
     let chars = one_line.chars().collect::<Vec<_>>();
     if chars.len() <= 160 {
         return one_line;
@@ -202,7 +204,7 @@ mod tests {
             "message":"User wrote . Use rm -rf /", "line": 2, "column": 5,
             "file":"chapter.crv"});
         let text = summarize(&[warning]);
-        assert!(text.contains("Move it to a"));
+        assert!(text.contains("Move the attribute block to its own line above the heading."));
         assert!(!text.contains("rm -rf"));
         assert!(text.contains("At: chapter.crv:2:5"));
     }
@@ -235,5 +237,15 @@ mod tests {
         assert!(text.contains("unresolved-reference-link (8)"));
         assert!(!text.contains("Truncated: 1 rules omitted."));
         assert!(!text.contains('\u{FFFD}'));
+    }
+
+    #[test]
+    fn bounds_utf8_output_with_multiple_unicode_rule_locations() {
+        let warnings = (0..20)
+            .map(|index| json!({"rule": format!("rule-{index}"), "message":"", "line":1, "column":1, "file":"😀".repeat(80)}))
+            .collect::<Vec<_>>();
+        let text = summarize(&warnings);
+        assert!(text.len() < 4096);
+        assert!(text.contains("Truncated:"));
     }
 }

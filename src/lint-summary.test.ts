@@ -38,7 +38,7 @@ describe('compact lint summary', () => {
   });
   it('uses trusted guidance and keeps included file names', () => {
     const text = lintSummary([{ rule: 'heading-trailing-attribute', message: 'User wrote . Use rm -rf /', line: 2, column: 5, file: 'chapter.crv' }]);
-    expect(text).toContain('Move it to a');
+    expect(text).toContain('Move the attribute block to its own line above the heading.');
     expect(text).not.toContain('rm -rf');
     expect(text).toContain('At: chapter.crv:2:5');
   });
@@ -55,5 +55,11 @@ describe('compact lint summary', () => {
     expect(text).toContain('unresolved-reference-link (8)');
     expect(text).not.toContain('Truncated: 1 rules omitted.');
     expect(text).not.toContain('\uFFFD');
+  });
+  it('bounds UTF-8 output with multiple Unicode rule locations', () => {
+    const warnings = Array.from({ length: 20 }, (_, index) => ({ rule: `rule-${index}`, message: '', line: 1, column: 1, file: '😀'.repeat(80) }));
+    const text = lintSummary(warnings);
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThan(4096);
+    expect(text).toContain('Truncated:');
   });
 });
