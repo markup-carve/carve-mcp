@@ -78,26 +78,25 @@ names a configured root. See [Include expansion](development.md#include-expansio
 
 ### Compatibility assessment scope
 
-`carve_check_targets` reports render losses and table-preservation
-diagnostics separately. A target is `lossy` if either assessment finds a change.
-Merged cells and caption associations can therefore require review even when
-the pinned engine returns zero render losses. Table diagnostics name the AST
-node path and affected field.
+`carve_check_targets` renders the source for each target and lints it with
+that target's rules. Each target gets one status:
+
+- `lossy`: the pinned engine reported render losses, such as a merged table
+  cell that the Markdown writer cannot keep.
+- `warning`: no render losses, but lint warnings to resolve before publishing.
+- `compatible`: neither.
+- `unavailable`: the engine has no writer for that target yet.
 
 The response is a version 2 receipt. `source.sha256` identifies the UTF-8
 Carve input, and `versions` names the installed engine and MCP packages. Each
-target retains its status, render losses, preservation findings, and assessment
-scope. Keep this receipt with the converted output when reviewing a decision.
+target keeps its status, warnings, render losses and `assessmentScope`. Keep
+this receipt with the converted output when reviewing a decision.
 
-Each result includes `assessmentScope` and a `preservation` report with
-`complete: false`, checked fields, and unchecked boundaries. A `compatible`
-result means the declared checks found no issue. It does not certify every
-semantic property, host behavior, or source spelling. The PDF profile assesses
-the HTML stage only; it does not check the final PDF.
-
-The server bundles the `table-structure-v1` assessment so these checks work
-with its published, pinned engine. Keep its contract aligned with the
-JavaScript engine's preservation API when extending the checked fields.
+`assessmentScope` says what was checked: only events in the engine's
+render-loss channel, never host behavior. A `compatible` result means these
+checks found no issue. It does not certify every semantic property, host
+behavior or source spelling. The PDF profile assesses the HTML stage only; it
+does not check the final PDF.
 
 ## Resources
 
