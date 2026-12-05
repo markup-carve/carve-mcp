@@ -4,7 +4,22 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 
 fn short_guidance(message: &str) -> String {
-    let one_line = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = message.split_whitespace().collect::<Vec<_>>();
+    let verbs = [
+        "use", "change", "add", "remove", "link", "check", "give", "write", "close", "escape",
+        "replace", "rename", "move", "make", "set", "mark", "wrap", "enable", "disable", "open",
+        "delete", "include", "quote", "separate", "indent", "correct", "specify", "choose",
+    ];
+    let mut start = 0;
+    for (index, word) in words.iter().enumerate() {
+        let token = word
+            .trim_matches(|ch: char| !ch.is_ascii_alphabetic())
+            .to_ascii_lowercase();
+        if verbs.contains(&token.as_str()) {
+            start = index;
+        }
+    }
+    let one_line = words[start..].join(" ");
     let chars = one_line.chars().collect::<Vec<_>>();
     if chars.len() <= 160 {
         return one_line;
@@ -121,5 +136,15 @@ mod tests {
             "message": format!("{}. Change one id.", "x".repeat(200)),
             "line": 1, "column": 1});
         assert!(summarize(&[warning]).contains("Change one id."));
+    }
+
+    #[test]
+    fn keeps_remedy_and_unicode_in_long_reference() {
+        let warning = json!({"rule":"broken-crossref",
+            "message": format!("Cross-reference {} is broken. Link to it with [text](#target).", "😀".repeat(100)),
+            "line": 3, "column": 1});
+        let text = summarize(&[warning]);
+        assert!(text.contains("Link to it with"));
+        assert!(!text.contains('\u{FFFD}'));
     }
 }

@@ -9,8 +9,15 @@ const rules = new Map(catalog.rules.filter((rule) => ['kept', 'new', 'renamed'].
 export const lintRuleNames = [...rules.keys()];
 
 function shortGuidance(message: string): string {
-  const oneLine = message.replace(/\s+/g, ' ');
-  return oneLine.length <= 160 ? oneLine : `${oneLine.slice(0, 76)} ... ${oneLine.slice(-76)}`;
+  const words = message.trim().split(/\s+/);
+  const verbs = new Set(['use', 'change', 'add', 'remove', 'link', 'check', 'give', 'write', 'close', 'escape', 'replace', 'rename', 'move', 'make', 'set', 'mark', 'wrap', 'enable', 'disable', 'open', 'delete', 'include', 'quote', 'separate', 'indent', 'correct', 'specify', 'choose']);
+  let start = 0;
+  for (let index = 0; index < words.length; index++) {
+    if (verbs.has(words[index]!.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, ''))) start = index;
+  }
+  const oneLine = words.slice(start).join(' ');
+  const chars = Array.from(oneLine);
+  return chars.length <= 160 ? oneLine : `${chars.slice(0, 76).join('')} ... ${chars.slice(-76).join('')}`;
 }
 
 export function lintRuleMarkdown(name: string): string | undefined {

@@ -27,4 +27,9 @@ describe('compact lint summary', () => {
     expect(text).toContain('Change one id.');
     expect(text.length).toBeLessThan(4000);
   });
+  it('keeps the remedy and valid Unicode for long references', () => {
+    const text = lintSummary([{ rule: 'broken-crossref', message: `Cross-reference ${'😀'.repeat(100)} is broken. Link to it with [text](#target).`, line: 3, column: 1 }]);
+    expect(text).toContain('Link to it with');
+    expect(text).not.toContain('\uFFFD');
+  });
 });

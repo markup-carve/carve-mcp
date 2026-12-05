@@ -45,6 +45,7 @@ try {
   const reversible=(await call(typescript,'carve_create_reversible_ast_patch',{before:parsed,after})).value;
   const cases=[
     ['carve_lint_summary',{source:'<b>raw</b>\n'}],
+    ['carve_lint_summary',{source:`= Title\n\n</#${'😀'.repeat(100)}>\n`}],
     ['carve_lint',{source}],['carve_diagnose_and_fix',{source}],['carve_format',{source}],
     ...['html','markdown','plain','ansi'].map(target=>['carve_render',{source,target}]),
     ['carve_check_targets',{source,targets:['html','markdown','github','pdf']}],
