@@ -10,6 +10,7 @@ import {
   parse as parseV2,
   parseWithDiagnostics,
   renderWithDiagnostics,
+  renderWithDocumentTransforms,
   stringOffsetOfByte,
   tabsExtensions,
   tabsRenderer,
@@ -22,8 +23,9 @@ import {
   type HeadingIds,
   type IncludeConfig,
   type RenderOptions,
+  type DocumentTransform,
 } from '@markup-carve/carve';
-import { autolink, semanticSpan, wikilinks } from '@markup-carve/carve/extensions';
+import { autolink, citations, imgFence, semanticSpan, wikilinks, type CitationsOptions, type ExtensionBundle } from '@markup-carve/carve/extensions';
 import { registerExports } from '@markup-carve/carve/export';
 import { importDocument as importForeign } from '@markup-carve/carve/import';
 import { upgrade as upgradeV2, type UpgradeResult as UpgradeOutcome } from '@markup-carve/carve/upgrade';
@@ -80,25 +82,31 @@ export function lintDiagnostics(source: string, platforms: readonly LintPlatform
   return lintV2(source, { platforms, ...(includes ? { includes } : {}), ...(upgrade ? { upgrade } : {}) });
 }
 
-export type ExtensionName = 'tabs' | 'autolink' | 'semantic-spans' | 'wikilinks';
+export type ExtensionName = 'tabs' | 'autolink' | 'semantic-spans' | 'wikilinks' | 'citations' | 'imgFence';
 
-export function extensionOptions(names: readonly ExtensionName[] = []): { extensions: ExtensionDefinition[]; renderers: Record<string, ExtensionRenderer> } {
+export function extensionOptions(names: readonly ExtensionName[] = [], citationOptions?: CitationsOptions): { extensions: ExtensionDefinition[]; renderers: Record<string, ExtensionRenderer>; transforms: DocumentTransform[] } {
   const extensions: ExtensionDefinition[] = [];
   const renderers: Record<string, ExtensionRenderer> = {};
+  const transforms: DocumentTransform[] = [];
   if (names.includes('tabs')) { extensions.push(...tabsExtensions); renderers['carve.tabs'] = tabsRenderer; }
   if (names.includes('autolink')) extensions.push(autolink());
-  for (const bundle of [names.includes('semantic-spans') ? semanticSpan() : undefined, names.includes('wikilinks') ? wikilinks() : undefined]) {
-    if (!bundle) continue;
+  const bundles: ExtensionBundle[] = [];
+  if (names.includes('semantic-spans')) bundles.push(semanticSpan());
+  if (names.includes('wikilinks')) bundles.push(wikilinks());
+  if (names.includes('citations')) bundles.push(citations(citationOptions));
+  if (names.includes('imgFence')) bundles.push(imgFence());
+  for (const bundle of bundles) {
     extensions.push(...bundle.extensions);
     Object.assign(renderers, bundle.renderers);
+    if (bundle.transforms) transforms.push(...bundle.transforms);
   }
-  return { extensions, renderers };
+  return { extensions, renderers, transforms };
 }
 
 export interface HtmlResult { html: string; diagnostics: Diagnostic[]; suppressedDiagnostics: number }
 
-export function renderHtml(input: string | DocumentNode, options: RenderOptions): HtmlResult {
-  return renderWithDiagnostics(input, options);
+export function renderHtml(input: string | DocumentNode, options: RenderOptions, transforms: readonly DocumentTransform[] = []): HtmlResult {
+  return transforms.length ? renderWithDocumentTransforms(input, transforms, options) : renderWithDiagnostics(input, options);
 }
 
 /** The writer targets of 0.1 that 0.2 serves through the exports of its writer registry. */
@@ -111,7 +119,7 @@ export function writerAvailable(target: RegistryTarget): boolean {
   return writers.has(REGISTRY_TARGETS[target]);
 }
 
-export function writeTarget(target: RegistryTarget, document: DocumentNode, options: { strictLosses?: boolean; smartTypography?: boolean } = {}) {
+export function writeTarget(target: RegistryTarget, document: DocumentNode, options: { strictLosses?: boolean; smartTypography?: boolean; headingShift?: number; profile?: RenderOptions['profile'] } = {}) {
   const name = REGISTRY_TARGETS[target];
   if (!writers.has(name)) {
     throw new Error(`The ${name} writer is not available yet in Carve 0.2; the engine reserves the target and registers the writer once it is ported.`);

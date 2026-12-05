@@ -4,6 +4,8 @@ import {
   importFormat, lineColumn, stringOffsetOfByte, upgradeSource, toWarning, treeJson, writeCarve, writeTarget,
   type Diagnostic, type DocumentNode, type ExtensionName, type HeadingIds, type LintPlatform, type RegistryTarget, type Warning,
 } from './engine.js';
+import type { CitationsOptions } from '@markup-carve/carve/extensions';
+import type { Profile } from '@markup-carve/carve';
 import { applyAstPatch, createAstPatch, POSITION_KEYS, withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
 import { createSourcePatch } from './source-patch.js';
 import { expandDocument, lintWithIncludes, type IncludedLintWarning, type IncludeReport, type IncludeScope } from './includes.js';
@@ -28,10 +30,13 @@ export type AstJsonDocument = Record<string, unknown> & { type: string; children
 export interface RenderSettings {
   preset?: RenderPreset;
   headingIds?: HeadingIds;
+  headingShift?: number;
+  profile?: Profile;
   strictLosses?: boolean;
   maxRenderLosses?: number;
   smartTypography?: boolean;
   extensions?: ExtensionName[];
+  citationMode?: CitationsOptions['mode'];
   allowRawHtml?: boolean;
   sanitizeUrls?: boolean;
 }
@@ -44,10 +49,11 @@ export interface RenderResult {
   diagnostics: Diagnostic[];
 }
 
-function htmlOptions(settings: RenderSettings) {
-  const { extensions, renderers } = extensionOptions(settings.extensions);
+function htmlOptions(settings: RenderSettings, { extensions, renderers }: ReturnType<typeof extensionOptions>) {
   return {
     headingIds: settings.headingIds ?? (settings.preset === 'portable' ? 'ascii-lower' as const : undefined),
+    ...(settings.headingShift !== undefined ? { headingShift: settings.headingShift } : {}),
+    ...(settings.profile !== undefined ? { profile: settings.profile } : {}),
     strictLosses: settings.strictLosses ?? false,
     ...(settings.smartTypography !== undefined ? { smartTypography: settings.smartTypography } : {}),
     extensions, renderers,
@@ -120,19 +126,24 @@ export function render(source: string, target: RenderTarget, settings: RenderSet
   if (settings.preset === 'static-html' && target !== 'html') {
     throw new Error('The static-html preset is only valid for the HTML target.');
   }
-  const options = htmlOptions(settings);
+  const registration = extensionOptions(settings.extensions, {
+    ...(settings.citationMode ? { mode: settings.citationMode } : {}),
+  });
+  const options = htmlOptions(settings, registration);
   // The expanded tree is rendered as it stands, so an include cannot change
   // meaning on the way back through the source form.
   const expanded = scope ? expandDocument(source, options.extensions, scope) : undefined;
   const includes = expanded ? { includes: expanded.includes } : {};
   if (target === 'html') {
-    const html = renderHtml(expanded?.doc ?? source, options);
+    const html = renderHtml(expanded?.doc ?? source, options, registration.transforms);
     return { ...renderResult(html.html, html.diagnostics, html.suppressedDiagnostics, settings), ...includes };
   }
   const tree = expanded?.doc ?? parseTree(source, { extensions: options.extensions });
   const written = writeTarget(target, tree, {
     strictLosses: options.strictLosses,
     ...(settings.smartTypography !== undefined ? { smartTypography: settings.smartTypography } : {}),
+    ...(settings.profile !== undefined ? { profile: settings.profile } : {}),
+    ...(settings.headingShift !== undefined ? { headingShift: settings.headingShift } : {}),
   });
   return { ...renderResult(written.output, written.diagnostics, 0, settings), ...includes };
 }

@@ -2,6 +2,16 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServer } from './server.js';
 import { DOCUMENT_TOOLS } from './tool-profile.js';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+
+const require = createRequire(import.meta.url);
+const carveCli = join(dirname(require.resolve('@markup-carve/carve/package.json')), 'dist/cli.js');
+
+function cliRender(source: string, flags: string[]): string {
+  return execFileSync(process.execPath, [carveCli, 'render', ...flags], { input: source, encoding: 'utf8' });
+}
 
 describe('MCP server', () => {
   const closeables: Array<{ close(): Promise<void> }> = [];
@@ -63,6 +73,35 @@ describe('MCP server', () => {
     const reversible = await client.callTool({ name: 'carve_create_reversible_ast_patch', arguments: { before, after } });
     const sourceEdit = await client.callTool({ name: 'carve_apply_reversible_ast_patch', arguments: { source: '# Before', patch: reversible.structuredContent } });
     expect(sourceEdit.structuredContent).toMatchObject({ direction: 'forward', source: expect.stringContaining('After'), sourcePatch: { edits: expect.any(Array) } });
+  });
+
+  it.each([
+    { name: 'citations', source: ':cite[doe]\n\n::: bibliography\n:: doe\n: A Book\n:::\n', settings: { extensions: ['citations'], citationMode: 'author-date' }, flags: ['--extensions', '["carve.cite"]', '--extension-options', '{"carve.cite":{"mode":"author-date"}}'] },
+    { name: 'image fence img', source: '```img\n<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>\n```\n', settings: { extensions: ['imgFence'] }, flags: ['--extensions', '["carve.imgFence.img","carve.imgFence.image"]'] },
+    { name: 'image fence image', source: '```image\n<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>\n```\n', settings: { extensions: ['imgFence'] }, flags: ['--extensions', '["carve.imgFence.img","carve.imgFence.image"]'] },
+    { name: 'heading shift', source: '= Title\n', settings: { headingShift: 2 }, flags: ['--heading-shift', '2'] },
+    { name: 'profile', source: '= Title\n\nParagraph.\n', settings: { profile: 'comment' }, flags: ['--profile', 'comment'] },
+  ])('matches carve render for $name', async ({ source, settings, flags }) => {
+    const server = await createServer();
+    const client = new Client({ name: 'test-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    closeables.push(client, server);
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    const rendered = await client.callTool({ name: 'carve_render', arguments: { source, target: 'html', ...settings } });
+    expect(rendered.isError).not.toBe(true);
+    expect((rendered.structuredContent as { value: string }).value).toBe(cliRender(source, flags).replace(/\n$/, ''));
+  });
+
+  it('passes heading shift to Markdown export as carve render does', async () => {
+    const server = await createServer();
+    const client = new Client({ name: 'test-client', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    closeables.push(client, server);
+    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+    const source = '= Title\n';
+    const rendered = await client.callTool({ name: 'carve_render', arguments: { source, target: 'markdown', headingShift: 2 } });
+    expect(rendered.isError).not.toBe(true);
+    expect((rendered.structuredContent as { value: string }).value).toBe(cliRender(source, ['--to', 'markdown', '--heading-shift', '2']));
   });
 
   it('returns every migrate source format through the output schema', async () => {
