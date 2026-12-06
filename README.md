@@ -22,7 +22,3 @@ carve-mcp --help
 - [Documentation index](docs/README.md)
 - [Development](docs/development.md)
 - [Client setup](docs/client-setup.md)
-
-## License
-
-[MIT](LICENSE)
