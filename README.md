@@ -1,5 +1,9 @@
 # Carve MCP server
 
+[![CI](https://img.shields.io/github/actions/workflow/status/markup-carve/carve-mcp/ci.yml?branch=main&label=CI)](https://github.com/markup-carve/carve-mcp/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@markup-carve/carve-mcp)](https://www.npmjs.com/package/@markup-carve/carve-mcp)
+[![License](https://img.shields.io/github/license/markup-carve/carve-mcp)](LICENSE)
+
 MCP server for the Carve parser, linter, formatter, and renderers. The TypeScript and native Rust servers use the released Carve 0.2 engines. File access is enabled only for configured roots. Read the [Carve documentation](https://markup-carve.github.io/carve/) for the language syntax.
 
 `carve_lint_summary` returns a compact, bounded text summary grouped by lint rule. Each group includes a clause, a one-line fix hint, and up to eight `line:column` locations. It reports when further rules are omitted.
