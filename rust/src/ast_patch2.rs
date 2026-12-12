@@ -58,6 +58,42 @@ pub(crate) fn same_ast_except_ids(left: &Value, right: &Value) -> bool {
     semantic_equal_with(left, right, true)
 }
 
+/// Refresh parser-derived fields where a patched node still has the same role.
+pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
+    let mut pending = vec![(reparsed, String::new())];
+    while let Some((source, path)) = pending.pop() {
+        match source {
+            Value::Array(items) => {
+                for (index, child) in items.iter().enumerate() {
+                    pending.push((child, format!("{path}/{index}")));
+                }
+            }
+            Value::Object(fields) => {
+                if let Some(target) = patched.pointer_mut(&path).and_then(Value::as_object_mut) {
+                    if fields.get("type").is_some()
+                        && target.get("type") == fields.get("type")
+                        && target.get("key") == fields.get("key")
+                    {
+                        for key in ["generatedId", "number", "n"] {
+                            if let Some(value) = fields.get(key) {
+                                target.insert(key.into(), value.clone());
+                            } else {
+                                target.remove(key);
+                            }
+                        }
+                    }
+                }
+                for (key, child) in fields {
+                    if key != "pos" && (child.is_object() || child.is_array()) {
+                        pending.push((child, format!("{path}/{}", escaped(key))));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn escaped(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }

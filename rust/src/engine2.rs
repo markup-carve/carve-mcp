@@ -585,9 +585,8 @@ pub(crate) fn reversible_patch(before: &Value, after: &Value) -> Result<Value, S
     )
 }
 
-fn identity_paths(tree: &Value) -> (Vec<(String, String)>, Vec<String>) {
+fn identity_paths(tree: &Value) -> Vec<(String, String)> {
     let mut ids = Vec::new();
-    let mut headings = Vec::new();
     let mut pending = vec![(tree, String::new())];
     while let Some((value, path)) = pending.pop() {
         match value {
@@ -597,10 +596,7 @@ fn identity_paths(tree: &Value) -> (Vec<(String, String)>, Vec<String>) {
                 }
             }
             Value::Object(fields) => {
-                if let Some(kind) = fields.get("type").and_then(Value::as_str) {
-                    if kind == "heading" {
-                        headings.push(path.clone());
-                    }
+                if fields.get("type").and_then(Value::as_str).is_some() {
                     if let Some(id) = fields.get("id").and_then(Value::as_str) {
                         ids.push((path.clone(), id.to_string()));
                     }
@@ -617,14 +613,14 @@ fn identity_paths(tree: &Value) -> (Vec<(String, String)>, Vec<String>) {
             _ => {}
         }
     }
-    (ids, headings)
+    ids
 }
 
 pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, String> {
     validated_tree(ast, "AST")?;
     let mut patched = crate::ast_patch2::apply(ast, operations)?;
     validated_tree(&patched, "Patched AST")?;
-    let (ids, headings) = identity_paths(&patched);
+    let ids = identity_paths(&patched);
     let written = call(json!({"call":"writeWithDiagnostics", "tree":&patched,
         "target":"carve", "options":{}}))?;
     let source = written["output"]
@@ -640,23 +636,7 @@ pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, St
         }
     }
     if changed {
-        for path in headings {
-            if let Some(source_heading) = reparsed
-                .pointer(&path)
-                .filter(|node| node["type"] == "heading")
-            {
-                if let Some(heading) = patched.pointer_mut(&path).and_then(Value::as_object_mut) {
-                    match source_heading.get("generatedId") {
-                        Some(id) => {
-                            heading.insert("generatedId".into(), id.clone());
-                        }
-                        None => {
-                            heading.remove("generatedId");
-                        }
-                    }
-                }
-            }
-        }
+        crate::ast_patch2::restore_derived_fields(&mut patched, &reparsed);
     }
     Ok(json!({"ast":if changed { patched } else { reparsed }, "source":source}))
 }
@@ -781,5 +761,27 @@ mod tests {
             result["ast"]["children"][0]["children"][0]["value"],
             "BodyAfter"
         );
+    }
+
+    #[test]
+    fn patch_refreshes_reference_numbers_with_ids() {
+        let mut ast =
+            parse("[^a]: A\n\n[^b]: B\n\nFirst [^a] and [^b].\n", false).expect("parse fixture");
+        ast["id"] = json!("host-root");
+        let mut children = ast["children"][2]["children"]
+            .as_array()
+            .expect("references")
+            .clone();
+        children.swap(1, 3);
+        let result = apply_patch(
+            &ast,
+            &[json!({"op":"replace", "path":"/children/2/children",
+            "value":children})],
+        )
+        .expect("patch fixture");
+        let refs = &result["ast"]["children"][2]["children"];
+        assert_eq!(result["ast"]["id"], "host-root");
+        assert_eq!(refs[1]["number"], 1);
+        assert_eq!(refs[3]["number"], 2);
     }
 }

@@ -395,6 +395,18 @@ describe('Carve operations', () => {
     expect(result.source).toBe('BodyAfter\n');
     expect(result.ast.children[0]).toMatchObject({ children: [{ type: 'text', value: 'BodyAfter' }] });
   });
+  it('refreshes derived reference numbers when an id-bearing tree reorders references', () => {
+    type ReferenceNode = { type: string; number?: number };
+    type Paragraph = { children: ReferenceNode[] };
+    const ast = parse('[^a]: A\n\n[^b]: B\n\nFirst [^a] and [^b].\n');
+    ast.id = 'host-root';
+    const children = structuredClone((ast.children[2] as Paragraph).children);
+    [children[1], children[3]] = [children[3]!, children[1]!];
+    const result = applyStructuredAstPatch(ast, [{ op: 'replace', path: '/children/2/children', value: children }]);
+    expect(result.ast.id).toBe('host-root');
+    expect((result.ast.children[2] as Paragraph).children.filter((node) => node.type === 'footnote_ref')
+      .map((node) => node.number)).toEqual([1, 2]);
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });

@@ -177,7 +177,6 @@ function withoutPositions(value: unknown): void {
 function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): AstJsonDocument {
   const pending: Array<[object, string]> = [[patched, '']];
   const ids: Array<[string, string]> = [];
-  const headings: string[] = [];
   while (pending.length > 0) {
     const [value, path] = pending.pop()!;
     if (Array.isArray(value)) {
@@ -185,7 +184,6 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
       continue;
     }
     const node = value as Record<string, object | string | number | boolean | null>;
-    if (node.type === 'heading') headings.push(path);
     if (typeof node.type === 'string' && typeof node.id === 'string') ids.push([path, node.id]);
     for (const [key, child] of Object.entries(node)) {
       if (child && typeof child === 'object' && key !== 'pos') pending.push([child, pointer(path, key)]);
@@ -193,13 +191,7 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
   }
   if (ids.length === 0) return reparsed;
   if (!sameAstExceptIds(patched, reparsed)) {
-    for (const path of headings) {
-      const node = valueAtPointer(patched, path) as Record<string, object | string | number | boolean | null>;
-      const output = valueAtPointer(reparsed, path) as typeof node | undefined;
-      if (output?.type !== 'heading') continue;
-      if (Object.hasOwn(output, 'generatedId')) node.generatedId = output.generatedId;
-      else delete node.generatedId;
-    }
+    restoreDerivedFields(patched, reparsed);
     return patched;
   }
   for (const [path, id] of ids) {
@@ -207,6 +199,29 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
     node.id = id;
   }
   return reparsed;
+}
+
+/** Refresh parser-derived fields on nodes that still occupy the same role. */
+function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocument): void {
+  const pending: Array<[object, string]> = [[reparsed, '']];
+  while (pending.length > 0) {
+    const [value, path] = pending.pop()!;
+    if (Array.isArray(value)) {
+      value.forEach((node, index) => pending.push([node, pointer(path, String(index))]));
+      continue;
+    }
+    const source = value as Record<string, object | string | number | boolean | null>;
+    const target = valueAtPointer(patched, path) as typeof source | undefined;
+    if (source.type && target?.type === source.type && target.key === source.key) {
+      for (const key of ['generatedId', 'number', 'n']) {
+        if (Object.hasOwn(source, key)) target[key] = source[key];
+        else delete target[key];
+      }
+    }
+    for (const [key, child] of Object.entries(source)) {
+      if (child && typeof child === 'object' && key !== 'pos') pending.push([child, pointer(path, key)]);
+    }
+  }
 }
 
 /** `carve_parse`: the AST, optionally without positions, refused past the output cap. */
