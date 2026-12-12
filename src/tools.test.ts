@@ -453,6 +453,16 @@ describe('Carve operations', () => {
     expect((result.ast.children[0] as { children: InlineNode[] }).children
       .filter((node) => node.type === 'inline_footnote').map((node) => node.number)).toEqual([1, 2]);
   });
+  it('refreshes resolved table alignment when an id-bearing patch changes a header', () => {
+    const ast = parse('|={>} H |= Q |\n| a | b |\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [{ op: 'replace',
+      path: '/children/0/children/0/children/0/children/0/align', value: 'left' }]);
+    const table = result.ast.children[0] as { columns: Array<{ resolvedAlign?: string }> };
+    expect(result.ast.id).toBe('host-root');
+    expect(table.columns[0].resolvedAlign).toBe('left');
+    expect(table.columns).toEqual((parse(result.source).children[0] as typeof table).columns);
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });

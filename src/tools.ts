@@ -202,6 +202,9 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
   return reparsed;
 }
 
+const SOURCE_DERIVED_KEYS = ['generatedId', 'number', 'n', 'resolvedAlign', 'resolvedValign',
+  'href', 'src', 'display', 'colspan', 'rowspan', 'numberPrefix'] as const;
+
 /** Refresh parser-derived fields on nodes that still occupy the same role. */
 function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocument): void {
   const pending: Array<[object, string]> = [[reparsed, '']];
@@ -226,7 +229,7 @@ function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocumen
         && typeof target.value === 'string' && target.value.trimEnd() === source.value) {
         target.value = source.value;
       }
-      for (const key of ['generatedId', 'number', 'n']) {
+      for (const key of SOURCE_DERIVED_KEYS) {
         if (Object.hasOwn(source, key)) target[key] = source[key];
         else delete target[key];
       }

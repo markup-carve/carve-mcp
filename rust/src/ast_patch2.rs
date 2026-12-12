@@ -7,6 +7,19 @@ use std::collections::HashMap;
 
 const MAX_OPERATIONS: usize = 1_000;
 const MAX_BYTES: usize = 1_000_000;
+const SOURCE_DERIVED_KEYS: [&str; 11] = [
+    "generatedId",
+    "number",
+    "n",
+    "resolvedAlign",
+    "resolvedValign",
+    "href",
+    "src",
+    "display",
+    "colspan",
+    "rowspan",
+    "numberPrefix",
+];
 
 fn metadata(key: &str) -> bool {
     matches!(key, "pos" | "srcByteLength" | "stages")
@@ -157,7 +170,7 @@ pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
                                 }
                             }
                         }
-                        for key in ["generatedId", "number", "n"] {
+                        for key in SOURCE_DERIVED_KEYS {
                             if let Some(value) = fields.get(key) {
                                 target.insert(key.into(), value.clone());
                             } else {

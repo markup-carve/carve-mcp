@@ -92,3 +92,26 @@ fn patch_renumbers_inline_footnotes_after_text_merge() {
     assert_eq!(notes[0]["number"], 1);
     assert_eq!(notes[1]["number"], 2);
 }
+
+#[test]
+fn patch_refreshes_resolved_table_alignment() {
+    let mut ast = parse("|={>} H |= Q |\n| a | b |\n", false).expect("parse fixture");
+    ast["id"] = json!("host-root");
+    let result = apply_patch(
+        &ast,
+        &[json!({"op":"replace",
+        "path":"/children/0/children/0/children/0/children/0/align", "value":"left"})],
+    )
+    .expect("patch fixture");
+    assert_eq!(result["ast"]["id"], "host-root");
+    assert_eq!(
+        result["ast"]["children"][0]["columns"][0]["resolvedAlign"],
+        "left"
+    );
+    let source = result["source"].as_str().expect("written source");
+    let reparsed = parse(source, false).expect("reparse fixture");
+    assert_eq!(
+        result["ast"]["children"][0]["columns"],
+        reparsed["children"][0]["columns"]
+    );
+}
