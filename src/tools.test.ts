@@ -463,6 +463,28 @@ describe('Carve operations', () => {
     expect(table.columns[0].resolvedAlign).toBe('left');
     expect(table.columns).toEqual((parse(result.source).children[0] as typeof table).columns);
   });
+  it('keeps distinct direct link destinations when adjacent text shifts their paths', () => {
+    const ast = parse('A[one](https://one.example)[two](https://two.example)\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [{ op: 'add', path: '/children/0/children/1',
+      value: { type: 'text', value: 'B', id: 'added' } }]);
+    const links = (result.ast.children[0] as { children: Array<{ type: string; href?: string }> })
+      .children.filter((node) => node.type === 'link');
+    expect(links.map((node) => node.href)).toEqual(['https://one.example', 'https://two.example']);
+    expect(result.ast.id).toBe('host-root');
+  });
+  it('refreshes resolved abbreviation and reference-link fields after definition edits', () => {
+    const abbreviation = parse('*[HTML]: HyperText Markup Language\n\nHTML\n');
+    abbreviation.id = 'host-root';
+    const changedAbbreviation = applyStructuredAstPatch(abbreviation, [{ op: 'replace',
+      path: '/children/0/expansion', value: 'New expansion' }]);
+    expect(changedAbbreviation.ast.children[1]).toMatchObject({ children: [{ expansion: 'New expansion' }] });
+    const link = parse('[foo]: https://a.example "Old"\n\n[foo]\n');
+    link.id = 'host-root';
+    const changedLink = applyStructuredAstPatch(link, [{ op: 'replace',
+      path: '/children/0/tooltip', value: 'New' }]);
+    expect(changedLink.ast.children[1]).toMatchObject({ children: [{ tooltip: 'New' }] });
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });

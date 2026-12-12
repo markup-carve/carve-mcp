@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 const MAX_OPERATIONS: usize = 1_000;
 const MAX_BYTES: usize = 1_000_000;
-const SOURCE_DERIVED_KEYS: [&str; 11] = [
+const SOURCE_DERIVED_KEYS: [&str; 13] = [
     "generatedId",
     "number",
     "n",
@@ -19,6 +19,8 @@ const SOURCE_DERIVED_KEYS: [&str; 11] = [
     "colspan",
     "rowspan",
     "numberPrefix",
+    "tooltip",
+    "expansion",
 ];
 
 fn metadata(key: &str) -> bool {
@@ -159,6 +161,9 @@ pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
                     if fields.get("type").is_some()
                         && target.get("type") == fields.get("type")
                         && target.get("key") == fields.get("key")
+                        && (fields.get("key").is_some()
+                            || (fields.get("href") == target.get("href")
+                                && fields.get("src") == target.get("src")))
                     {
                         if fields.get("type").and_then(Value::as_str) == Some("text") {
                             if let (Some(source), Some(before)) = (

@@ -203,7 +203,7 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
 }
 
 const SOURCE_DERIVED_KEYS = ['generatedId', 'number', 'n', 'resolvedAlign', 'resolvedValign',
-  'href', 'src', 'display', 'colspan', 'rowspan', 'numberPrefix'] as const;
+  'href', 'src', 'display', 'colspan', 'rowspan', 'numberPrefix', 'tooltip', 'expansion'] as const;
 
 /** Refresh parser-derived fields on nodes that still occupy the same role. */
 function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocument): void {
@@ -224,7 +224,9 @@ function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocumen
       inlineNumbers.push(typeof source.number === 'number' ? source.number : undefined);
     }
     const target = valueAtPointer(patched, path) as typeof source | undefined;
-    if (source.type && target?.type === source.type && target.key === source.key) {
+    const sameDirectTarget = source.key !== undefined
+      || (source.href === target?.href && source.src === target?.src);
+    if (source.type && target?.type === source.type && target.key === source.key && sameDirectTarget) {
       if (source.type === 'text' && typeof source.value === 'string'
         && typeof target.value === 'string' && target.value.trimEnd() === source.value) {
         target.value = source.value;

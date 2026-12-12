@@ -115,3 +115,60 @@ fn patch_refreshes_resolved_table_alignment() {
         reparsed["children"][0]["columns"]
     );
 }
+
+#[test]
+fn patch_keeps_distinct_direct_link_destinations_after_text_merge() {
+    let mut ast = parse(
+        "A[one](https://one.example)[two](https://two.example)\n",
+        false,
+    )
+    .expect("parse fixture");
+    ast["id"] = json!("host-root");
+    let result = apply_patch(
+        &ast,
+        &[json!({"op":"add", "path":"/children/0/children/1",
+        "value":{"type":"text", "value":"B", "id":"added"}})],
+    )
+    .expect("patch fixture");
+    let links: Vec<_> = result["ast"]["children"][0]["children"]
+        .as_array()
+        .expect("inline nodes")
+        .iter()
+        .filter(|node| node["type"] == "link")
+        .map(|node| node["href"].clone())
+        .collect();
+    assert_eq!(
+        links,
+        vec![json!("https://one.example"), json!("https://two.example")]
+    );
+    assert_eq!(result["ast"]["id"], "host-root");
+}
+
+#[test]
+fn patch_refreshes_definition_resolved_fields() {
+    let mut abbreviation =
+        parse("*[HTML]: HyperText Markup Language\n\nHTML\n", false).expect("parse abbreviation");
+    abbreviation["id"] = json!("host-root");
+    let changed = apply_patch(
+        &abbreviation,
+        &[json!({"op":"replace",
+        "path":"/children/0/expansion", "value":"New expansion"})],
+    )
+    .expect("patch abbreviation");
+    assert_eq!(
+        changed["ast"]["children"][1]["children"][0]["expansion"],
+        "New expansion"
+    );
+    let mut link = parse("[foo]: https://a.example \"Old\"\n\n[foo]\n", false).expect("parse link");
+    link["id"] = json!("host-root");
+    let changed = apply_patch(
+        &link,
+        &[json!({"op":"replace",
+        "path":"/children/0/tooltip", "value":"New"})],
+    )
+    .expect("patch link");
+    assert_eq!(
+        changed["ast"]["children"][1]["children"][0]["tooltip"],
+        "New"
+    );
+}
