@@ -65,3 +65,30 @@ fn patch_keeps_ids_on_canonically_trimmed_text() {
         "Hello"
     );
 }
+
+#[test]
+fn patch_renumbers_inline_footnotes_after_text_merge() {
+    let mut ast = parse("A ^[one] and ^[two].\n", false).expect("parse fixture");
+    ast["id"] = json!("host-root");
+    let mut children = ast["children"][0]["children"]
+        .as_array()
+        .expect("inline notes")
+        .clone();
+    children.swap(1, 3);
+    children.insert(1, json!({"type":"text", "value":"EXTRA "}));
+    let result = apply_patch(
+        &ast,
+        &[json!({"op":"replace", "path":"/children/0/children",
+        "value":children})],
+    )
+    .expect("patch fixture");
+    let notes: Vec<_> = result["ast"]["children"][0]["children"]
+        .as_array()
+        .expect("patched children")
+        .iter()
+        .filter(|node| node["type"] == "inline_footnote")
+        .collect();
+    assert_eq!(result["ast"]["id"], "host-root");
+    assert_eq!(notes[0]["number"], 1);
+    assert_eq!(notes[1]["number"], 2);
+}

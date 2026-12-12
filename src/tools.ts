@@ -206,6 +206,7 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
 function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocument): void {
   const pending: Array<[object, string]> = [[reparsed, '']];
   const referenceNumbers = new Map<string, number | undefined>();
+  const inlineNumbers: Array<number | undefined> = [];
   while (pending.length > 0) {
     const [value, path] = pending.pop()!;
     if (Array.isArray(value)) {
@@ -215,6 +216,9 @@ function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocumen
     const source = value as Record<string, object | string | number | boolean | null>;
     if ((source.type === 'footnote_ref' || source.type === 'citation') && typeof source.key === 'string') {
       referenceNumbers.set(`${source.type}:${source.key}`, typeof source.number === 'number' ? source.number : undefined);
+    }
+    if (source.type === 'inline_footnote') {
+      inlineNumbers.push(typeof source.number === 'number' ? source.number : undefined);
     }
     const target = valueAtPointer(patched, path) as typeof source | undefined;
     if (source.type && target?.type === source.type && target.key === source.key) {
@@ -232,10 +236,16 @@ function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocumen
     }
   }
   const nodes: object[] = [patched];
+  let inlineIndex = 0;
   while (nodes.length > 0) {
     const value = nodes.pop()!;
     if (Array.isArray(value)) { nodes.push(...value); continue; }
     const node = value as Record<string, object | string | number | boolean | null>;
+    if (node.type === 'inline_footnote') {
+      const number = inlineNumbers[inlineIndex++];
+      if (number === undefined) delete node.number;
+      else node.number = number;
+    }
     if ((node.type === 'footnote_ref' || node.type === 'citation') && typeof node.key === 'string') {
       const key = `${node.type}:${node.key}`;
       if (referenceNumbers.has(key)) {

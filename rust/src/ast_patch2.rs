@@ -121,6 +121,7 @@ fn normalize_text(value: &Value, trim_leaf: bool) -> Value {
 pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
     let mut pending = vec![(reparsed, String::new())];
     let mut reference_numbers: HashMap<(String, String), Option<Value>> = HashMap::new();
+    let mut inline_numbers: Vec<Option<Value>> = Vec::new();
     while let Some((source, path)) = pending.pop() {
         match source {
             Value::Array(items) => {
@@ -129,6 +130,9 @@ pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
                 }
             }
             Value::Object(fields) => {
+                if fields.get("type").and_then(Value::as_str) == Some("inline_footnote") {
+                    inline_numbers.push(fields.get("number").cloned());
+                }
                 if let (Some(kind @ ("footnote_ref" | "citation")), Some(key)) = (
                     fields.get("type").and_then(Value::as_str),
                     fields.get("key").and_then(Value::as_str),
@@ -171,18 +175,29 @@ pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
             _ => {}
         }
     }
-    refresh_reference_numbers(patched, &reference_numbers);
+    refresh_reference_numbers(patched, &reference_numbers, &inline_numbers);
 }
 
 fn refresh_reference_numbers(
     patched: &mut Value,
     numbers: &HashMap<(String, String), Option<Value>>,
+    inline_numbers: &[Option<Value>],
 ) {
     let mut pending = vec![patched];
+    let mut inline_index = 0;
     while let Some(node) = pending.pop() {
         match node {
             Value::Array(items) => pending.extend(items.iter_mut()),
             Value::Object(fields) => {
+                if fields.get("type").and_then(Value::as_str) == Some("inline_footnote") {
+                    if let Some(number) = inline_numbers.get(inline_index).and_then(Option::as_ref)
+                    {
+                        fields.insert("number".into(), number.clone());
+                    } else {
+                        fields.remove("number");
+                    }
+                    inline_index += 1;
+                }
                 let identity = fields
                     .get("type")
                     .and_then(Value::as_str)

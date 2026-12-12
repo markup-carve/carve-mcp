@@ -441,6 +441,18 @@ describe('Carve operations', () => {
     expect(result.ast.id).toBe('root-id');
     expect((result.ast.children[0] as IdNode).children![0]).toMatchObject({ id: 'text-id', value: 'Hello' });
   });
+  it('renumbers inline footnotes after a text merge shifts their paths', () => {
+    type InlineNode = { type: string; number?: number; value?: string };
+    const ast = parse('A ^[one] and ^[two].\n');
+    ast.id = 'host-root';
+    const children = structuredClone((ast.children[0] as { children: InlineNode[] }).children);
+    [children[1], children[3]] = [children[3]!, children[1]!];
+    children.splice(1, 0, { type: 'text', value: 'EXTRA ' });
+    const result = applyStructuredAstPatch(ast, [{ op: 'replace', path: '/children/0/children', value: children }]);
+    expect(result.ast.id).toBe('host-root');
+    expect((result.ast.children[0] as { children: InlineNode[] }).children
+      .filter((node) => node.type === 'inline_footnote').map((node) => node.number)).toEqual([1, 2]);
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });
