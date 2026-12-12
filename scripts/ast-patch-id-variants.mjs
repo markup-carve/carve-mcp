@@ -57,6 +57,8 @@ try {
       { op: 'replace', path: `${textPath}/value`, value: `Revised ${index}` },
       { op: 'replace', path: `${textPath}/id`, value: `text-revised-${index}` },
     ];
+    if (index % 7 === 0) operations.push({ op: 'replace',
+      path: `${paths.get('paragraph')}/children/0/value`, value: `Body ${'x'.repeat(index % 7 + 1)}. ` });
     if (index % 5 === 0) operations.push({ op: 'add', path: `${paths.get('heading')}/children/1`,
       value: { type: 'text', value: ' joined', id: `joined-${index}` } });
     const results = await Promise.all(clients.map((client) => call(client, 'carve_apply_ast_patch', { ast, operations })));
@@ -69,6 +71,8 @@ try {
       if (index % 5 === 0) deepStrictEqual(astAt(result.ast, `${paths.get('heading')}/children/1`).id,
         `joined-${index}`, `joined text id at variant ${index}`);
       ok(result.source.includes(`Revised ${index}`), `source at variant ${index}`);
+      if (index % 7 === 0) deepStrictEqual(astAt(result.ast, `${paths.get('paragraph')}/children/0`).value,
+        `Body ${'x'.repeat(index % 7 + 1)}.`, `trimmed text at variant ${index}`);
     }
   }
   console.log('1000 AST patch ID variants passed on packaged Node and native Rust servers.');

@@ -32,10 +32,10 @@ export function sameAstExceptIds<T>(left: T, right: T): boolean {
   return equal(left, right, ignored) || equal(normalizeJoinedText(left), normalizeJoinedText(right), ignored);
 }
 
-/** Writer reparses adjacent text as one node; compare their combined value. */
-function normalizeJoinedText<T>(value: T): T {
+/** Writer merges text and trims trailing text space on a source line. */
+function normalizeJoinedText<T>(value: T, trimLeaf = true): T {
   if (Array.isArray(value)) {
-    const items = value.map((item) => normalizeJoinedText(item));
+    const items = value.map((item) => normalizeJoinedText(item, false));
     const joined: typeof items = [];
     for (const item of items) {
       const current = item as { type?: string; value?: string };
@@ -46,10 +46,17 @@ function normalizeJoinedText<T>(value: T): T {
         previous.value += current.value;
       } else joined.push(item);
     }
+    const last = joined.at(-1) as { type?: string; value?: string } | undefined;
+    if (last?.type === 'text' && typeof last.value === 'string') {
+      last.value = last.value.trimEnd();
+      if (last.value === '') joined.pop();
+    }
     return joined as T;
   }
   if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, normalizeJoinedText(child)])) as T;
+  const node = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, normalizeJoinedText(child)]));
+  if (trimLeaf && node.type === 'text' && typeof node.value === 'string') node.value = node.value.trimEnd();
+  return node as T;
 }
 
 /** Strip positions and parse metadata from a copy of `value`. */

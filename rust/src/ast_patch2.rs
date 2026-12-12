@@ -66,10 +66,14 @@ pub(crate) fn same_ast_except_ids(left: &Value, right: &Value) -> bool {
 
 /// Writer reparses adjacent text as one node; compare their combined value.
 fn normalize_joined_text(value: &Value) -> Value {
+    normalize_text(value, true)
+}
+
+fn normalize_text(value: &Value, trim_leaf: bool) -> Value {
     match value {
         Value::Array(items) => {
             let mut joined: Vec<Value> = Vec::new();
-            for item in items.iter().map(normalize_joined_text) {
+            for item in items.iter().map(|item| normalize_text(item, false)) {
                 if item["type"] == "text" && item["value"] == "" {
                     continue;
                 }
@@ -85,14 +89,30 @@ fn normalize_joined_text(value: &Value) -> Value {
                 }
                 joined.push(item);
             }
+            if let Some(last) = joined.last_mut().filter(|last| last["type"] == "text") {
+                if let Some(text) = last["value"].as_str() {
+                    last["value"] = json!(text.trim_end());
+                }
+                if last["value"] == "" {
+                    joined.pop();
+                }
+            }
             Value::Array(joined)
         }
-        Value::Object(fields) => Value::Object(
-            fields
-                .iter()
-                .map(|(key, item)| (key.clone(), normalize_joined_text(item)))
-                .collect(),
-        ),
+        Value::Object(fields) => {
+            let mut node = Value::Object(
+                fields
+                    .iter()
+                    .map(|(key, item)| (key.clone(), normalize_text(item, true)))
+                    .collect(),
+            );
+            if trim_leaf && node["type"] == "text" {
+                if let Some(text) = node["value"].as_str() {
+                    node["value"] = json!(text.trim_end());
+                }
+            }
+            node
+        }
         _ => value.clone(),
     }
 }
@@ -123,6 +143,16 @@ pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
                         && target.get("type") == fields.get("type")
                         && target.get("key") == fields.get("key")
                     {
+                        if fields.get("type").and_then(Value::as_str) == Some("text") {
+                            if let (Some(source), Some(before)) = (
+                                fields.get("value").and_then(Value::as_str),
+                                target.get("value").and_then(Value::as_str),
+                            ) {
+                                if before.trim_end() == source {
+                                    target.insert("value".into(), json!(source));
+                                }
+                            }
+                        }
                         for key in ["generatedId", "number", "n"] {
                             if let Some(value) = fields.get(key) {
                                 target.insert(key.into(), value.clone());

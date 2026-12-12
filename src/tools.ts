@@ -218,6 +218,10 @@ function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocumen
     }
     const target = valueAtPointer(patched, path) as typeof source | undefined;
     if (source.type && target?.type === source.type && target.key === source.key) {
+      if (source.type === 'text' && typeof source.value === 'string'
+        && typeof target.value === 'string' && target.value.trimEnd() === source.value) {
+        target.value = source.value;
+      }
       for (const key of ['generatedId', 'number', 'n']) {
         if (Object.hasOwn(source, key)) target[key] = source[key];
         else delete target[key];

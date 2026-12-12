@@ -45,3 +45,23 @@ fn patch_renumbers_references_after_text_merge() {
     assert_eq!(references[0]["number"], 1);
     assert_eq!(references[1]["number"], 2);
 }
+
+#[test]
+fn patch_keeps_ids_on_canonically_trimmed_text() {
+    let mut ast = parse("Hello\n", false).expect("parse fixture");
+    ast["id"] = json!("root-id");
+    ast["children"][0]["children"][0]["id"] = json!("text-id");
+    let result = apply_patch(
+        &ast,
+        &[json!({"op":"replace",
+        "path":"/children/0/children/0/value", "value":"Hello "})],
+    )
+    .expect("patch fixture");
+    assert_eq!(result["source"], "Hello\n");
+    assert_eq!(result["ast"]["id"], "root-id");
+    assert_eq!(result["ast"]["children"][0]["children"][0]["id"], "text-id");
+    assert_eq!(
+        result["ast"]["children"][0]["children"][0]["value"],
+        "Hello"
+    );
+}
