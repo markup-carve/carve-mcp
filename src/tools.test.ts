@@ -3,7 +3,7 @@ import { ENGINE_VERSION as LIB_VERSION } from './engine.js';
 import { createRequire } from 'node:module';
 import { sha256Text } from './blocks.js';
 const { version: mcpVersion } = createRequire(import.meta.url)('../package.json') as { version: string };
-import { applyReversibleStructuredAstPatch, applyStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, format, lint, MAX_AST_PATCH_OPERATIONS, MAX_SEMANTIC_EDIT_STEPS, MAX_SOURCE_BYTES, migrate, parse, planSemanticAstEdit, render, selectAstNodes, upgrade, validateSource } from './tools.js';
+import { applyReversibleStructuredAstPatch, applyStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, format, lint, MAX_AST_PATCH_OPERATIONS, MAX_SEMANTIC_EDIT_STEPS, MAX_SOURCE_BYTES, migrate, parse, parseForTool, planSemanticAstEdit, render, selectAstNodes, upgrade, validateSource } from './tools.js';
 import { diagnoseAndFix } from './diagnostics.js';
 import { compatibilityMatrix } from './compatibility.js';
 
@@ -336,6 +336,199 @@ describe('Carve operations', () => {
     const applied = applyStructuredAstPatch(before, [{ op: 'replace', path: '/children/0/children/0/value', value: 'New' }]);
     expect(applied.source).toBe('= New\n');
     expect(applied.ast.children[0]).toMatchObject({ type: 'heading', generatedId: 'New' });
+  });
+  it('keeps core AST ids on several node kinds through a patch', () => {
+    type IdNode = { id?: string; children?: IdNode[] };
+    const child = (node: IdNode, index: number) => node.children![index]!;
+    const ast = parse('= Title\n\nBody text.\n\n- item\n\n|= Head |= Qty |\n| Cell | 2 |\n');
+    const nodes = ast.children as IdNode[];
+    const [heading, paragraph, list, table] = nodes;
+    const item = child(list!, 0);
+    const cell = child(child(child(table!, 0), 0), 0);
+    const text = child(paragraph!, 0);
+    for (const [node, id] of [[heading!, 'heading-1'], [paragraph!, 'paragraph-1'], [item, 'item-1'], [cell, 'cell-1'], [text, 'text-1']] as const) node.id = id;
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'replace', path: '/children/1/children/0/value', value: 'Changed text.' },
+      { op: 'replace', path: '/children/1/children/0/id', value: 'text-2' },
+    ]);
+    const ids = (tree: typeof ast) => {
+      const current = tree.children as IdNode[];
+      return [current[0]!.id, current[1]!.id, child(current[1]!, 0).id,
+        child(current[2]!, 0).id, child(child(child(current[3]!, 0), 0), 0).id];
+    };
+    expect(ids(result.ast)).toEqual(['heading-1', 'paragraph-1', 'text-2', 'item-1', 'cell-1']);
+    expect(ids(ast)).toEqual(['heading-1', 'paragraph-1', 'text-1', 'item-1', 'cell-1']);
+    expect(result.source).toContain('Changed text.');
+  });
+  it('keeps both text ids when source writing joins adjacent nodes', () => {
+    type IdNode = { id?: string; generatedId?: string; children?: IdNode[] };
+    const ast = parse('= Before\n');
+    const heading = ast.children[0] as IdNode;
+    heading.id = 'heading-1';
+    heading.children![0]!.id = 'original';
+    const result = applyStructuredAstPatch(ast, [{
+      op: 'add', path: '/children/0/children/1', value: { type: 'text', value: 'After', id: 'added' },
+    }]);
+    const returned = result.ast.children[0] as IdNode;
+    expect(result.source).toBe('= BeforeAfter\n');
+    expect(returned).toMatchObject({ id: 'heading-1', generatedId: 'BeforeAfter' });
+    expect(returned.children!.map((node) => node.id)).toEqual(['original', 'added']);
+  });
+  it('does not move an id to a sibling when writing drops its empty node', () => {
+    type IdNode = { id?: string; generatedId?: string; children?: IdNode[] };
+    const ast = parse('= Before\n');
+    (ast.children[0] as IdNode).children![0]!.id = 'original';
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'replace', path: '/children/0/children/0/value', value: '' },
+      { op: 'add', path: '/children/0/children/1', value: { type: 'text', value: 'After' } },
+    ]);
+    const returned = result.ast.children[0] as IdNode;
+    expect(result.source).toBe('= After\n');
+    expect(returned.generatedId).toBe('After');
+    expect(returned.children!.map((node) => node.id)).toEqual(['original', undefined]);
+  });
+  it('returns the canonical reparse when joined text nodes have no ids', () => {
+    const ast = parse('Body\n');
+    const result = applyStructuredAstPatch(ast, [{
+      op: 'add', path: '/children/0/children/1', value: { type: 'text', value: 'After' },
+    }]);
+    expect(result.source).toBe('BodyAfter\n');
+    expect(result.ast.children[0]).toMatchObject({ children: [{ type: 'text', value: 'BodyAfter' }] });
+  });
+  it('refreshes derived reference numbers when an id-bearing tree reorders references', () => {
+    type ReferenceNode = { type: string; number?: number };
+    type Paragraph = { children: ReferenceNode[] };
+    const ast = parse('[^a]: A\n\n[^b]: B\n\nFirst [^a] and [^b].\n');
+    ast.id = 'host-root';
+    const children = structuredClone((ast.children[2] as Paragraph).children);
+    [children[1], children[3]] = [children[3]!, children[1]!];
+    const result = applyStructuredAstPatch(ast, [{ op: 'replace', path: '/children/2/children', value: children }]);
+    expect(result.ast.id).toBe('host-root');
+    expect((result.ast.children[2] as Paragraph).children.filter((node) => node.type === 'footnote_ref')
+      .map((node) => node.number)).toEqual([1, 2]);
+  });
+  it('keeps canonical merged children when only the parent has an id', () => {
+    const ast = parse('A *bold* word.\n');
+    (ast.children[0] as { id?: string }).id = 'paragraph-id';
+    const result = applyStructuredAstPatch(ast, [{ op: 'remove', path: '/children/0/children/1' }]);
+    expect(result.source).toBe('A  word.\n');
+    expect(result.ast.children[0]).toMatchObject({
+      id: 'paragraph-id', children: [{ type: 'text', value: 'A  word.' }],
+    });
+  });
+  it('renumbers references after a text merge shifts their paths', () => {
+    type ReferenceNode = { type: string; number?: number; value?: string };
+    type Paragraph = { children: ReferenceNode[] };
+    const ast = parse('[^a]: A\n\n[^b]: B\n\nFirst [^a] and [^b].\n');
+    ast.id = 'host-root';
+    const children = structuredClone((ast.children[2] as Paragraph).children);
+    [children[1], children[3]] = [children[3]!, children[1]!];
+    children.splice(1, 0, { type: 'text', value: 'EXTRA ' });
+    const result = applyStructuredAstPatch(ast, [{ op: 'replace', path: '/children/2/children', value: children }]);
+    expect(result.ast.id).toBe('host-root');
+    expect((result.ast.children[2] as Paragraph).children.filter((node) => node.type === 'footnote_ref')
+      .map((node) => node.number)).toEqual([1, 2]);
+  });
+  it('keeps ids on canonically trimmed text', () => {
+    type IdNode = { id?: string; children?: IdNode[]; value?: string };
+    const ast = parse('Hello\n');
+    ast.id = 'root-id';
+    (ast.children[0] as IdNode).children![0]!.id = 'text-id';
+    const result = applyStructuredAstPatch(ast, [{
+      op: 'replace', path: '/children/0/children/0/value', value: 'Hello ',
+    }]);
+    expect(result.source).toBe('Hello\n');
+    expect(result.ast.id).toBe('root-id');
+    expect((result.ast.children[0] as IdNode).children![0]).toMatchObject({ id: 'text-id', value: 'Hello' });
+  });
+  it('renumbers inline footnotes after a text merge shifts their paths', () => {
+    type InlineNode = { type: string; number?: number; value?: string };
+    const ast = parse('A ^[one] and ^[two].\n');
+    ast.id = 'host-root';
+    const children = structuredClone((ast.children[0] as { children: InlineNode[] }).children);
+    [children[1], children[3]] = [children[3]!, children[1]!];
+    children.splice(1, 0, { type: 'text', value: 'EXTRA ' });
+    const result = applyStructuredAstPatch(ast, [{ op: 'replace', path: '/children/0/children', value: children }]);
+    expect(result.ast.id).toBe('host-root');
+    expect((result.ast.children[0] as { children: InlineNode[] }).children
+      .filter((node) => node.type === 'inline_footnote').map((node) => node.number)).toEqual([1, 2]);
+  });
+  it('refreshes resolved table alignment when an id-bearing patch changes a header', () => {
+    const ast = parse('|={>} H |= Q |\n| a | b |\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [{ op: 'replace',
+      path: '/children/0/children/0/children/0/children/0/align', value: 'left' }]);
+    const table = result.ast.children[0] as { columns: Array<{ resolvedAlign?: string }> };
+    expect(result.ast.id).toBe('host-root');
+    expect(table.columns[0].resolvedAlign).toBe('left');
+    expect(table.columns).toEqual((parse(result.source).children[0] as typeof table).columns);
+  });
+  it('keeps distinct direct link destinations when adjacent text shifts their paths', () => {
+    const ast = parse('A[one](https://one.example)[two](https://two.example)\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [{ op: 'add', path: '/children/0/children/1',
+      value: { type: 'text', value: 'B', id: 'added' } }]);
+    const links = (result.ast.children[0] as { children: Array<{ type: string; href?: string }> })
+      .children.filter((node) => node.type === 'link');
+    expect(links.map((node) => node.href)).toEqual(['https://one.example', 'https://two.example']);
+    expect(result.ast.id).toBe('host-root');
+  });
+  it('refreshes resolved abbreviation and reference-link fields after definition edits', () => {
+    const abbreviation = parse('*[HTML]: HyperText Markup Language\n\nHTML\n');
+    abbreviation.id = 'host-root';
+    const changedAbbreviation = applyStructuredAstPatch(abbreviation, [{ op: 'replace',
+      path: '/children/0/expansion', value: 'New expansion' }]);
+    expect(changedAbbreviation.ast.children[1]).toMatchObject({ children: [{ expansion: 'New expansion' }] });
+    const link = parse('[foo]: https://a.example "Old"\n\n[foo]\n');
+    link.id = 'host-root';
+    const changedLink = applyStructuredAstPatch(link, [{ op: 'replace',
+      path: '/children/0/tooltip', value: 'New' }]);
+    expect(changedLink.ast.children[1]).toMatchObject({ children: [{ tooltip: 'New' }] });
+  });
+  it('refreshes keyed uses when adjacent text shifts their paths', () => {
+    const ast = parse('*[HTML]: Old\n\nA HTML.\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'replace', path: '/children/0/expansion', value: 'New' },
+      { op: 'add', path: '/children/1/children/0', value: { type: 'text', value: 'B' } },
+    ]);
+    const use = (result.ast.children[1] as { children: Array<{ type: string; expansion?: string }> })
+      .children.find((node) => node.type === 'abbreviation');
+    expect(use?.expansion).toBe('New');
+    expect(result.ast.id).toBe('host-root');
+  });
+  it('refreshes caption numbers when adjacent text shifts their paths', () => {
+    const ast = parse('![i](a.png)\n^ Figure #: cap\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'add', path: '/children/0/caption/children/0/children/1', value: { type: 'text', value: 'Extra ' } },
+      { op: 'replace', path: '/children/0/caption/children/0/children/2/n', value: 99 },
+    ]);
+    const caption = (result.ast.children[0] as { caption: { children: Array<{ children: Array<{ n?: number }> }> } }).caption;
+    expect(caption.children[0]!.children[2]!.n).toBe(1);
+    expect(result.ast.id).toBe('host-root');
+  });
+  it('trims a retained terminal text fragment after the writer joins it', () => {
+    const ast = parse('A\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [{ op: 'add', path: '/children/0/children/1',
+      value: { type: 'text', value: 'B ', id: 'added' } }]);
+    expect(result.source).toBe('AB\n');
+    expect(result.ast.children[0]).toMatchObject({ children: [
+      { type: 'text', value: 'A' }, { type: 'text', value: 'B', id: 'added' },
+    ] });
+  });
+  it('canonicalizes an unrelated id-free paragraph after a joined heading edit', () => {
+    const ast = parse('= Before\n\nA *bold* word.\n');
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'add', path: '/children/0/children/1', value: { type: 'text', value: ' After', id: 'added' } },
+      { op: 'remove', path: '/children/1/children/1' },
+    ]);
+    expect(result.ast.children[0]).toMatchObject({ children: [
+      { type: 'text', value: 'Before' }, { type: 'text', value: ' After', id: 'added' },
+    ] });
+    expect(result.ast.children[1]).toMatchObject({ children: [{ type: 'text', value: 'A  word.' }] });
+    expect(result.ast.children[1]).toEqual(parseForTool(result.source, undefined, false).children[1]);
   });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');

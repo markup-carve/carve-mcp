@@ -6,7 +6,9 @@ import {
 } from './engine.js';
 import type { CitationsOptions } from '@markup-carve/carve/extensions';
 import type { Profile } from '@markup-carve/carve';
-import { applyAstPatch, createAstPatch, POSITION_KEYS, withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
+import { applyAstPatch, createAstPatch, POSITION_KEYS, sameAstExceptIds, SOURCE_DERIVED_KEYS,
+  canonicalizeIdFreeSubtrees, refreshCaptionNumbers, refreshKeyedFields, reconcileTerminalText,
+  withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
 import { createSourcePatch } from './source-patch.js';
 import { expandDocument, lintWithIncludes, type IncludedLintWarning, type IncludeReport, type IncludeScope } from './includes.js';
 
@@ -25,7 +27,7 @@ export type RenderTarget = 'html' | RegistryTarget;
 export type SourceFormat = 'html' | 'markdown' | 'gfm' | 'djot' | 'bbcode';
 export type RenderPreset = 'default' | 'portable' | 'static-html';
 export type { ExtensionName };
-/** A tree of contract 2.0 as JSON. */
+/** A tree of contract 3.0 as JSON. */
 export type AstJsonDocument = Record<string, unknown> & { type: string; children: unknown[] };
 export interface RenderSettings {
   preset?: RenderPreset;
@@ -171,6 +173,97 @@ function withoutPositions(value: unknown): void {
     if (record.pos && typeof record.pos === 'object') delete record.pos;
     for (const child of Object.values(record)) if (child && typeof child === 'object') pending.push(child);
   }
+}
+
+/** Restore host supplied ids after writing source, retaining nodes a reparse merges. */
+function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): AstJsonDocument {
+  const pending: Array<[object, string]> = [[patched, '']];
+  const ids: Array<[string, string]> = [];
+  while (pending.length > 0) {
+    const [value, path] = pending.pop()!;
+    if (Array.isArray(value)) {
+      value.forEach((node, index) => pending.push([node, pointer(path, String(index))]));
+      continue;
+    }
+    const node = value as Record<string, object | string | number | boolean | null>;
+    if (typeof node.type === 'string' && typeof node.id === 'string') ids.push([path, node.id]);
+    for (const [key, child] of Object.entries(node)) {
+      if (child && typeof child === 'object' && key !== 'pos') pending.push([child, pointer(path, key)]);
+    }
+  }
+  if (ids.length === 0) return reparsed;
+  const unmatchedId = ids.some(([path]) => !sameAstExceptIds(valueAtPointer(patched, path), valueAtPointer(reparsed, path)));
+  if (unmatchedId || !sameAstExceptIds(patched, reparsed)) {
+    canonicalizeIdFreeSubtrees(patched, reparsed);
+    restoreDerivedFields(patched, reparsed);
+    return patched;
+  }
+  for (const [path, id] of ids) {
+    const node = valueAtPointer(reparsed, path) as Record<string, object | string | number | boolean | null>;
+    node.id = id;
+  }
+  return reparsed;
+}
+
+/** Refresh parser-derived fields on nodes that still occupy the same role. */
+function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocument): void {
+  const pending: Array<[object, string]> = [[reparsed, '']];
+  const referenceNumbers = new Map<string, number | undefined>();
+  const inlineNumbers: Array<number | undefined> = [];
+  while (pending.length > 0) {
+    const [value, path] = pending.pop()!;
+    if (Array.isArray(value)) {
+      value.forEach((node, index) => pending.push([node, pointer(path, String(index))]));
+      continue;
+    }
+    const source = value as Record<string, object | string | number | boolean | null>;
+    if ((source.type === 'footnote_ref' || source.type === 'citation') && typeof source.key === 'string') {
+      referenceNumbers.set(`${source.type}:${source.key}`, typeof source.number === 'number' ? source.number : undefined);
+    }
+    if (source.type === 'inline_footnote') {
+      inlineNumbers.push(typeof source.number === 'number' ? source.number : undefined);
+    }
+    const target = valueAtPointer(patched, path) as typeof source | undefined;
+    const sameDirectTarget = source.key !== undefined
+      || (source.href === target?.href && source.src === target?.src);
+    if (source.type && target?.type === source.type && target.key === source.key && sameDirectTarget) {
+      if (source.type === 'text' && typeof source.value === 'string'
+        && typeof target.value === 'string' && target.value.trimEnd() === source.value) {
+        target.value = source.value;
+      }
+      for (const key of SOURCE_DERIVED_KEYS) {
+        if (Object.hasOwn(source, key)) target[key] = source[key];
+        else delete target[key];
+      }
+    }
+    for (const [key, child] of Object.entries(source)) {
+      if (child && typeof child === 'object' && key !== 'pos') pending.push([child, pointer(path, key)]);
+    }
+  }
+  const nodes: object[] = [patched];
+  let inlineIndex = 0;
+  while (nodes.length > 0) {
+    const value = nodes.pop()!;
+    if (Array.isArray(value)) { nodes.push(...value); continue; }
+    const node = value as Record<string, object | string | number | boolean | null>;
+    if (node.type === 'inline_footnote') {
+      const number = inlineNumbers[inlineIndex++];
+      if (number === undefined) delete node.number;
+      else node.number = number;
+    }
+    if ((node.type === 'footnote_ref' || node.type === 'citation') && typeof node.key === 'string') {
+      const key = `${node.type}:${node.key}`;
+      if (referenceNumbers.has(key)) {
+        const number = referenceNumbers.get(key);
+        if (number === undefined) delete node.number;
+        else node.number = number;
+      }
+    }
+    for (const child of Object.values(node)) if (child && typeof child === 'object') nodes.push(child);
+  }
+  refreshKeyedFields(patched, reparsed);
+  refreshCaptionNumbers(patched, reparsed);
+  reconcileTerminalText(patched, reparsed);
 }
 
 /** `carve_parse`: the AST, optionally without positions, refused past the output cap. */
@@ -614,7 +707,9 @@ export function applyStructuredAstPatch(ast: unknown, operations: unknown[]) {
   assertWriterDepth(patched);
   const source = writeCarve(patched as unknown as DocumentNode);
   // Derived fields such as generatedId follow the written source, not the stale values a patch left behind.
-  return { ast: stripPositions(treeJson(parseTree(source))) as unknown as typeof patched, source };
+  const reparsed = stripPositions(treeJson(parseTree(source)));
+  const withIds = restoreNodeIds(patched, reparsed as AstJsonDocument);
+  return { ast: withIds, source };
 }
 
 function validateReversiblePatch(value: unknown): ReversibleStructuredAstPatch {

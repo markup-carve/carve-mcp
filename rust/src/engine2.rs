@@ -585,16 +585,69 @@ pub(crate) fn reversible_patch(before: &Value, after: &Value) -> Result<Value, S
     )
 }
 
+fn identity_paths(tree: &Value) -> Vec<(String, String)> {
+    let mut ids = Vec::new();
+    let mut pending = vec![(tree, String::new())];
+    while let Some((value, path)) = pending.pop() {
+        match value {
+            Value::Array(items) => {
+                for (index, child) in items.iter().enumerate() {
+                    pending.push((child, format!("{path}/{index}")));
+                }
+            }
+            Value::Object(fields) => {
+                if fields.get("type").and_then(Value::as_str).is_some() {
+                    if let Some(id) = fields.get("id").and_then(Value::as_str) {
+                        ids.push((path.clone(), id.to_string()));
+                    }
+                }
+                for (key, child) in fields {
+                    if key != "pos" && (child.is_object() || child.is_array()) {
+                        pending.push((
+                            child,
+                            format!("{path}/{}", key.replace('~', "~0").replace('/', "~1")),
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    ids
+}
+
 pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, String> {
     validated_tree(ast, "AST")?;
-    let patched = crate::ast_patch2::apply(ast, operations)?;
+    let mut patched = crate::ast_patch2::apply(ast, operations)?;
     validated_tree(&patched, "Patched AST")?;
-    let written = write(patched, "carve", json!({}))?;
+    let ids = identity_paths(&patched);
+    let written = call(json!({"call":"writeWithDiagnostics", "tree":&patched,
+        "target":"carve", "options":{}}))?;
     let source = written["output"]
         .as_str()
         .ok_or("Carve writer returned no source")?;
-    let reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
-    Ok(json!({"ast":reparsed, "source":source}))
+    let mut reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
+    let changed = !ids.is_empty()
+        && (!crate::ast_patch2::same_ast_except_ids(&patched, &reparsed)
+            || ids.iter().any(
+                |(path, _)| match (patched.pointer(path), reparsed.pointer(path)) {
+                    (Some(before), Some(after)) => {
+                        !crate::ast_patch2::same_ast_except_ids(before, after)
+                    }
+                    _ => true,
+                },
+            ));
+    if !changed {
+        for (path, id) in ids {
+            if let Some(output) = reparsed.pointer_mut(&path).and_then(Value::as_object_mut) {
+                output.insert("id".into(), json!(id));
+            }
+        }
+    } else {
+        crate::ast_patch2::canonicalize_id_free_subtrees(&mut patched, &reparsed);
+        crate::ast_patch2::restore_derived_fields(&mut patched, &reparsed);
+    }
+    Ok(json!({"ast":if changed { patched } else { reparsed }, "source":source}))
 }
 
 #[cfg(test)]
@@ -611,4 +664,137 @@ mod tests {
             "<section id=\"Title\">\n  <h1>Title</h1>\n</section>"
         );
     }
+
+    #[test]
+    fn patch_keeps_core_ids_on_nested_node_kinds() {
+        let mut ast = parse(
+            "= Title\n\nBody text.\n\n- item\n\n|= Head |= Qty |\n| Cell | 2 |\n",
+            false,
+        )
+        .expect("parse fixture");
+        let paths = [
+            ("/children/0", "heading-1"),
+            ("/children/1", "paragraph-1"),
+            ("/children/1/children/0", "text-1"),
+            ("/children/2/children/0", "item-1"),
+            ("/children/3/children/0/children/0/children/0", "cell-1"),
+        ];
+        for (path, id) in paths {
+            ast.pointer_mut(path).expect("fixture node")["id"] = json!(id);
+        }
+        let result = apply_patch(&ast, &[
+            json!({"op":"replace","path":"/children/1/children/0/value","value":"Changed text."}),
+            json!({"op":"replace","path":"/children/1/children/0/id","value":"text-2"}),
+        ]).expect("patch fixture");
+        for (path, id) in paths {
+            let expected = if id == "text-1" { "text-2" } else { id };
+            assert_eq!(
+                result["ast"].pointer(&format!("{path}/id")),
+                Some(&json!(expected))
+            );
+            assert_eq!(ast.pointer(&format!("{path}/id")), Some(&json!(id)));
+        }
+        assert!(
+            result["source"]
+                .as_str()
+                .expect("source")
+                .contains("Changed text.")
+        );
+    }
+
+    #[test]
+    fn patch_keeps_ids_when_adjacent_text_merges_on_write() {
+        let mut ast = parse("= Before\n", false).expect("parse fixture");
+        ast["children"][0]["id"] = json!("heading-1");
+        ast["children"][0]["children"][0]["id"] = json!("original");
+        let result = apply_patch(
+            &ast,
+            &[json!({"op":"add", "path":"/children/0/children/1",
+            "value":{"type":"text", "value":"After", "id":"added"}})],
+        )
+        .expect("patch fixture");
+        assert_eq!(result["source"], "= BeforeAfter\n");
+        assert_eq!(result["ast"]["children"][0]["generatedId"], "BeforeAfter");
+        assert_eq!(result["ast"]["children"][0]["id"], "heading-1");
+        assert_eq!(
+            result["ast"]["children"][0]["children"][0]["id"],
+            "original"
+        );
+        assert_eq!(result["ast"]["children"][0]["children"][1]["id"], "added");
+    }
+
+    #[test]
+    fn patch_does_not_move_id_to_sibling_when_empty_node_drops() {
+        let mut ast = parse("= Before\n", false).expect("parse fixture");
+        ast["children"][0]["children"][0]["id"] = json!("original");
+        let result = apply_patch(
+            &ast,
+            &[
+                json!({"op":"replace", "path":"/children/0/children/0/value", "value":""}),
+                json!({"op":"add", "path":"/children/0/children/1",
+                "value":{"type":"text", "value":"After"}}),
+            ],
+        )
+        .expect("patch fixture");
+        assert_eq!(result["source"], "= After\n");
+        assert_eq!(result["ast"]["children"][0]["generatedId"], "After");
+        assert_eq!(
+            result["ast"]["children"][0]["children"][0]["id"],
+            "original"
+        );
+        assert!(
+            result["ast"]["children"][0]["children"][1]
+                .get("id")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn patch_returns_canonical_reparse_without_ids() {
+        let ast = parse("Body\n", false).expect("parse fixture");
+        let result = apply_patch(
+            &ast,
+            &[json!({"op":"add", "path":"/children/0/children/1",
+                "value":{"type":"text", "value":"After"}})],
+        )
+        .expect("patch fixture");
+        assert_eq!(result["source"], "BodyAfter\n");
+        assert_eq!(
+            result["ast"]["children"][0]["children"]
+                .as_array()
+                .expect("text nodes")
+                .len(),
+            1
+        );
+        assert_eq!(
+            result["ast"]["children"][0]["children"][0]["value"],
+            "BodyAfter"
+        );
+    }
+
+    #[test]
+    fn patch_refreshes_reference_numbers_with_ids() {
+        let mut ast =
+            parse("[^a]: A\n\n[^b]: B\n\nFirst [^a] and [^b].\n", false).expect("parse fixture");
+        ast["id"] = json!("host-root");
+        let mut children = ast["children"][2]["children"]
+            .as_array()
+            .expect("references")
+            .clone();
+        children.swap(1, 3);
+        let result = apply_patch(
+            &ast,
+            &[json!({"op":"replace", "path":"/children/2/children",
+            "value":children})],
+        )
+        .expect("patch fixture");
+        let refs = &result["ast"]["children"][2]["children"];
+        assert_eq!(result["ast"]["id"], "host-root");
+        assert_eq!(refs[1]["number"], 1);
+        assert_eq!(refs[3]["number"], 2);
+    }
 }
+
+#[cfg(test)]
+#[path = "engine2_patch_identity_test.rs"]
+mod identity_test;

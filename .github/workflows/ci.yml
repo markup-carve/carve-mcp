@@ -63,6 +63,7 @@ jobs:
       # commit is allowed here and refused only at publish time.
       - run: npm run check:rust-resources
       - run: npm run test:rust-conformance
+      - run: node scripts/ast-patch-id-variants.mjs
 
   # Release builds of the shipped targets. The `rust` job already compiles and
   # tests the crate on every pull request, so these run after merge (and on

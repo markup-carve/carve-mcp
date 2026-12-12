@@ -1,5 +1,5 @@
 /**
- * JSON patch operations over a tree of contract 2.0.
+ * JSON patch operations over a tree of contract 3.0.
  *
  * Carve 0.2 has no AST diff or patch call, so the server keeps its own subset
  * of RFC 6902 (`add`, `remove`, `replace`). Source positions (`pos`) and the
@@ -10,20 +10,190 @@ export interface AstPatchOperation { op: 'add' | 'remove' | 'replace'; path: str
 
 export const POSITION_KEYS: ReadonlySet<string> = new Set(['pos', 'srcByteLength', 'stages']);
 
+export const SOURCE_DERIVED_KEYS = ['generatedId', 'number', 'n', 'resolvedAlign', 'resolvedValign',
+  'href', 'src', 'display', 'colspan', 'rowspan', 'numberPrefix', 'tooltip', 'expansion'] as const;
+
+/** Use the source reparse for every semantically matching subtree without core ids. */
+export function canonicalizeIdFreeSubtrees<T extends object>(patched: T, reparsed: T): void {
+  const containsId = (value: object): boolean => {
+    const pending: object[] = [value];
+    while (pending.length > 0) {
+      const node = pending.pop()!;
+      if (Array.isArray(node)) { pending.push(...node.filter((child) => child && typeof child === 'object')); continue; }
+      const record = node as Record<string, object | string | number | boolean | null>;
+      if (typeof record.type === 'string' && typeof record.id === 'string') return true;
+      for (const child of Object.values(record)) if (child && typeof child === 'object') pending.push(child);
+    }
+    return false;
+  };
+  const graft = (target: object, source: object): boolean => {
+    if (Array.isArray(target) && Array.isArray(source)) {
+      let identified = false;
+      target.forEach((child, index) => {
+        const sourceChild = source[index];
+        if (!child || typeof child !== 'object') return;
+        if (!sourceChild || typeof sourceChild !== 'object') { identified ||= containsId(child); return; }
+        const childHasId = graft(child, sourceChild);
+        identified ||= childHasId;
+        if (!childHasId && sameAstExceptIds(child, sourceChild)) target[index] = sourceChild;
+      });
+      return identified;
+    }
+    if (Array.isArray(target) || Array.isArray(source)) return containsId(target);
+    const record = target as Record<string, object | string | number | boolean | null>;
+    const sourceRecord = source as typeof record;
+    let identified = typeof record.type === 'string' && typeof record.id === 'string';
+    for (const [key, child] of Object.entries(record)) {
+      const sourceChild = sourceRecord[key];
+      if (!child || typeof child !== 'object') continue;
+      if (!sourceChild || typeof sourceChild !== 'object') { identified ||= containsId(child); continue; }
+      const childHasId = graft(child, sourceChild);
+      identified ||= childHasId;
+      if (!childHasId && sameAstExceptIds(child, sourceChild)) record[key] = sourceChild;
+    }
+    return identified;
+  };
+  graft(patched, reparsed);
+}
+
+/** Definitions resolve keyed uses even when source writing joins preceding text. */
+export function refreshKeyedFields<T extends object>(patched: T, reparsed: T): void {
+  const resolved = new Map<string, Record<string, object | string | number | boolean | null>>();
+  const sourceNodes: object[] = [reparsed];
+  while (sourceNodes.length > 0) {
+    const node = sourceNodes.pop()!;
+    if (Array.isArray(node)) { sourceNodes.push(...node); continue; }
+    const record = node as Record<string, object | string | number | boolean | null>;
+    if (typeof record.type === 'string' && typeof record.key === 'string') {
+      resolved.set(`${record.type}:${record.key}`, record);
+    }
+    for (const child of Object.values(record)) if (child && typeof child === 'object') sourceNodes.push(child);
+  }
+  const targetNodes: object[] = [patched];
+  while (targetNodes.length > 0) {
+    const node = targetNodes.pop()!;
+    if (Array.isArray(node)) { targetNodes.push(...node); continue; }
+    const record = node as Record<string, object | string | number | boolean | null>;
+    if (typeof record.type === 'string' && typeof record.key === 'string') {
+      const source = resolved.get(`${record.type}:${record.key}`);
+      if (source) for (const key of SOURCE_DERIVED_KEYS) {
+        if (Object.hasOwn(source, key)) record[key] = source[key];
+        else delete record[key];
+      }
+    }
+    for (const child of Object.values(record)) if (child && typeof child === 'object') targetNodes.push(child);
+  }
+}
+
+/** Caption numbering follows source order, even after inline text joins shift paths. */
+export function refreshCaptionNumbers<T extends object>(patched: T, reparsed: T): void {
+  const numbers: Array<number | undefined> = [];
+  const sourceNodes: object[] = [reparsed];
+  while (sourceNodes.length > 0) {
+    const node = sourceNodes.pop()!;
+    if (Array.isArray(node)) { sourceNodes.push(...node); continue; }
+    const record = node as Record<string, object | string | number | boolean | null>;
+    if (record.type === 'caption_number') numbers.push(typeof record.n === 'number' ? record.n : undefined);
+    for (const child of Object.values(record)) if (child && typeof child === 'object') sourceNodes.push(child);
+  }
+  const targetNodes: object[] = [patched];
+  const targets: Array<Record<string, object | string | number | boolean | null>> = [];
+  while (targetNodes.length > 0) {
+    const node = targetNodes.pop()!;
+    if (Array.isArray(node)) { targetNodes.push(...node); continue; }
+    const record = node as Record<string, object | string | number | boolean | null>;
+    if (record.type === 'caption_number') targets.push(record);
+    for (const child of Object.values(record)) if (child && typeof child === 'object') targetNodes.push(child);
+  }
+  if (targets.length !== numbers.length) return;
+  targets.forEach((node, index) => {
+    if (numbers[index] === undefined) delete node.n;
+    else node.n = numbers[index]!;
+  });
+}
+
+/** Keep authored fragments separate while adopting the writer's terminal trim. */
+export function reconcileTerminalText<T extends object>(patched: T, reparsed: T): void {
+  const pending: Array<[object, object]> = [[patched, reparsed]];
+  while (pending.length > 0) {
+    const [target, source] = pending.pop()!;
+    if (Array.isArray(target) && Array.isArray(source)) {
+      const last = target.at(-1) as { type?: string; value?: string } | undefined;
+      const sourceLast = source.at(-1) as { type?: string; value?: string } | undefined;
+      if (last?.type === 'text' && sourceLast?.type === 'text'
+        && typeof last.value === 'string' && typeof sourceLast.value === 'string') {
+        let start = target.length - 1;
+        while (start > 0 && target[start - 1]?.type === 'text') start--;
+        const joined = target.slice(start).map((node) => node.value as string).join('');
+        if (joined.trimEnd() === sourceLast.value && sourceLast.value.trimEnd() === sourceLast.value) {
+          last.value = last.value.trimEnd();
+        }
+      }
+      target.forEach((node, index) => {
+        if (node && source[index] && typeof node === 'object' && typeof source[index] === 'object') {
+          pending.push([node, source[index]]);
+        }
+      });
+      continue;
+    }
+    if (!Array.isArray(target) && !Array.isArray(source)) {
+      for (const [key, child] of Object.entries(target)) {
+        const sourceChild = (source as Record<string, object>)[key];
+        if (child && sourceChild && typeof child === 'object' && typeof sourceChild === 'object') {
+          pending.push([child, sourceChild]);
+        }
+      }
+    }
+  }
+}
+
 function segment(part: string): string {
   return part.replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
-function equal(left: unknown, right: unknown): boolean {
+function equal(left: unknown, right: unknown, ignored: ReadonlySet<string> = POSITION_KEYS): boolean {
   if (Object.is(left, right)) return true;
   if (Array.isArray(left) || Array.isArray(right)) {
-    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => equal(item, right[index]));
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => equal(item, right[index], ignored));
   }
   if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  const leftKeys = Object.keys(left).filter((key) => !POSITION_KEYS.has(key)).sort();
-  const rightKeys = Object.keys(right).filter((key) => !POSITION_KEYS.has(key)).sort();
+  const leftKeys = Object.keys(left).filter((key) => !ignored.has(key)).sort();
+  const rightKeys = Object.keys(right).filter((key) => !ignored.has(key)).sort();
   return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index]
-    && equal((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
+    && equal((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], ignored));
+}
+
+/** Paths correspond only when source writing changed no semantic field or node structure. */
+export function sameAstExceptIds<T>(left: T, right: T): boolean {
+  const ignored = new Set([...POSITION_KEYS, 'id', 'generatedId']);
+  return equal(left, right, ignored) || equal(normalizeJoinedText(left), normalizeJoinedText(right), ignored);
+}
+
+/** Writer merges text and trims trailing text space on a source line. */
+function normalizeJoinedText<T>(value: T, trimLeaf = true): T {
+  if (Array.isArray(value)) {
+    const items = value.map((item) => normalizeJoinedText(item, false));
+    const joined: typeof items = [];
+    for (const item of items) {
+      const current = item as { type?: string; value?: string };
+      const previous = joined.at(-1) as typeof current | undefined;
+      if (current?.type === 'text' && current.value === '') continue;
+      if (current?.type === 'text' && previous?.type === 'text'
+        && typeof current.value === 'string' && typeof previous.value === 'string') {
+        previous.value += current.value;
+      } else joined.push(item);
+    }
+    const last = joined.at(-1) as { type?: string; value?: string } | undefined;
+    if (last?.type === 'text' && typeof last.value === 'string') {
+      last.value = last.value.trimEnd();
+      if (last.value === '') joined.pop();
+    }
+    return joined as T;
+  }
+  if (!value || typeof value !== 'object') return value;
+  const node = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, normalizeJoinedText(child)]));
+  if (trimLeaf && node.type === 'text' && typeof node.value === 'string') node.value = node.value.trimEnd();
+  return node as T;
 }
 
 /** Strip positions and parse metadata from a copy of `value`. */
