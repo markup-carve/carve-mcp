@@ -10,7 +10,7 @@ The MCP servers use the published Carve 0.2.1 engines and specification.
 
 ### Fixes
 
-- Both servers install and run against the published 0.2.1 engines, including the updated extension, include, and AST APIs (#162).
+- Both servers install and run against the published 0.2.1 engines, including the updated extension, include, and AST APIs (#165).
 - `carve_render` can prefix generated HTML IDs and their references with the bounded `idPrefix` option (#161).
 
 ### Improvements
