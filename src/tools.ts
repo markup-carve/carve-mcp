@@ -176,7 +176,8 @@ function withoutPositions(value: unknown): void {
 /** Restore host supplied ids after writing source, retaining nodes a reparse merges. */
 function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): AstJsonDocument {
   const pending: Array<[object, string]> = [[patched, '']];
-  const changed = !sameAstExceptIds(patched, reparsed);
+  const ids: Array<[string, string]> = [];
+  const headings: string[] = [];
   while (pending.length > 0) {
     const [value, path] = pending.pop()!;
     if (Array.isArray(value)) {
@@ -184,19 +185,28 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
       continue;
     }
     const node = value as Record<string, object | string | number | boolean | null>;
-    const output = valueAtPointer(reparsed, path) as typeof node | undefined;
-    if (node.type === 'heading' && output?.type === 'heading') {
-      if (Object.hasOwn(output, 'generatedId')) node.generatedId = output.generatedId;
-      else delete node.generatedId;
-    }
-    if (typeof node.type === 'string' && typeof node.id === 'string') {
-      if (!changed && output?.type === node.type) output.id = node.id;
-    }
+    if (node.type === 'heading') headings.push(path);
+    if (typeof node.type === 'string' && typeof node.id === 'string') ids.push([path, node.id]);
     for (const [key, child] of Object.entries(node)) {
       if (child && typeof child === 'object' && key !== 'pos') pending.push([child, pointer(path, key)]);
     }
   }
-  return changed ? patched : reparsed;
+  if (ids.length === 0) return reparsed;
+  if (!sameAstExceptIds(patched, reparsed)) {
+    for (const path of headings) {
+      const node = valueAtPointer(patched, path) as Record<string, object | string | number | boolean | null>;
+      const output = valueAtPointer(reparsed, path) as typeof node | undefined;
+      if (output?.type !== 'heading') continue;
+      if (Object.hasOwn(output, 'generatedId')) node.generatedId = output.generatedId;
+      else delete node.generatedId;
+    }
+    return patched;
+  }
+  for (const [path, id] of ids) {
+    const node = valueAtPointer(reparsed, path) as Record<string, object | string | number | boolean | null>;
+    node.id = id;
+  }
+  return reparsed;
 }
 
 /** `carve_parse`: the AST, optionally without positions, refused past the output cap. */

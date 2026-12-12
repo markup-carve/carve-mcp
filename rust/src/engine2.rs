@@ -631,7 +631,7 @@ pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, St
         .as_str()
         .ok_or("Carve writer returned no source")?;
     let mut reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
-    let changed = !crate::ast_patch2::same_ast_except_ids(&patched, &reparsed);
+    let changed = !ids.is_empty() && !crate::ast_patch2::same_ast_except_ids(&patched, &reparsed);
     if !changed {
         for (path, id) in ids {
             if let Some(output) = reparsed.pointer_mut(&path).and_then(Value::as_object_mut) {
@@ -757,6 +757,29 @@ mod tests {
             result["ast"]["children"][0]["children"][1]
                 .get("id")
                 .is_none()
+        );
+    }
+
+    #[test]
+    fn patch_returns_canonical_reparse_without_ids() {
+        let ast = parse("Body\n", false).expect("parse fixture");
+        let result = apply_patch(
+            &ast,
+            &[json!({"op":"add", "path":"/children/0/children/1",
+                "value":{"type":"text", "value":"After"}})],
+        )
+        .expect("patch fixture");
+        assert_eq!(result["source"], "BodyAfter\n");
+        assert_eq!(
+            result["ast"]["children"][0]["children"]
+                .as_array()
+                .expect("text nodes")
+                .len(),
+            1
+        );
+        assert_eq!(
+            result["ast"]["children"][0]["children"][0]["value"],
+            "BodyAfter"
         );
     }
 }

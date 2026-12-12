@@ -387,6 +387,14 @@ describe('Carve operations', () => {
     expect(returned.generatedId).toBe('After');
     expect(returned.children!.map((node) => node.id)).toEqual(['original', undefined]);
   });
+  it('returns the canonical reparse when joined text nodes have no ids', () => {
+    const ast = parse('Body\n');
+    const result = applyStructuredAstPatch(ast, [{
+      op: 'add', path: '/children/0/children/1', value: { type: 'text', value: 'After' },
+    }]);
+    expect(result.source).toBe('BodyAfter\n');
+    expect(result.ast.children[0]).toMatchObject({ children: [{ type: 'text', value: 'BodyAfter' }] });
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });
