@@ -52,6 +52,8 @@ try {
       { op: 'replace', path: `${textPath}/value`, value: `Revised ${index}` },
       { op: 'replace', path: `${textPath}/id`, value: `text-revised-${index}` },
     ];
+    if (index % 5 === 0) operations.push({ op: 'add', path: `${paths.get('heading')}/children/1`,
+      value: { type: 'text', value: ' joined', id: `joined-${index}` } });
     const results = await Promise.all(clients.map((client) => call(client, 'carve_apply_ast_patch', { ast, operations })));
     deepStrictEqual(results[1], results[0], `server parity at variant ${index}`);
     for (const result of results) {
@@ -59,6 +61,8 @@ try {
         const expected = kind === 'text' ? `text-revised-${index}` : `${kind}-${index}`;
         deepStrictEqual(astAt(result.ast, path).id, expected, `${kind} id at variant ${index}`);
       }
+      if (index % 5 === 0) deepStrictEqual(astAt(result.ast, `${paths.get('heading')}/children/1`).id,
+        `joined-${index}`, `joined text id at variant ${index}`);
       ok(result.source.includes(`Revised ${index}`), `source at variant ${index}`);
     }
   }

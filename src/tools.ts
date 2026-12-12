@@ -173,9 +173,10 @@ function withoutPositions(value: unknown): void {
   }
 }
 
-/** Restore host supplied node ids after a source round trip, which cannot encode them. */
-function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): void {
+/** Restore host supplied ids after writing source, retaining nodes a reparse merges. */
+function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): AstJsonDocument {
   const pending: Array<[object, string]> = [[patched, '']];
+  let merged = false;
   while (pending.length > 0) {
     const [value, path] = pending.pop()!;
     if (Array.isArray(value)) {
@@ -183,15 +184,20 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): vo
       continue;
     }
     const node = value as Record<string, object | string | number | boolean | null>;
-    if (Object.hasOwn(node, 'id')) {
-      const output = valueAtPointer(reparsed, path) as typeof node | undefined;
-      if (!output || node.type !== output.type) throw new Error('Patched AST node structure changed while writing source');
-      output.id = node.id;
+    const output = valueAtPointer(reparsed, path) as typeof node | undefined;
+    if (node.type === 'heading' && output?.type === 'heading') {
+      if (Object.hasOwn(output, 'generatedId')) node.generatedId = output.generatedId;
+      else delete node.generatedId;
     }
-    for (const [segments, child] of childEntries(node)) {
-      if (child && typeof child === 'object') pending.push([child, segments.reduce((at, segment) => pointer(at, segment), path)]);
+    if (typeof node.type === 'string' && typeof node.id === 'string') {
+      if (output?.type === node.type) output.id = node.id;
+      else merged = true;
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (child && typeof child === 'object' && key !== 'pos') pending.push([child, pointer(path, key)]);
     }
   }
+  return merged ? patched : reparsed;
 }
 
 /** `carve_parse`: the AST, optionally without positions, refused past the output cap. */
@@ -636,8 +642,8 @@ export function applyStructuredAstPatch(ast: unknown, operations: unknown[]) {
   const source = writeCarve(patched as unknown as DocumentNode);
   // Derived fields such as generatedId follow the written source, not the stale values a patch left behind.
   const reparsed = stripPositions(treeJson(parseTree(source)));
-  restoreNodeIds(patched, reparsed as AstJsonDocument);
-  return { ast: reparsed as unknown as typeof patched, source };
+  const withIds = restoreNodeIds(patched, reparsed as AstJsonDocument);
+  return { ast: withIds, source };
 }
 
 function validateReversiblePatch(value: unknown): ReversibleStructuredAstPatch {

@@ -585,28 +585,84 @@ pub(crate) fn reversible_patch(before: &Value, after: &Value) -> Result<Value, S
     )
 }
 
+fn identity_paths(tree: &Value) -> (Vec<(String, String, String)>, Vec<String>) {
+    let mut ids = Vec::new();
+    let mut headings = Vec::new();
+    let mut pending = vec![(tree, String::new())];
+    while let Some((value, path)) = pending.pop() {
+        match value {
+            Value::Array(items) => {
+                for (index, child) in items.iter().enumerate() {
+                    pending.push((child, format!("{path}/{index}")));
+                }
+            }
+            Value::Object(fields) => {
+                if let Some(kind) = fields.get("type").and_then(Value::as_str) {
+                    if kind == "heading" {
+                        headings.push(path.clone());
+                    }
+                    if let Some(id) = fields.get("id").and_then(Value::as_str) {
+                        ids.push((path.clone(), kind.to_string(), id.to_string()));
+                    }
+                }
+                for (key, child) in fields {
+                    if key != "pos" && (child.is_object() || child.is_array()) {
+                        pending.push((
+                            child,
+                            format!("{path}/{}", key.replace('~', "~0").replace('/', "~1")),
+                        ));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (ids, headings)
+}
+
 pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, String> {
     validated_tree(ast, "AST")?;
-    let patched = crate::ast_patch2::apply(ast, operations)?;
+    let mut patched = crate::ast_patch2::apply(ast, operations)?;
     validated_tree(&patched, "Patched AST")?;
-    let ids: Vec<_> = crate::server::ast_nodes(&patched)
-        .into_iter()
-        .filter_map(|(path, node)| Some((path, node.get("type")?.clone(), node.get("id")?.clone())))
-        .collect();
-    let written = write(patched, "carve", json!({}))?;
+    let (ids, headings) = identity_paths(&patched);
+    let written = call(json!({"call":"writeWithDiagnostics", "tree":&patched,
+        "target":"carve", "options":{}}))?;
     let source = written["output"]
         .as_str()
         .ok_or("Carve writer returned no source")?;
     let mut reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
+    let mut merged = false;
     for (path, kind, id) in ids {
-        let output = reparsed
+        if let Some(output) = reparsed
             .pointer_mut(&path)
             .and_then(Value::as_object_mut)
-            .filter(|output| output.get("type") == Some(&kind))
-            .ok_or("Patched AST node structure changed while writing source")?;
-        output.insert("id".into(), id);
+            .filter(|output| output.get("type").and_then(Value::as_str) == Some(kind.as_str()))
+        {
+            output.insert("id".into(), json!(id));
+        } else {
+            merged = true;
+        }
     }
-    Ok(json!({"ast":reparsed, "source":source}))
+    if merged {
+        for path in headings {
+            if let Some(source_heading) = reparsed
+                .pointer(&path)
+                .filter(|node| node["type"] == "heading")
+            {
+                if let Some(heading) = patched.pointer_mut(&path).and_then(Value::as_object_mut) {
+                    match source_heading.get("generatedId") {
+                        Some(id) => {
+                            heading.insert("generatedId".into(), id.clone());
+                        }
+                        None => {
+                            heading.remove("generatedId");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(json!({"ast":if merged { patched } else { reparsed }, "source":source}))
 }
 
 #[cfg(test)]
@@ -653,6 +709,32 @@ mod tests {
             );
             assert_eq!(ast.pointer(&format!("{path}/id")), Some(&json!(id)));
         }
-        assert!(result["source"].as_str().expect("source").contains("Changed text."));
+        assert!(
+            result["source"]
+                .as_str()
+                .expect("source")
+                .contains("Changed text.")
+        );
+    }
+
+    #[test]
+    fn patch_keeps_ids_when_adjacent_text_merges_on_write() {
+        let mut ast = parse("= Before\n", false).expect("parse fixture");
+        ast["children"][0]["id"] = json!("heading-1");
+        ast["children"][0]["children"][0]["id"] = json!("original");
+        let result = apply_patch(
+            &ast,
+            &[json!({"op":"add", "path":"/children/0/children/1",
+            "value":{"type":"text", "value":"After", "id":"added"}})],
+        )
+        .expect("patch fixture");
+        assert_eq!(result["source"], "= BeforeAfter\n");
+        assert_eq!(result["ast"]["children"][0]["generatedId"], "BeforeAfter");
+        assert_eq!(result["ast"]["children"][0]["id"], "heading-1");
+        assert_eq!(
+            result["ast"]["children"][0]["children"][0]["id"],
+            "original"
+        );
+        assert_eq!(result["ast"]["children"][0]["children"][1]["id"], "added");
     }
 }
