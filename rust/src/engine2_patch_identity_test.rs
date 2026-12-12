@@ -17,3 +17,31 @@ fn patch_keeps_canonical_children_when_only_parent_has_id() {
     assert_eq!(children.len(), 1);
     assert_eq!(children[0]["value"], "A  word.");
 }
+
+#[test]
+fn patch_renumbers_references_after_text_merge() {
+    let mut ast =
+        parse("[^a]: A\n\n[^b]: B\n\nFirst [^a] and [^b].\n", false).expect("parse fixture");
+    ast["id"] = json!("host-root");
+    let mut children = ast["children"][2]["children"]
+        .as_array()
+        .expect("references")
+        .clone();
+    children.swap(1, 3);
+    children.insert(1, json!({"type":"text", "value":"EXTRA "}));
+    let result = apply_patch(
+        &ast,
+        &[json!({"op":"replace", "path":"/children/2/children",
+        "value":children})],
+    )
+    .expect("patch fixture");
+    let references: Vec<_> = result["ast"]["children"][2]["children"]
+        .as_array()
+        .expect("patched children")
+        .iter()
+        .filter(|node| node["type"] == "footnote_ref")
+        .collect();
+    assert_eq!(result["ast"]["id"], "host-root");
+    assert_eq!(references[0]["number"], 1);
+    assert_eq!(references[1]["number"], 2);
+}

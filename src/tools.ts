@@ -205,6 +205,7 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
 /** Refresh parser-derived fields on nodes that still occupy the same role. */
 function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocument): void {
   const pending: Array<[object, string]> = [[reparsed, '']];
+  const referenceNumbers = new Map<string, number | undefined>();
   while (pending.length > 0) {
     const [value, path] = pending.pop()!;
     if (Array.isArray(value)) {
@@ -212,6 +213,9 @@ function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocumen
       continue;
     }
     const source = value as Record<string, object | string | number | boolean | null>;
+    if ((source.type === 'footnote_ref' || source.type === 'citation') && typeof source.key === 'string') {
+      referenceNumbers.set(`${source.type}:${source.key}`, typeof source.number === 'number' ? source.number : undefined);
+    }
     const target = valueAtPointer(patched, path) as typeof source | undefined;
     if (source.type && target?.type === source.type && target.key === source.key) {
       for (const key of ['generatedId', 'number', 'n']) {
@@ -222,6 +226,21 @@ function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocumen
     for (const [key, child] of Object.entries(source)) {
       if (child && typeof child === 'object' && key !== 'pos') pending.push([child, pointer(path, key)]);
     }
+  }
+  const nodes: object[] = [patched];
+  while (nodes.length > 0) {
+    const value = nodes.pop()!;
+    if (Array.isArray(value)) { nodes.push(...value); continue; }
+    const node = value as Record<string, object | string | number | boolean | null>;
+    if ((node.type === 'footnote_ref' || node.type === 'citation') && typeof node.key === 'string') {
+      const key = `${node.type}:${node.key}`;
+      if (referenceNumbers.has(key)) {
+        const number = referenceNumbers.get(key);
+        if (number === undefined) delete node.number;
+        else node.number = number;
+      }
+    }
+    for (const child of Object.values(node)) if (child && typeof child === 'object') nodes.push(child);
   }
 }
 

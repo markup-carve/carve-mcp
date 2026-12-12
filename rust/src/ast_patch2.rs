@@ -3,6 +3,7 @@
 //! source positions and parse-stage metadata, as the TypeScript host does.
 
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 const MAX_OPERATIONS: usize = 1_000;
 const MAX_BYTES: usize = 1_000_000;
@@ -99,6 +100,7 @@ fn normalize_joined_text(value: &Value) -> Value {
 /// Refresh parser-derived fields where a patched node still has the same role.
 pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
     let mut pending = vec![(reparsed, String::new())];
+    let mut reference_numbers: HashMap<(String, String), Option<Value>> = HashMap::new();
     while let Some((source, path)) = pending.pop() {
         match source {
             Value::Array(items) => {
@@ -107,6 +109,15 @@ pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
                 }
             }
             Value::Object(fields) => {
+                if let (Some(kind @ ("footnote_ref" | "citation")), Some(key)) = (
+                    fields.get("type").and_then(Value::as_str),
+                    fields.get("key").and_then(Value::as_str),
+                ) {
+                    reference_numbers.insert(
+                        (kind.to_string(), key.to_string()),
+                        fields.get("number").cloned(),
+                    );
+                }
                 if let Some(target) = patched.pointer_mut(&path).and_then(Value::as_object_mut) {
                     if fields.get("type").is_some()
                         && target.get("type") == fields.get("type")
@@ -126,6 +137,40 @@ pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
                         pending.push((child, format!("{path}/{}", escaped(key))));
                     }
                 }
+            }
+            _ => {}
+        }
+    }
+    refresh_reference_numbers(patched, &reference_numbers);
+}
+
+fn refresh_reference_numbers(
+    patched: &mut Value,
+    numbers: &HashMap<(String, String), Option<Value>>,
+) {
+    let mut pending = vec![patched];
+    while let Some(node) = pending.pop() {
+        match node {
+            Value::Array(items) => pending.extend(items.iter_mut()),
+            Value::Object(fields) => {
+                let identity = fields
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .zip(fields.get("key").and_then(Value::as_str));
+                if let Some((kind, key)) = identity {
+                    if let Some(number) = numbers.get(&(kind.to_string(), key.to_string())) {
+                        if let Some(number) = number {
+                            fields.insert("number".into(), number.clone());
+                        } else {
+                            fields.remove("number");
+                        }
+                    }
+                }
+                pending.extend(
+                    fields
+                        .values_mut()
+                        .filter(|value| value.is_object() || value.is_array()),
+                );
             }
             _ => {}
         }
