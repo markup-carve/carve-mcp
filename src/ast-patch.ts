@@ -14,16 +14,21 @@ function segment(part: string): string {
   return part.replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
-function equal(left: unknown, right: unknown): boolean {
+function equal(left: unknown, right: unknown, ignored: ReadonlySet<string> = POSITION_KEYS): boolean {
   if (Object.is(left, right)) return true;
   if (Array.isArray(left) || Array.isArray(right)) {
-    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => equal(item, right[index]));
+    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => equal(item, right[index], ignored));
   }
   if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  const leftKeys = Object.keys(left).filter((key) => !POSITION_KEYS.has(key)).sort();
-  const rightKeys = Object.keys(right).filter((key) => !POSITION_KEYS.has(key)).sort();
+  const leftKeys = Object.keys(left).filter((key) => !ignored.has(key)).sort();
+  const rightKeys = Object.keys(right).filter((key) => !ignored.has(key)).sort();
   return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index]
-    && equal((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
+    && equal((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], ignored));
+}
+
+/** Paths correspond only when source writing changed no semantic field or node structure. */
+export function sameAstExceptIds<T>(left: T, right: T): boolean {
+  return equal(left, right, new Set([...POSITION_KEYS, 'id', 'generatedId']));
 }
 
 /** Strip positions and parse metadata from a copy of `value`. */

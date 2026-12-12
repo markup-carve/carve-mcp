@@ -24,10 +24,12 @@ async function call(client, name, args) {
 
 function nodePaths(tree) {
   const found = new Map();
+  const all = [];
   function visit(value, path) {
     if (Array.isArray(value)) {
       value.forEach((child, index) => visit(child, `${path}/${index}`));
     } else if (value && typeof value === 'object') {
+      if (typeof value.type === 'string') all.push(path);
       if (['heading', 'paragraph', 'text', 'list_item', 'table_cell'].includes(value.type)
           && !found.has(value.type)) found.set(value.type, path);
       for (const [key, child] of Object.entries(value)) {
@@ -36,17 +38,20 @@ function nodePaths(tree) {
     }
   }
   visit(tree, '');
-  return found;
+  return { first: found, all };
 }
 
 try {
   for (let index = 0; index < 1000; index++) {
-    const extra = ['','\n> Quoted sibling.\n','\nSecond paragraph.\n','\n```txt\ncode\n```\n'][index % 4];
-    const source = `= Title ${index}\n\nBody ${'x'.repeat(index % 7 + 1)}.\n\n- item ${index}\n\n|= Head |= Qty |\n| Cell ${index} | 2 |\n${extra}`;
+    const extra = ['', '\n> Quoted sibling.\n', '\nSecond paragraph.\n', '\n```txt\ncode\n```\n',
+      '\n- parent\n  - child\n', '\n::: note\nNested text.\n:::\n'][index % 6];
+    const cell = index % 2 === 0 ? `| Cell ${index} | 2 |` : `|  Cell ${index} | 2 |`;
+    const source = `= Title ${index}\n\nBody ${'x'.repeat(index % 7 + 1)}.\n\n- item ${index}\n\n|= Head |= Qty |\n${cell}\n${extra}`;
     const ast = await call(clients[0], 'carve_parse', { source, positions: false });
-    const paths = nodePaths(ast);
+    const { first: paths, all } = nodePaths(ast);
     deepStrictEqual([...paths.keys()].sort(), ['heading', 'list_item', 'paragraph', 'table_cell', 'text']);
-    for (const [kind, path] of paths) astAt(ast, path).id = `${kind}-${index}`;
+    const ids = new Map(all.map((path, ordinal) => [path, `node-${index}-${ordinal}`]));
+    for (const [path, id] of ids) astAt(ast, path).id = id;
     const textPath = paths.get('text');
     const operations = [
       { op: 'replace', path: `${textPath}/value`, value: `Revised ${index}` },
@@ -57,9 +62,9 @@ try {
     const results = await Promise.all(clients.map((client) => call(client, 'carve_apply_ast_patch', { ast, operations })));
     deepStrictEqual(results[1], results[0], `server parity at variant ${index}`);
     for (const result of results) {
-      for (const [kind, path] of paths) {
-        const expected = kind === 'text' ? `text-revised-${index}` : `${kind}-${index}`;
-        deepStrictEqual(astAt(result.ast, path).id, expected, `${kind} id at variant ${index}`);
+      for (const [path, id] of ids) {
+        const expected = path === textPath ? `text-revised-${index}` : id;
+        deepStrictEqual(astAt(result.ast, path).id, expected, `${path} id at variant ${index}`);
       }
       if (index % 5 === 0) deepStrictEqual(astAt(result.ast, `${paths.get('heading')}/children/1`).id,
         `joined-${index}`, `joined text id at variant ${index}`);

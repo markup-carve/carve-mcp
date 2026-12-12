@@ -374,6 +374,19 @@ describe('Carve operations', () => {
     expect(returned).toMatchObject({ id: 'heading-1', generatedId: 'BeforeAfter' });
     expect(returned.children!.map((node) => node.id)).toEqual(['original', 'added']);
   });
+  it('does not move an id to a sibling when writing drops its empty node', () => {
+    type IdNode = { id?: string; generatedId?: string; children?: IdNode[] };
+    const ast = parse('= Before\n');
+    (ast.children[0] as IdNode).children![0]!.id = 'original';
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'replace', path: '/children/0/children/0/value', value: '' },
+      { op: 'add', path: '/children/0/children/1', value: { type: 'text', value: 'After' } },
+    ]);
+    const returned = result.ast.children[0] as IdNode;
+    expect(result.source).toBe('= After\n');
+    expect(returned.generatedId).toBe('After');
+    expect(returned.children!.map((node) => node.id)).toEqual(['original', undefined]);
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });

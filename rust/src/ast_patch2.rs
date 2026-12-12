@@ -27,18 +27,35 @@ pub(crate) fn without_positions(value: &Value) -> Value {
     }
 }
 
-fn semantic_equal(left: &Value, right: &Value) -> bool {
+fn semantic_equal_with(left: &Value, right: &Value, ignore_ids: bool) -> bool {
     match (left, right) {
         (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| semantic_equal(x, y))
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(x, y)| semantic_equal_with(x, y, ignore_ids))
         }
         (Value::Object(a), Value::Object(b)) => {
-            let keys_a: Vec<_> = a.keys().filter(|key| !metadata(key)).collect();
-            let keys_b: Vec<_> = b.keys().filter(|key| !metadata(key)).collect();
-            keys_a == keys_b && keys_a.iter().all(|key| semantic_equal(&a[*key], &b[*key]))
+            let kept = |key: &&String| {
+                !metadata(key) && (!ignore_ids || !matches!(key.as_str(), "id" | "generatedId"))
+            };
+            let keys_a: Vec<_> = a.keys().filter(&kept).collect();
+            let keys_b: Vec<_> = b.keys().filter(&kept).collect();
+            keys_a == keys_b
+                && keys_a
+                    .iter()
+                    .all(|key| semantic_equal_with(&a[*key], &b[*key], ignore_ids))
         }
         _ => left == right,
     }
+}
+
+fn semantic_equal(left: &Value, right: &Value) -> bool {
+    semantic_equal_with(left, right, false)
+}
+
+pub(crate) fn same_ast_except_ids(left: &Value, right: &Value) -> bool {
+    semantic_equal_with(left, right, true)
 }
 
 fn escaped(key: &str) -> String {

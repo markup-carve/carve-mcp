@@ -585,7 +585,7 @@ pub(crate) fn reversible_patch(before: &Value, after: &Value) -> Result<Value, S
     )
 }
 
-fn identity_paths(tree: &Value) -> (Vec<(String, String, String)>, Vec<String>) {
+fn identity_paths(tree: &Value) -> (Vec<(String, String)>, Vec<String>) {
     let mut ids = Vec::new();
     let mut headings = Vec::new();
     let mut pending = vec![(tree, String::new())];
@@ -602,7 +602,7 @@ fn identity_paths(tree: &Value) -> (Vec<(String, String, String)>, Vec<String>) 
                         headings.push(path.clone());
                     }
                     if let Some(id) = fields.get("id").and_then(Value::as_str) {
-                        ids.push((path.clone(), kind.to_string(), id.to_string()));
+                        ids.push((path.clone(), id.to_string()));
                     }
                 }
                 for (key, child) in fields {
@@ -631,19 +631,15 @@ pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, St
         .as_str()
         .ok_or("Carve writer returned no source")?;
     let mut reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
-    let mut merged = false;
-    for (path, kind, id) in ids {
-        if let Some(output) = reparsed
-            .pointer_mut(&path)
-            .and_then(Value::as_object_mut)
-            .filter(|output| output.get("type").and_then(Value::as_str) == Some(kind.as_str()))
-        {
-            output.insert("id".into(), json!(id));
-        } else {
-            merged = true;
+    let changed = !crate::ast_patch2::same_ast_except_ids(&patched, &reparsed);
+    if !changed {
+        for (path, id) in ids {
+            if let Some(output) = reparsed.pointer_mut(&path).and_then(Value::as_object_mut) {
+                output.insert("id".into(), json!(id));
+            }
         }
     }
-    if merged {
+    if changed {
         for path in headings {
             if let Some(source_heading) = reparsed
                 .pointer(&path)
@@ -662,7 +658,7 @@ pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, St
             }
         }
     }
-    Ok(json!({"ast":if merged { patched } else { reparsed }, "source":source}))
+    Ok(json!({"ast":if changed { patched } else { reparsed }, "source":source}))
 }
 
 #[cfg(test)]
@@ -736,5 +732,31 @@ mod tests {
             "original"
         );
         assert_eq!(result["ast"]["children"][0]["children"][1]["id"], "added");
+    }
+
+    #[test]
+    fn patch_does_not_move_id_to_sibling_when_empty_node_drops() {
+        let mut ast = parse("= Before\n", false).expect("parse fixture");
+        ast["children"][0]["children"][0]["id"] = json!("original");
+        let result = apply_patch(
+            &ast,
+            &[
+                json!({"op":"replace", "path":"/children/0/children/0/value", "value":""}),
+                json!({"op":"add", "path":"/children/0/children/1",
+                "value":{"type":"text", "value":"After"}}),
+            ],
+        )
+        .expect("patch fixture");
+        assert_eq!(result["source"], "= After\n");
+        assert_eq!(result["ast"]["children"][0]["generatedId"], "After");
+        assert_eq!(
+            result["ast"]["children"][0]["children"][0]["id"],
+            "original"
+        );
+        assert!(
+            result["ast"]["children"][0]["children"][1]
+                .get("id")
+                .is_none()
+        );
     }
 }

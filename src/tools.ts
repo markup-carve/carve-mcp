@@ -6,7 +6,7 @@ import {
 } from './engine.js';
 import type { CitationsOptions } from '@markup-carve/carve/extensions';
 import type { Profile } from '@markup-carve/carve';
-import { applyAstPatch, createAstPatch, POSITION_KEYS, withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
+import { applyAstPatch, createAstPatch, POSITION_KEYS, sameAstExceptIds, withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
 import { createSourcePatch } from './source-patch.js';
 import { expandDocument, lintWithIncludes, type IncludedLintWarning, type IncludeReport, type IncludeScope } from './includes.js';
 
@@ -176,7 +176,7 @@ function withoutPositions(value: unknown): void {
 /** Restore host supplied ids after writing source, retaining nodes a reparse merges. */
 function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): AstJsonDocument {
   const pending: Array<[object, string]> = [[patched, '']];
-  let merged = false;
+  const changed = !sameAstExceptIds(patched, reparsed);
   while (pending.length > 0) {
     const [value, path] = pending.pop()!;
     if (Array.isArray(value)) {
@@ -190,14 +190,13 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
       else delete node.generatedId;
     }
     if (typeof node.type === 'string' && typeof node.id === 'string') {
-      if (output?.type === node.type) output.id = node.id;
-      else merged = true;
+      if (!changed && output?.type === node.type) output.id = node.id;
     }
     for (const [key, child] of Object.entries(node)) {
       if (child && typeof child === 'object' && key !== 'pos') pending.push([child, pointer(path, key)]);
     }
   }
-  return merged ? patched : reparsed;
+  return changed ? patched : reparsed;
 }
 
 /** `carve_parse`: the AST, optionally without positions, refused past the output cap. */
