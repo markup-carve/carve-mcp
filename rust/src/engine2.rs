@@ -643,8 +643,8 @@ pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, St
                 output.insert("id".into(), json!(id));
             }
         }
-    }
-    if changed {
+    } else {
+        crate::ast_patch2::canonicalize_id_free_subtrees(&mut patched, &reparsed);
         crate::ast_patch2::restore_derived_fields(&mut patched, &reparsed);
     }
     Ok(json!({"ast":if changed { patched } else { reparsed }, "source":source}))

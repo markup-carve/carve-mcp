@@ -3,7 +3,7 @@ import { ENGINE_VERSION as LIB_VERSION } from './engine.js';
 import { createRequire } from 'node:module';
 import { sha256Text } from './blocks.js';
 const { version: mcpVersion } = createRequire(import.meta.url)('../package.json') as { version: string };
-import { applyReversibleStructuredAstPatch, applyStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, format, lint, MAX_AST_PATCH_OPERATIONS, MAX_SEMANTIC_EDIT_STEPS, MAX_SOURCE_BYTES, migrate, parse, planSemanticAstEdit, render, selectAstNodes, upgrade, validateSource } from './tools.js';
+import { applyReversibleStructuredAstPatch, applyStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, format, lint, MAX_AST_PATCH_OPERATIONS, MAX_SEMANTIC_EDIT_STEPS, MAX_SOURCE_BYTES, migrate, parse, parseForTool, planSemanticAstEdit, render, selectAstNodes, upgrade, validateSource } from './tools.js';
 import { diagnoseAndFix } from './diagnostics.js';
 import { compatibilityMatrix } from './compatibility.js';
 
@@ -517,6 +517,18 @@ describe('Carve operations', () => {
     expect(result.ast.children[0]).toMatchObject({ children: [
       { type: 'text', value: 'A' }, { type: 'text', value: 'B', id: 'added' },
     ] });
+  });
+  it('canonicalizes an unrelated id-free paragraph after a joined heading edit', () => {
+    const ast = parse('= Before\n\nA *bold* word.\n');
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'add', path: '/children/0/children/1', value: { type: 'text', value: ' After', id: 'added' } },
+      { op: 'remove', path: '/children/1/children/1' },
+    ]);
+    expect(result.ast.children[0]).toMatchObject({ children: [
+      { type: 'text', value: 'Before' }, { type: 'text', value: ' After', id: 'added' },
+    ] });
+    expect(result.ast.children[1]).toMatchObject({ children: [{ type: 'text', value: 'A  word.' }] });
+    expect(result.ast.children[1]).toEqual(parseForTool(result.source, undefined, false).children[1]);
   });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');

@@ -13,6 +13,49 @@ export const POSITION_KEYS: ReadonlySet<string> = new Set(['pos', 'srcByteLength
 export const SOURCE_DERIVED_KEYS = ['generatedId', 'number', 'n', 'resolvedAlign', 'resolvedValign',
   'href', 'src', 'display', 'colspan', 'rowspan', 'numberPrefix', 'tooltip', 'expansion'] as const;
 
+/** Use the source reparse for every semantically matching subtree without core ids. */
+export function canonicalizeIdFreeSubtrees<T extends object>(patched: T, reparsed: T): void {
+  const containsId = (value: object): boolean => {
+    const pending: object[] = [value];
+    while (pending.length > 0) {
+      const node = pending.pop()!;
+      if (Array.isArray(node)) { pending.push(...node.filter((child) => child && typeof child === 'object')); continue; }
+      const record = node as Record<string, object | string | number | boolean | null>;
+      if (typeof record.type === 'string' && typeof record.id === 'string') return true;
+      for (const child of Object.values(record)) if (child && typeof child === 'object') pending.push(child);
+    }
+    return false;
+  };
+  const graft = (target: object, source: object): boolean => {
+    if (Array.isArray(target) && Array.isArray(source)) {
+      let identified = false;
+      target.forEach((child, index) => {
+        const sourceChild = source[index];
+        if (!child || typeof child !== 'object') return;
+        if (!sourceChild || typeof sourceChild !== 'object') { identified ||= containsId(child); return; }
+        const childHasId = graft(child, sourceChild);
+        identified ||= childHasId;
+        if (!childHasId && sameAstExceptIds(child, sourceChild)) target[index] = sourceChild;
+      });
+      return identified;
+    }
+    if (Array.isArray(target) || Array.isArray(source)) return containsId(target);
+    const record = target as Record<string, object | string | number | boolean | null>;
+    const sourceRecord = source as typeof record;
+    let identified = typeof record.type === 'string' && typeof record.id === 'string';
+    for (const [key, child] of Object.entries(record)) {
+      const sourceChild = sourceRecord[key];
+      if (!child || typeof child !== 'object') continue;
+      if (!sourceChild || typeof sourceChild !== 'object') { identified ||= containsId(child); continue; }
+      const childHasId = graft(child, sourceChild);
+      identified ||= childHasId;
+      if (!childHasId && sameAstExceptIds(child, sourceChild)) record[key] = sourceChild;
+    }
+    return identified;
+  };
+  graft(patched, reparsed);
+}
+
 /** Definitions resolve keyed uses even when source writing joins preceding text. */
 export function refreshKeyedFields<T extends object>(patched: T, reparsed: T): void {
   const resolved = new Map<string, Record<string, object | string | number | boolean | null>>();

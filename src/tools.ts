@@ -7,7 +7,7 @@ import {
 import type { CitationsOptions } from '@markup-carve/carve/extensions';
 import type { Profile } from '@markup-carve/carve';
 import { applyAstPatch, createAstPatch, POSITION_KEYS, sameAstExceptIds, SOURCE_DERIVED_KEYS,
-  refreshCaptionNumbers, refreshKeyedFields, reconcileTerminalText,
+  canonicalizeIdFreeSubtrees, refreshCaptionNumbers, refreshKeyedFields, reconcileTerminalText,
   withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
 import { createSourcePatch } from './source-patch.js';
 import { expandDocument, lintWithIncludes, type IncludedLintWarning, type IncludeReport, type IncludeScope } from './includes.js';
@@ -194,6 +194,7 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
   if (ids.length === 0) return reparsed;
   const unmatchedId = ids.some(([path]) => !sameAstExceptIds(valueAtPointer(patched, path), valueAtPointer(reparsed, path)));
   if (unmatchedId || !sameAstExceptIds(patched, reparsed)) {
+    canonicalizeIdFreeSubtrees(patched, reparsed);
     restoreDerivedFields(patched, reparsed);
     return patched;
   }

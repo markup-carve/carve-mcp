@@ -109,7 +109,8 @@ fn patch_refreshes_resolved_table_alignment() {
         "left"
     );
     let source = result["source"].as_str().expect("written source");
-    let reparsed = parse(source, false).expect("reparse fixture");
+    let reparsed =
+        crate::ast_patch2::without_positions(&parse(source, false).expect("reparse fixture"));
     assert_eq!(
         result["ast"]["children"][0]["columns"],
         reparsed["children"][0]["columns"]
@@ -231,4 +232,23 @@ fn patch_trims_retained_terminal_text_fragment() {
     assert_eq!(result["ast"]["children"][0]["children"][0]["value"], "A");
     assert_eq!(result["ast"]["children"][0]["children"][1]["value"], "B");
     assert_eq!(result["ast"]["children"][0]["children"][1]["id"], "added");
+}
+
+#[test]
+fn patch_canonicalizes_unrelated_id_free_paragraph() {
+    let ast = parse("= Before\n\nA *bold* word.\n", false).expect("parse fixture");
+    let result = apply_patch(
+        &ast,
+        &[
+            json!({"op":"add", "path":"/children/0/children/1",
+            "value":{"type":"text", "value":" After", "id":"added"}}),
+            json!({"op":"remove", "path":"/children/1/children/1"}),
+        ],
+    )
+    .expect("patch fixture");
+    assert_eq!(result["ast"]["children"][0]["children"][1]["id"], "added");
+    let source = result["source"].as_str().expect("written source");
+    let reparsed =
+        crate::ast_patch2::without_positions(&parse(source, false).expect("reparse fixture"));
+    assert_eq!(result["ast"]["children"][1], reparsed["children"][1]);
 }

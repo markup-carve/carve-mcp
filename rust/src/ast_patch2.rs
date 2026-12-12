@@ -79,6 +79,73 @@ pub(crate) fn same_ast_except_ids(left: &Value, right: &Value) -> bool {
         )
 }
 
+fn contains_id(value: &Value) -> bool {
+    let mut pending = vec![value];
+    while let Some(node) = pending.pop() {
+        match node {
+            Value::Array(items) => pending.extend(items),
+            Value::Object(fields) => {
+                if fields.get("type").and_then(Value::as_str).is_some()
+                    && fields.get("id").and_then(Value::as_str).is_some()
+                {
+                    return true;
+                }
+                pending.extend(
+                    fields
+                        .values()
+                        .filter(|item| item.is_object() || item.is_array()),
+                );
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// A source reparse is authoritative wherever no host-supplied identity would be lost.
+pub(crate) fn canonicalize_id_free_subtrees(patched: &mut Value, reparsed: &Value) {
+    fn graft(target: &mut Value, source: &Value) -> bool {
+        match (target, source) {
+            (Value::Array(items), Value::Array(source_items)) => {
+                let mut identified = false;
+                for (index, child) in items.iter_mut().enumerate() {
+                    let Some(source_child) = source_items.get(index) else {
+                        identified |= contains_id(child);
+                        continue;
+                    };
+                    let child_has_id = graft(child, source_child);
+                    identified |= child_has_id;
+                    if !child_has_id && same_ast_except_ids(child, source_child) {
+                        *child = source_child.clone();
+                    }
+                }
+                identified
+            }
+            (Value::Object(fields), Value::Object(source_fields)) => {
+                let mut identified = fields.get("type").and_then(Value::as_str).is_some()
+                    && fields.get("id").and_then(Value::as_str).is_some();
+                for (key, child) in fields.iter_mut() {
+                    let Some(source_child) = source_fields.get(key) else {
+                        identified |= contains_id(child);
+                        continue;
+                    };
+                    if !child.is_object() && !child.is_array() {
+                        continue;
+                    }
+                    let child_has_id = graft(child, source_child);
+                    identified |= child_has_id;
+                    if !child_has_id && same_ast_except_ids(child, source_child) {
+                        *child = source_child.clone();
+                    }
+                }
+                identified
+            }
+            (target, _) => contains_id(target),
+        }
+    }
+    graft(patched, reparsed);
+}
+
 /// Writer reparses adjacent text as one node; compare their combined value.
 fn normalize_joined_text(value: &Value) -> Value {
     normalize_text(value, true)
