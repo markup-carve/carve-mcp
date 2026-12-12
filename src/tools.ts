@@ -7,7 +7,8 @@ import {
 import type { CitationsOptions } from '@markup-carve/carve/extensions';
 import type { Profile } from '@markup-carve/carve';
 import { applyAstPatch, createAstPatch, POSITION_KEYS, sameAstExceptIds, SOURCE_DERIVED_KEYS,
-  refreshKeyedFields, withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
+  refreshCaptionNumbers, refreshKeyedFields, reconcileTerminalText,
+  withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
 import { createSourcePatch } from './source-patch.js';
 import { expandDocument, lintWithIncludes, type IncludedLintWarning, type IncludeReport, type IncludeScope } from './includes.js';
 
@@ -260,6 +261,8 @@ function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocumen
     for (const child of Object.values(node)) if (child && typeof child === 'object') nodes.push(child);
   }
   refreshKeyedFields(patched, reparsed);
+  refreshCaptionNumbers(patched, reparsed);
+  reconcileTerminalText(patched, reparsed);
 }
 
 /** `carve_parse`: the AST, optionally without positions, refused past the output cap. */

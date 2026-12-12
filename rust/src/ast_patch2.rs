@@ -195,6 +195,116 @@ pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
     }
     refresh_reference_numbers(patched, &reference_numbers, &inline_numbers);
     refresh_keyed_fields(patched, reparsed);
+    refresh_caption_numbers(patched, reparsed);
+    reconcile_terminal_text(patched, reparsed);
+}
+
+fn refresh_caption_numbers(patched: &mut Value, reparsed: &Value) {
+    let mut numbers = Vec::new();
+    let mut pending = vec![reparsed];
+    while let Some(node) = pending.pop() {
+        match node {
+            Value::Array(items) => pending.extend(items),
+            Value::Object(fields) => {
+                if fields.get("type").and_then(Value::as_str) == Some("caption_number") {
+                    numbers.push(fields.get("n").cloned());
+                }
+                pending.extend(
+                    fields
+                        .values()
+                        .filter(|value| value.is_object() || value.is_array()),
+                );
+            }
+            _ => {}
+        }
+    }
+    if caption_count(patched) != numbers.len() {
+        return;
+    }
+    let mut pending = vec![patched];
+    let mut index = 0;
+    while let Some(node) = pending.pop() {
+        match node {
+            Value::Array(items) => pending.extend(items.iter_mut()),
+            Value::Object(fields) => {
+                if fields.get("type").and_then(Value::as_str) == Some("caption_number") {
+                    if let Some(number) = numbers[index].as_ref() {
+                        fields.insert("n".into(), number.clone());
+                    } else {
+                        fields.remove("n");
+                    }
+                    index += 1;
+                }
+                pending.extend(
+                    fields
+                        .values_mut()
+                        .filter(|value| value.is_object() || value.is_array()),
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+fn caption_count(value: &Value) -> usize {
+    let mut count = 0;
+    let mut pending = vec![value];
+    while let Some(node) = pending.pop() {
+        match node {
+            Value::Array(items) => pending.extend(items),
+            Value::Object(fields) => {
+                count += usize::from(
+                    fields.get("type").and_then(Value::as_str) == Some("caption_number"),
+                );
+                pending.extend(
+                    fields
+                        .values()
+                        .filter(|value| value.is_object() || value.is_array()),
+                );
+            }
+            _ => {}
+        }
+    }
+    count
+}
+
+fn reconcile_terminal_text(patched: &mut Value, reparsed: &Value) {
+    match (patched, reparsed) {
+        (Value::Array(target), Value::Array(source)) => {
+            if let (Some(last), Some(source_last)) = (target.last(), source.last()) {
+                if last["type"] == "text" && source_last["type"] == "text" {
+                    let start = target
+                        .iter()
+                        .rposition(|node| node["type"] != "text")
+                        .map_or(0, |index| index + 1);
+                    let joined: String = target[start..]
+                        .iter()
+                        .filter_map(|node| node["value"].as_str())
+                        .collect();
+                    if let Some(expected) = source_last["value"].as_str()
+                        && joined.trim_end() == expected
+                        && expected.trim_end() == expected
+                        && let Some(value) =
+                            target.last_mut().and_then(|node| node.get_mut("value"))
+                        && let Some(text) = value.as_str()
+                    {
+                        *value = json!(text.trim_end());
+                    }
+                }
+            }
+            for (child, source_child) in target.iter_mut().zip(source) {
+                reconcile_terminal_text(child, source_child);
+            }
+        }
+        (Value::Object(target), Value::Object(source)) => {
+            for (key, child) in target {
+                if let Some(source_child) = source.get(key) {
+                    reconcile_terminal_text(child, source_child);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 fn refresh_keyed_fields(patched: &mut Value, reparsed: &Value) {

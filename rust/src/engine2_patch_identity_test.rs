@@ -195,3 +195,40 @@ fn patch_refreshes_keyed_use_after_text_merge() {
     assert_eq!(use_node["expansion"], "New");
     assert_eq!(result["ast"]["id"], "host-root");
 }
+
+#[test]
+fn patch_refreshes_caption_number_after_text_merge() {
+    let mut ast = parse("![i](a.png)\n^ Figure #: cap\n", false).expect("parse fixture");
+    ast["id"] = json!("host-root");
+    let result = apply_patch(
+        &ast,
+        &[
+            json!({"op":"add", "path":"/children/0/caption/children/0/children/1",
+            "value":{"type":"text", "value":"Extra "}}),
+            json!({"op":"replace", "path":"/children/0/caption/children/0/children/2/n",
+            "value":99}),
+        ],
+    )
+    .expect("patch fixture");
+    assert_eq!(
+        result["ast"]["children"][0]["caption"]["children"][0]["children"][2]["n"],
+        1
+    );
+    assert_eq!(result["ast"]["id"], "host-root");
+}
+
+#[test]
+fn patch_trims_retained_terminal_text_fragment() {
+    let mut ast = parse("A\n", false).expect("parse fixture");
+    ast["id"] = json!("host-root");
+    let result = apply_patch(
+        &ast,
+        &[json!({"op":"add", "path":"/children/0/children/1",
+        "value":{"type":"text", "value":"B ", "id":"added"}})],
+    )
+    .expect("patch fixture");
+    assert_eq!(result["source"], "AB\n");
+    assert_eq!(result["ast"]["children"][0]["children"][0]["value"], "A");
+    assert_eq!(result["ast"]["children"][0]["children"][1]["value"], "B");
+    assert_eq!(result["ast"]["children"][0]["children"][1]["id"], "added");
+}

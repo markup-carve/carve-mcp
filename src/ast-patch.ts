@@ -42,6 +42,68 @@ export function refreshKeyedFields<T extends object>(patched: T, reparsed: T): v
   }
 }
 
+/** Caption numbering follows source order, even after inline text joins shift paths. */
+export function refreshCaptionNumbers<T extends object>(patched: T, reparsed: T): void {
+  const numbers: Array<number | undefined> = [];
+  const sourceNodes: object[] = [reparsed];
+  while (sourceNodes.length > 0) {
+    const node = sourceNodes.pop()!;
+    if (Array.isArray(node)) { sourceNodes.push(...node); continue; }
+    const record = node as Record<string, object | string | number | boolean | null>;
+    if (record.type === 'caption_number') numbers.push(typeof record.n === 'number' ? record.n : undefined);
+    for (const child of Object.values(record)) if (child && typeof child === 'object') sourceNodes.push(child);
+  }
+  const targetNodes: object[] = [patched];
+  const targets: Array<Record<string, object | string | number | boolean | null>> = [];
+  while (targetNodes.length > 0) {
+    const node = targetNodes.pop()!;
+    if (Array.isArray(node)) { targetNodes.push(...node); continue; }
+    const record = node as Record<string, object | string | number | boolean | null>;
+    if (record.type === 'caption_number') targets.push(record);
+    for (const child of Object.values(record)) if (child && typeof child === 'object') targetNodes.push(child);
+  }
+  if (targets.length !== numbers.length) return;
+  targets.forEach((node, index) => {
+    if (numbers[index] === undefined) delete node.n;
+    else node.n = numbers[index]!;
+  });
+}
+
+/** Keep authored fragments separate while adopting the writer's terminal trim. */
+export function reconcileTerminalText<T extends object>(patched: T, reparsed: T): void {
+  const pending: Array<[object, object]> = [[patched, reparsed]];
+  while (pending.length > 0) {
+    const [target, source] = pending.pop()!;
+    if (Array.isArray(target) && Array.isArray(source)) {
+      const last = target.at(-1) as { type?: string; value?: string } | undefined;
+      const sourceLast = source.at(-1) as { type?: string; value?: string } | undefined;
+      if (last?.type === 'text' && sourceLast?.type === 'text'
+        && typeof last.value === 'string' && typeof sourceLast.value === 'string') {
+        let start = target.length - 1;
+        while (start > 0 && target[start - 1]?.type === 'text') start--;
+        const joined = target.slice(start).map((node) => node.value as string).join('');
+        if (joined.trimEnd() === sourceLast.value && sourceLast.value.trimEnd() === sourceLast.value) {
+          last.value = last.value.trimEnd();
+        }
+      }
+      target.forEach((node, index) => {
+        if (node && source[index] && typeof node === 'object' && typeof source[index] === 'object') {
+          pending.push([node, source[index]]);
+        }
+      });
+      continue;
+    }
+    if (!Array.isArray(target) && !Array.isArray(source)) {
+      for (const [key, child] of Object.entries(target)) {
+        const sourceChild = (source as Record<string, object>)[key];
+        if (child && sourceChild && typeof child === 'object' && typeof sourceChild === 'object') {
+          pending.push([child, sourceChild]);
+        }
+      }
+    }
+  }
+}
+
 function segment(part: string): string {
   return part.replaceAll('~', '~0').replaceAll('/', '~1');
 }

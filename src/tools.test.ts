@@ -497,6 +497,27 @@ describe('Carve operations', () => {
     expect(use?.expansion).toBe('New');
     expect(result.ast.id).toBe('host-root');
   });
+  it('refreshes caption numbers when adjacent text shifts their paths', () => {
+    const ast = parse('![i](a.png)\n^ Figure #: cap\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'add', path: '/children/0/caption/children/0/children/1', value: { type: 'text', value: 'Extra ' } },
+      { op: 'replace', path: '/children/0/caption/children/0/children/2/n', value: 99 },
+    ]);
+    const caption = (result.ast.children[0] as { caption: { children: Array<{ children: Array<{ n?: number }> }> } }).caption;
+    expect(caption.children[0]!.children[2]!.n).toBe(1);
+    expect(result.ast.id).toBe('host-root');
+  });
+  it('trims a retained terminal text fragment after the writer joins it', () => {
+    const ast = parse('A\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [{ op: 'add', path: '/children/0/children/1',
+      value: { type: 'text', value: 'B ', id: 'added' } }]);
+    expect(result.source).toBe('AB\n');
+    expect(result.ast.children[0]).toMatchObject({ children: [
+      { type: 'text', value: 'A' }, { type: 'text', value: 'B', id: 'added' },
+    ] });
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });
