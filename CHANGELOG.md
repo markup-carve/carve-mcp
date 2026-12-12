@@ -10,6 +10,7 @@ The MCP servers use the published Carve 0.2.1 engines and specification.
 
 ### Fixes
 
+- `carve_apply_ast_patch` keeps core AST 3.0 node IDs in both servers (#170).
 - The native Rust package includes its lint guidance and passes Cargo's package and publish dry-run checks (#168).
 - Both servers install and run against the published 0.2.1 engines, including the updated extension, include, and AST APIs (#162, #165).
 - `carve_render` can prefix generated HTML IDs and their references with the bounded `idPrefix` option (#161).
