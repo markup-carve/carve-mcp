@@ -2,6 +2,8 @@
 
 Carve 0.2.0 was released on 4 December 2026. The text of `spec/0.2/` at tag `0.2.0` is normative. It changes only by a recorded ruling.
 
+**Ruling of 5-6 December 2026, maintainer, [carve#7679](https://github.com/markup-carve/carve/issues/7679).** A narrow column-0 plus form attaches the next block to a list item or quote. C2-B-240 to C2-B-253 define the reading and its plus-free equivalent. C2-W-161 to C2-W-163 define writer escapes, lint and fix; C2-L-025, C2-L-028 and C2-L-052 keep authored positions and layout. The 0.1 upgrade rewrites remain in force.
+
 ## Freeze candidate history
 
 **Freeze candidate 18.** The 21 November ruling on typed metadata blocks after line 1 (#6324) reopens the 0.2.0 syntax and tree contract before the tag. C2-B-231 to C2-B-233, C2-A-218 and C2-W-152 state the added rules; the conformance rows CC-1581 to CC-1613 pin the cases. The JavaScript prototype is held while the engines port the final contract.
@@ -72,17 +74,17 @@ The recount of #7395 replaces the hand readings of candidates 1 to 18, so its Ru
 
 | Document | Prefix | Clauses | Rules | Exceptions | Labeled | Examples |
 |---|---|---|---|---|---|---|
-| `syntax-blocks.md` | C2-B | 218 | 617 | 78 | 8 | 297 |
-| `syntax-inline.md` | C2-I | 111 | 339 | 66 | 15 | 133 |
-| `ast.md` | C2-A | 204 | 580 | 68 | 3 | 0 |
-| `html.md` | C2-H | 210 | 851 | 58 | 6 | 86 |
-| `writer.md` | C2-W | 151 | 738 | 69 | 6 | 47 |
-| `source-layout.md` | C2-L | 54 | 144 | 7 | 0 | 0 |
-| `includes.md` | C2-N | 96 | 329 | 25 | 2 | 41 |
-| `extensions.md` | C2-X | 82 | 314 | 22 | 0 | 0 |
-| `import-html.md` | C2-M | 103 | 392 | 27 | 1 | 69 |
-| `tooling.md` | C2-T | 53 | 184 | 10 | 0 | 0 |
-| **Total** | | **1,282** | **4,488** | **430** | **41** | **673** |
+| `syntax-blocks.md` | C2-B | 232 | 684 | 85 | 8 | 297 |
+| `syntax-inline.md` | C2-I | 110 | 344 | 63 | 14 | 135 |
+| `ast.md` | C2-A | 212 | 661 | 76 | 3 | 0 |
+| `html.md` | C2-H | 217 | 956 | 60 | 6 | 87 |
+| `writer.md` | C2-W | 155 | 849 | 74 | 6 | 52 |
+| `source-layout.md` | C2-L | 54 | 155 | 8 | 0 | 0 |
+| `includes.md` | C2-N | 97 | 333 | 25 | 2 | 41 |
+| `extensions.md` | C2-X | 87 | 374 | 28 | 0 | 0 |
+| `import-html.md` | C2-M | 103 | 398 | 28 | 1 | 69 |
+| `tooling.md` | C2-T | 81 | 528 | 40 | 0 | 0 |
+| **Total** | | **1,348** | **5,282** | **487** | **40** | **681** |
 
 In candidates 4 and 5 the columns Rules and Exceptions are the counts of the candidate before moved by the change of each commit of the round, not a recount. Revision 1 of candidate 5 adds no clause and does not move these two columns. Candidate 6 adds one clause, C2-B-230, and amends others; it does not move these two columns either, so they wait for a recount. Candidate 7 adds C2-H-201 and the forty clauses of `tooling.md`; its row of Rules and Exceptions is the count of that document's author, not a rubric reading, and the other rows do not move. The reduction of 17 November 2026 deletes clauses whose rule other clauses state or give; it moves the columns Clauses and Labeled, not Rules and Exceptions, since the rules stay. Candidate 8 recounts the row of `tooling.md`: one rule per sentence of its clauses and one exception per carve-out (C2-T-002, C2-T-009, C2-T-010, C2-T-016, C2-T-031, C2-T-032, C2-T-038), which corrects the author's count of candidate 7. Candidate 9 adds C2-W-138 and C2-L-059 and amends other clauses; it moves the column Clauses, and Rules and Exceptions wait for a recount.
 
@@ -125,7 +127,8 @@ Measured at 08:44 UTC with `npm --prefix scripts run readiness:next2 -- --write-
 - The layout sidecar: `source-layout.md` with `data/layout-schema.json`.
 - Includes: `includes.md`.
 - HTML import: `import-html.md`.
-- Tooling, library calls and command line behavior: `tooling.md` with `data/cli.json`.
+- The extension mechanism, as of 0.2.1: `extensions.md` (registration, matchers, transforms, the node fields and slots, resolution, the render host and the structured renderer output of C2-X-033 to C2-X-087, and the source record). The standard extension catalog stays open: a 0.2.x release may add an extension or a host option to it.
+- Tooling, library calls and command line behavior: `tooling.md` with `data/cli.json`; C2-T-063 to C2-T-069 restore typed tree merge and version 2 source patches. The 71 new cases in `conformance/merge-source-patch.json` are staged until the engine ports adopt them.
 
 ## What is not frozen
 
@@ -133,7 +136,7 @@ Lint message wording may change in a 0.2.x release when its id, severity and mea
 
 A 0.2.x release may change the canonical form `carve fmt` writes, when the new output reads back to the same tree and the change is listed in `UPGRADING.md`. A 0.2.x release may add lint ids, each off by default or at warning severity, and never changes the meaning of an existing id.
 
-The extension mechanism and the standard extensions: `extensions.md` as a whole. The mechanism is part of the candidate and is provisional: its interfaces (registration, matchers, transforms, the node fields and slots, resolution, renderers and the source record) may change in a 0.2.x release together with the extension catalog. The reason is the interface points still open for that work: O12 (a renderer returns an HTML string the host cannot inspect for C2-X-034, the slot walk order of C2-X-020, and the reader of annotation ids), and two rulings of 17 November that the catalog may revisit, the element that carries the attributes of a fallback (O15, C2-X-035) and the fallback written unresolved after a renderer throws (O17, C2-X-050). A change to the mechanism is recorded in `UPGRADING.md` with the release that makes it. Today the catalog is one extension, tabs (C2-X-039 to C2-X-048).
+The standard extension catalog: a 0.2.x release may add a standard extension or a host option to one, each recorded in `UPGRADING.md`. The extension mechanism is frozen as of 0.2.1 ("What is frozen"); the ruling of 8 December on #7839 replaced the trusted HTML string of C2-X-034 with structured renderer output before the freeze, which settles O12.
 
 ## Engine gaps from the 18 November rulings
 
@@ -184,7 +187,7 @@ What stays unverified: the 328 unverified examples (written by hand from the cla
 
 - **O9.** The layout sidecar has no gate of its own beyond `trees/layouts.json`. A candidate: for every corpus document, writing the tree with its sidecar gives the formatter's output, and writing it without gives a source that parses to an equal tree.
 - **O10.** Annotation ranges (C2-A-204) are anchored for an unchanged tree only; how their paths follow an edit is not part of 0.2.0.
-- **O12.** For the extension catalog work: a renderer returns an HTML string the host cannot inspect for the escaping and URL policy of C2-X-034; the slots of a supplied node of another extension are walked in the key order of its `slots` object, which can differ from the order of its declaration (C2-X-020); and the annotation ids of C2-A-203 need a reader that is given the range sidecar with the tree.
+- **O12 resolved.** The renderer output is structured and checked by the host (C2-X-034, C2-X-083 to C2-X-086, ruling of 8 December on #7839). The slots of a supplied node are walked in declaration order (C2-X-020), and the annotation ids are checked when the range sidecar is supplied (C2-A-203, C2-T-005, CC-1447 to CC-1449).
 - **O22.** Points the restore round of candidate 6 left for a ruling, each restored as narrowly as the ruling required: header rows inside a body take `scope="row"` (U-271, against T-053 and C2-A-092), and a pipe table with `body-rows` keeps its 0.2 head (C2-B-178, U-058); inside a code span a backslash and a trailing space stay (the ruling of 16 November, C2-I-002); and the writer half of F33 (C2-W-098) now writes a row attribute value with a pipe in quotes, which the maintainer should confirm.
 - **O24.** The editor adapters of the importer are the import option `adapter` (C2-M-102 to C2-M-110, rows `adapters` of `data/import-html.json`, ruling of 20 November on #6235): `word` and `google-docs` run the note pass, the other values change nothing, as in 0.1. `allowAbsolute` (C2-N-012) has no clause case: the corpus resolver serves names, not paths.
 - **O25 resolved.** The 19 November rulings classify a caret line by shape before its host test (C2-B-146), write authored tabs wrapper attributes and give code groups their own id scheme (C2-X-047, C2-X-048), render every entry of a claimed references directive (C2-X-058), carry the three export targets with engine-defined output and loss codes (C2-T-003, C2-W-106), and merge renderer-generated style through the host helper (C2-X-033). See #6121 to #6125.
@@ -1044,3 +1047,167 @@ On HTML import, a `lang` whose value is no language tag is the ordinary key `lan
 `carve import` reports the loss of the document `lang` or `dir` and writes the source; the loss does not fail the file alone (C2-T-034). Clause cases CC-2954 to CC-2957, CC-2958 and CC-2959.
 
 - `carve-js`, `carve-php` and `carve-rs`: do not refuse a page for its document `lang` or `dir`.
+
+## Engine gaps from the heading snippet lint rule of 4 December (#7619)
+
+`snippet-in-heading-id` reports a heading whose generated id changes with a snippet (C2-N-097). Clause cases CC-3024 to CC-3029.
+
+- `carve-js` first, then `carve-php` and `carve-rs`: the rule and its catalog row.
+
+## Engine gaps from the host node identity namespace of 5 December (#6806)
+
+Replaced on 7 December by the core `id` field of AST 3.0 (#7779, next section). C2-A-224 through C2-A-228 defined the optional declared `carve.identity` value, unique host supplied ids, patch preservation and reparse carryover for unambiguously matched nodes in an editing session. CC-3030 through CC-3033 and CC-3042 through CC-3044 stage acceptance, duplicate and empty id refusal, an opaque future optional version, declaration shape, structural walk order, and HTML rendering that ignores the value. They are expected gaps in engines without this feature; ordinary parsing still produces no ids.
+
+- `carve-js`, `carve-php` and `carve-rs`: implement the namespace schema and reader checks; preserve ids through patching and unambiguously matched reparses. The matching rule does not require a new core call.
+
+## Engine gaps from node identity as a core field, AST 3.0 (#7779)
+
+The 0.2.1 release moves the tree contract to 3.0: node identity is the core `id` field (C2-A-224 to C2-A-228), the name `carve.identity` is reserved, a 3.0 reader refuses a 2.x tree, and `migrateTree` moves a 2.x tree to 3.0 (C2-A-229, C2-A-230). Every fixture tree now carries `astVersion` `"3.0"`, so every tree, parse, import, write and migrate case is an expected gap until an engine writes and reads 3.0. CC-3030 to CC-3033 and CC-3042 to CC-3044 restate the identity cases for the field; CC-3318 to CC-3323 add migration, idempotence, writer and authored-id cases.
+
+- `carve-js` first, then `carve-rs` and `carve-php`: write and read `"3.0"`, refuse 2.x and `carve.identity`, add `id` to every node type, and move `migrateTree` and `migrate-ast` to 3.0.
+
+## Engine gaps from cross-reference display forms (#6807)
+
+CC-3035 to CC-3041 and CC-3045 to CC-3046 stage the opt-in `xrefDisplay` forms of C2-H-096. The default remains the 0.2.0 output.
+
+- `carve-js`: add the render option and select the requested generated text.
+- `carve-php`: port the option and selection after JavaScript.
+- `carve-rs`: port the option and selection after JavaScript.
+
+## Engine gaps from the definition attributes carrier of 6 December (#7441)
+
+The maintainer ruling on #7441 adds the carrier `data-carve-ref-attrs` (C2-H-224, C2-H-225): under `roundtrip` a reference names the attributes and the language its definition merged into it, and the importer gives them back to the rebuilt definition, so an unchanged render keeps the shortcut form of a use whose definition carries a class (C2-H-188). Without the carrier, an attribute block that makes the shortcut spelling a span leaves a full reference (C2-H-185). The reserved names grow from 24 to 25. Clause cases CC-3279 to CC-3286 and CC-3287, and Example 87 of `html.md`.
+
+- `carve-js` first: the renderer writes the carrier, the importer reads it and tests the read-back with the reference's own attributes.
+- `carve-php` and `carve-rs`: port after JavaScript.
+
+## Engine gaps from the semantic name spelling of 7 December (#7779)
+
+`carve.semanticSpan` claims no `:name[...]` form, as 0.2.0 already renders (C2-X-066). The migration notice `deprecated-semantic-name-form` reports the 0.1 spelling of `abbr`, `time`, `kbd`, `samp`, `var` and `dfn`, with the fix `[...]{name}`, and the upgrade entry U-449 rewrites it where the 0.1 host registered the semantic span extension. Clause cases CC-3324 to CC-3334 and extension case EXT-161.
+
+- `carve-js` first: the rule, its fix and U-449 in `carve upgrade`.
+- `carve-php` and `carve-rs`: the rule and its fix after JavaScript.
+
+## Engine gaps from the import refusal ruling of 3 December (#7524)
+
+The maintainer ruling on #7524 (option A, for `carve import` only) ends the refusal of a lossy import. Without `--strict-losses`, `carve import` writes the nearest source of the writer (C2-W-117), writes `field-unspellable` and `structure-unspellable` on standard error and exits 0 (C2-T-034). Only a `writer-refused` loss, a block group the writer stopped (C2-W-133), still fails the file with `writer-refused`. `--strict-losses` fails a lossy file with `render-loss` as before. The library is unchanged: `importDocument` already returned the nearest source with its report. Clause cases CC-2251, CC-2957 and the Djot cases CC-2670 and CC-2671 now expect the source and status 0; CC-3340 pins the strict refusal.
+
+The same ruling adds `kinds` to `data/node-slots.json` (C2-A-026): the content kind of every slot, so `caption.short` is `inlines` and `caption.children` and `table_cell.children` are `blocks`.
+
+- `carve-js` first: `carve import` writes the source and exits 0 on a `field-unspellable` or `structure-unspellable` loss, and fails only on `writer-refused`. Add a test that the writer, the escape rounds of C2-W-088 and the importers visit every `inlines` and `blocks` slot of `kinds`.
+- `carve-php` and `carve-rs`: the same CLI change and the same coverage test.
+
+## Engine gaps from the structured renderer output ruling of 8 December (#7839)
+
+The maintainer ruling on #7839 (option B) replaces the HTML string an extension renderer returned with structured output: `element`, `text`, `fragment`, `content` and `raw` nodes (C2-X-083) that the host checks (C2-X-084) and serializes with escaping, the attribute and URL filters, the character replacement and the `idPrefix` mapping (C2-X-085). A `raw` node is written only for a renderer registered with `trustedRaw` (C2-X-086). The render host has one member list in every engine (C2-X-033), and the extension mechanism is frozen as of 0.2.1. Clause cases CC-3341 to CC-3357 use the fixed renderer spelling of `conformance/README.md` ("Options"). The standard renderers keep their HTML byte for byte, so no EXT case changes.
+
+- `carve-js` first (carve-js#6405): the output types, the check and serializer at the renderer call site, the render host member list, the standard renderers ported to output nodes, and the readiness driver for the fixed renderer spelling.
+- `carve-php` (carve-php#6886) and `carve-rs` (carve-rs#5625, carve-rs#5626): port after JavaScript, with the bindings that wrap a host renderer (carve-wasm, carve-py, carve-rb) and the readiness drivers.
+
+## Engine gaps from the writer layout check ruling of 8 December (#7849)
+
+The maintainer ruling on #7849 (option A) makes `write` and `writeWithDiagnostics` the calls that read a supplied sidecar (C2-W-001): a record that `data/layout-schema.json`, C2-L-008 or C2-L-058 refuses throws `CarveLayoutError` with the `path` and `reason` of `data/errors.json`, and nothing is written. A fact is judged by the type of the node its entry names in the given tree; an entry that names no node gets only the schema, order and range checks, and is then ignored (C2-L-058). C2-T-005 lists no `validateLayout`, so the engine-only validators leave the public API. The readiness runners replay the layout fixtures through `writeWithDiagnostics` of the tree of their source. Clause cases CC-3412 to CC-3426 refuse each malformed layout fixture on `write`; CC-3427 and CC-3428 pin the facts the writer ignores. Measured on `carve-js` `main` `436205df`: `write` refuses none of CC-3412 to CC-3426, and its `validateLayout` with the tree gives the pinned reason and path for all fifteen but also refuses CC-3427 and CC-3428.
+
+- `carve-js` first: run the layout reader inside `write` and `writeWithDiagnostics`, judge C2-L-020 and C2-L-027 only on entries whose node type defines the fact, and remove `validateLayout` from the public exports.
+- `carve-php` and `carve-rs`: the same check in the writer with the reason codes of `data/errors.json`, and remove `Carve::validateLayout` and `validate_layout` from the public API.
+
+## Engine gaps from the include root ruling of 8 December (#7871)
+
+The maintainer ruling on #7871 (option 1) makes the command line check `--include-root` before it reads any document: an empty value, a file or a path that does not exist is refused with `usage`, whether or not the document has an include (C2-T-018, C2-T-040). Clause cases CC-3433 to CC-3437 pin it. Measured on the engine `main` heads of 8 December: `carve-rs` `6066c2f1` passes all five; at the readiness baseline head `9c4e1f1e` it still reads the entry file first (CC-3437).
+
+- `carve-js`: accepts an empty root and a file root (CC-3433, CC-3434, CC-3436) and reads the entry file before the root (CC-3437).
+- `carve-php`: accepts an empty root (CC-3433) and reads the entry file before the root (CC-3437).
+
+## Engine gaps from the lint entry order ruling of 8 December (#7897)
+
+The maintainer ruling on #7897 orders the entries of a lint record by source position. An entry of an included file sorts at the include that read it, after the include's own entries, then by its own position; entries at one position follow their code, then the end of their range (C2-W-164). Clause cases CC-3444 and CC-3445 pin it.
+
+- `carve-js`: lists the entries of included files after every entry of the input (CC-3445).
+- `carve-php`: lists the entries of included files out of source order, a nested file's entries first (CC-3445).
+- `carve-rs`: lists lint findings before earlier parse entries and included files last (CC-3444, CC-3445).
+
+## Engine gaps from the included-from ruling of 9 December (#7929)
+
+The maintainer ruling on #7929 (option A) ends the lint line of an entry from an included file with ` (included from SITES)`: the include sites of its `includedBy` chain, from the top-level document inward, each `FILE:LINE:COLUMN`, joined by ` > ` (C2-T-019). Clause case CC-3499 pins it. `carve-js` passes it.
+
+- `carve-php`: writes no suffix (CC-3499).
+- `carve-rs`: writes no suffix (CC-3499).
+
+## Engine gaps from the inline spoiler ruling of 10 December (#8009)
+
+The maintainer ruling on #8009 (option 1) moves the content of the inline spoiler into `children`, which its standard renderer writes, and keeps a copy in its fallback (C2-X-064). Resolution then visits the content on every path (C2-X-032), so a reference link inside a spoiler writes the link from source and from a parsed tree, at top level and inside a tab slot. Clause case CC-3542 pins the tree and replaces the shape of #6983; CC-3543 to CC-3546 pin the HTML. A `carve-js` main checkout with the matcher and renderer changed passes all five.
+
+- `carve-js`: the matcher leaves `children` empty and the definition refuses non-empty `children`; the renderer writes the fallback (CC-3542 to CC-3546).
+- `carve-php` (`typed-api`): the matcher and renderer port (CC-3542 to CC-3546).
+- `carve-rs`: the matcher and renderer port (CC-3542 to CC-3546).
+
+## Engine gaps from the closer chain ruling of 10 December (#8014)
+
+The ruling on #8014 makes a repeated round of the C2-W-088 kind rescue escape a whole chain of braced closers `m}` in one text node at once, up to the first `{m` opener of that mark in it, so the rounds do not grow with the closers (C2-W-010, C2-W-088). Clause cases CC-3547 to CC-3549 pin it. Measured on the engine `main` heads of 10 December, `carve-js` `e72fdafb` and `carve-rs` `f8db1523`: both write CC-3547 and CC-3548 already, one round per closer.
+
+- `carve-js`: escapes the last caret of the item in CC-3549 (`\{\^` for `\{^`), an escape of an intermediate round.
+- `carve-rs`: the same (CC-3549).
+
+## Engine gaps from the typed label contract of 10 December (#8042)
+
+C2-H-125 permits a host label for each extension key, and C2-X-064 gives the block spoiler its own `carve.spoilerBlock` name. EXT-162 sets different inline and block labels and expects the block label as the summary. At the pinned readiness heads:
+
+- `carve-js` writes the default `Spoiler` summary; carve-js#6515 supplies the block label.
+- `carve-php` writes the default `Spoiler` summary.
+- `carve-rs` refuses the qualified inline label with `CarveOptionError`.
+
+## Engine gaps from multiline braced comment format stability (#8059)
+
+Examples `writer-48` and `writer-49` pin the first and second formatter passes for a multiline braced comment whose closer keeps its canonical space (C2-W-003, C2-W-059, C2-W-088). The expected output agrees with the reference model.
+
+- `carve-js`: `writer-49` drops one space before the closer on the second pass at `f8f85420`; carve-js#6518 fixes it.
+- `carve-php`: `writer-48` and `writer-49` keep a different authored spelling.
+- `carve-rs`: `writer-49` drops one space before the closer on the second pass.
+
+## Engine gaps from a list quote around a multiline braced comment (#8068)
+
+Examples `writer-50` and `writer-51`, and their positioned tree fixtures, pin the first and second formatter passes under a quote nested in a list item (C2-W-003, C2-W-059, C2-W-088). At the readiness baseline heads, carve-js, carve-php and carve-rs fail both examples and both tree fixtures. The carve-js fix is PR 6522; the carve-php and carve-rs checklist lines of #8068 cover their ports. carve-rs passes both since carve-rs PR 5853.
+
+## Engine gaps from an output attribute name that starts with `_` (#7855)
+
+The ruling on #7855 (option A) lets an output attribute name of an extension renderer start with `_`, as an authored key may (C2-I-030, C2-X-033, C2-X-084). CC-3571 pins a written `_k` attribute; CC-3572 pins that a name starting with `-` still fails the check.
+
+- `carve-js`: refuses the `_k` name and writes the fallback (CC-3571).
+- `carve-php`: the same, where its structured output check is ported (CC-3571).
+- `carve-rs`: the same, where its structured output check is ported (CC-3571).
+
+## Engine gaps from a misspelled label key (#8058)
+
+The #8042 decision makes a label key that is neither a core key nor a qualified extension name an option error (C2-H-125). Import fixture `test-html-c0df670900` now expects the refusal category `usage` for `tabGroup`. carve-js and carve-php refuse the key and still skip the row in their fixture runners. carve-rs refuses it too since carve-rs PR 5851.
+
+## Engine gaps from a formed value followed by an empty block (#8083)
+
+CC-8083 pins a formed value bracket that does not pair with later text. CC-8084 adds a glued empty block to the span run. The empty block stays attached under C2-I-040, and both value brackets stay outside the lint pair scan under C2-W-107.
+
+- `carve-js`: reports `inline-attribute-as-text` for both cases; carve-js#6528 fixes them.
+- `carve-php`: reports the warning for CC-8083; carve-php#7322 fixes it.
+- `carve-rs`: reports the warning for CC-8084 on main; carve-rs#5861 also still warns on CC-8084.
+
+## Engine gaps from the arrow-run ruling of 12 December (#8096)
+
+C2-I-115 makes every run of `-` or `=` with `<` before it, `>` after it, or both, and at least three characters long, an arrow, and C2-I-116 is deleted. The node keeps the canonical spelling as `source` (C2-A-098), so the writer writes `-->`, `<--`, `<-->`, `==>`, `<==` and `<==>` (C2-W-078). CC-8086 to CC-8101 pin each row of the ruling table for render and format; examples 100, 122 and 134 of the inline chapter change with them.
+
+- `carve-js`: the cases fail at its pin until the carve-js port of #8096 merges and moves the pin.
+- `carve-php`: held; the render cases of the long runs, `<->` and `<=>` and every format case with a long run fail until its port of #8096.
+- `carve-rs`: held; the same cases fail until its port of #8096.
+
+## Engine gaps from the amended arrow ruling and the exact comparison run (#8096, #8098)
+
+The amended ruling of #8096 (05:00) makes the arrows a closed set (C2-I-115): `-->`, `<--`, `<-->`, `==>`, `<==` and `<==>`, and the long arrows `--->`, `<---`, `<--->`, `===>`, `<===` and `<===>` as six kinds of their own. A run of four or more hyphens or equals signs with `<` before it or `>` after it is text, and so are `<->` and `<=>`. Every arrow keeps its spelling as `source` (C2-A-098), so `fmt` rewrites no arrow (C2-W-078). #8098 gives `!=`, `<=` and `>=` their exact run (C2-I-117). CC-8090 to CC-8101 move to the amended table; CC-8104 to CC-8109 and example 135 of the inline chapter are new, and examples 100, 101, 122 and 134 change.
+
+- `carve-js`: passes with the carve-js port of #8096 and #8098 that moves its pin to this commit.
+- `carve-php`: held; the render and format cases of `<->`, `<=>`, the long arrows and the longer runs (CC-8090 to CC-8101, CC-8106 to CC-8109), CC-8104, CC-8105 and examples 100, 101, 122, 134 and 135 fail until its port of #8096 and #8098.
+- `carve-rs`: held; the same cases fail until its port of #8096 and #8098.
+
+## Engine gaps from the writer recovery cases (#8090 and #8091)
+
+CC-8102 pins the first blank line required by C2-W-099 when a first paragraph would read as frontmatter on line one (C2-B-161). CC-8103 pins the escaped text backticks of the HTML import result under C2-W-088 and C2-I-015. Both cases expect no writer loss.
+
+- `carve-js`: both cases fail before carve-js#6536; that PR implements the two Expected sections.
+- `carve-php`: both cases pass on main and in v0.2.0.
+- `carve-rs`: both cases fail until the carve-rs lines of #8090 and #8091 are ported.

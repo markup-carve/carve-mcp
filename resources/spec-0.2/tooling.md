@@ -6,17 +6,17 @@ This document defines what every engine offers a caller: the library calls and t
 
 ## Scope
 
-**C2-T-001** Every engine offers the calls of the section "Library" and the program of the section "Commands". A port spells a call, a result field and an error by the convention of its language, as it spells an option (C2-H-137).
+**C2-T-001** Every engine offers the calls of the section "Library", except the staged `createStreamingSession` of C2-T-060 and `smartTypographyTree` of C2-T-061, and the program of the section "Commands". A port spells a call, a result field and an error by the convention of its language, as it spells an option (C2-H-137).
 
 **C2-T-002** The program is `carve`.
 
-**C2-T-003** Outside this specification are the Markdown, GFM and Djot importers of the reference engine (`--from markdown`, `gfm` and `djot`), its `upgrade` command, which is part of the JavaScript engine only and is described in `UPGRADING.md` ("Running the rewrite tool"), its `diff` command, which the calls of C2-T-043 to C2-T-046 serve on the command line, the directory import of its `import` command (C2-M-100), and its scanner and event helpers. Every engine also offers Markdown, plain-text and ANSI export renderers through its library API and `carve render --to markdown`, `--to plain` and `--to ansi`. Their output, options and export-only loss codes are engine behavior outside this specification, except the option `headingShift`, which the Markdown export reads and the plain-text and ANSI exports refuse (C2-H-209); those codes are outside `data/lint-rules.json` (C2-W-106). An engine may offer further commands, flags, flag values and calls; none of them takes a name of `data/cli.json` with another meaning. The Rust engine keeps its 0.1 flag `--quote-locale LOCALE` on `render`, which registers `carve.smartQuotes` with that `locale` (C2-X-075).
+**C2-T-003** Outside this specification are the Markdown, GFM and Djot importers of the reference engine (`--from markdown`, `gfm` and `djot`), its `upgrade` command, which is part of the JavaScript engine only and is described in `UPGRADING.md` ("Running the rewrite tool"), its `diff` command, which the calls of C2-T-043 to C2-T-046 serve on the command line, the directory import of its `import` command (C2-M-100), and its scanner and event helpers. BBCode import is shared under C2-T-076 to C2-T-079. Every engine also offers Markdown, plain-text and ANSI export renderers through its library API and `carve render --to markdown`, `--to plain` and `--to ansi`. Their output, options and export-only loss codes are engine behavior outside this specification, except the option `headingShift`, which the Markdown export reads and the plain-text and ANSI exports refuse (C2-H-209), and the narrow table preservation assessment of C2-T-074 to C2-T-075; those codes are outside `data/lint-rules.json` (C2-W-106). An engine may offer further commands, flag values and calls; none of them takes a name of `data/cli.json` with another meaning. The further flags an engine offers on the commands of this specification are the rows of `engine_flags` in `data/cli.json` that name it, listed under "Engine flags" below; an engine offers no other flag there. The Rust engine keeps its 0.1 flag `--quote-locale LOCALE` on `render`, which registers `carve.smartQuotes` with that `locale` (C2-X-075).
 
 **C2-T-004** `data/cli.json` holds the commands, flags, failure categories, calls and entry fields of this document. A row is normative together with the clauses it cites; where a row and its clause disagree, the clause wins.
 
 ## Library
 
-**C2-T-005** An engine offers the calls of this table. Each reads the options of `data/options.json` whose `read_by` names a stage the call runs and refuses the others (C2-H-137). `decodeTree` and `validateTree` read `extensions` as the registered standard extensions for their tree reader checks (C2-X-038). Each also takes an optional annotation-range sidecar. When given, it checks the sidecar against the tree under C2-A-203, C2-A-207 and C2-A-214; when absent, it runs the tree-only checks.
+**C2-T-005** An engine offers the calls of this table. The staged status of `createStreamingSession` in C2-T-060 and `smartTypographyTree` in C2-T-061 is the exception. Each reads the options of `data/options.json` whose `read_by` names a stage the call runs and refuses the others (C2-H-137). `decodeTree` and `validateTree` read `extensions` as the registered standard extensions for their tree reader checks (C2-X-038). `decodeTree` and `validateTree` also take an optional annotation-range sidecar. When given, they check the sidecar against the tree under C2-A-203, C2-A-207 and C2-A-214; when absent, they run the tree-only checks. `smartTypographyTree` accepts no annotation-range sidecar. The `parseWithLayout` result is `{tree, layout}` with its diagnostics record; the tree is the result of `parse` on the same input and options. The options `direction`, `maxDiagnostics` and `strictPreservation` of C2-T-071 to C2-T-075 belong to those calls, not to the render-stage catalog in `data/options.json`.
 
 | Call | Takes | Returns | Clauses |
 |---|---|---|---|
@@ -24,34 +24,116 @@ This document defines what every engine offers a caller: the library calls and t
 | `parseWithDiagnostics` | as `parse` | the tree, the diagnostics record and `suppressedDiagnostics` | C2-A-172, C2-T-024 |
 | `parseWithLayout` | as `parse` | the tree, the layout sidecar and the record | C2-A-003 |
 | `render` | Carve source or a tree, the parse, resolution and render options | HTML | C2-H-137 |
+| `renderDiff` | two trees and the render options | HTML showing the change | C2-T-055, C2-H-219 to C2-H-222 |
+| `renderView` | Carve source or a tree, the parse, resolution and render options | the resolved render view before document transforms | C2-T-054, C2-A-223 |
 | `renderWithDiagnostics` | as `render` | HTML, the record and `suppressedDiagnostics` | C2-A-172, C2-H-130 |
 | `format` | Carve source, `alignTables`, `normalize`, `extensions` | Carve source | C2-W-001, C2-W-134 |
 | `formatWithDiagnostics` | as `format` | Carve source and the record | C2-W-134 |
 | `write` | a tree, optionally its sidecar, `alignTables`, `extensions` | Carve source | C2-W-001, C2-W-102 |
 | `writeWithDiagnostics` | as `write` | Carve source and the record | C2-W-134 |
-| `lint` | Carve source, `rules`, `platforms`, `upgrade`, `includes`, `extensions`, `headingIds` | the record | C2-W-103, C2-W-109, C2-W-156, C2-N-085, C2-T-042 |
-| `importDocument` | HTML text, `from: "html"`, `rawHtml`, `strictLosses`, `labels`, `adapter`, `listTable`, `maxNodes` | the tree, its Carve source and the record | C2-M-001, C2-M-066, C2-M-082, C2-M-100, C2-M-102, C2-M-112, C2-M-114 |
+| `lint` | Carve source and lint options, or a handle from `prepareLint` | the record | C2-W-103, C2-W-109, C2-W-156, C2-N-085, C2-T-042 |
+| `prepareLint` | Carve source, `rules`, `platforms`, `upgrade`, `includes`, `extensions`, `headingIds` | a handle with the resolved root tree and retained lint parse facts | C2-T-005, C2-W-103 |
+| `importDocument` | HTML or BBCode text or bytes, `from: "html"` or `"bbcode"`, `strictLosses`, `allowLosses`, `maxLosses`; HTML also reads `rawHtml`, `labels`, `adapter`, `listTable`, `maxNodes`, `maxDepth` | the tree, its Carve source and the record | C2-M-001, C2-M-066, C2-M-082, C2-M-100, C2-M-102, C2-M-112, C2-M-114, C2-T-076 to C2-T-079 |
 | `includeDependencies` | a tree | its dependencies | C2-N-083 |
 | `encodeTree` | a tree | its JSON text | C2-A-012, C2-A-217, C2-A-219 |
 | `encodeEnvelope` | a tree | the JSON text of its envelope | C2-A-012 |
-| `decodeTree` | the JSON text of a 2.0 tree or envelope, `extensions`, optionally the annotation-range sidecar | the tree | C2-A-188 |
+| `createStreamingSession` | parse and render options, `positions` (default on) | an append-only session | C2-T-056 to C2-T-060 |
+| `decodeTree` | the JSON text of a 3.0 tree or envelope, `extensions`, optionally the annotation-range sidecar | the tree | C2-A-188 |
 | `validateTree` | a tree, `extensions`, optionally the annotation-range sidecar | nothing, or the refusal | C2-A-188 |
-| `migrateTree` | the JSON value of a 1.x or draft tree, bare or in an envelope | the 2.0 tree, its envelope where the input was one, and the record | C2-A-178, C2-A-180 |
+| `smartTypographyTree` | a valid document tree and `{ locale, extensions }` | a fresh document tree with literal Unicode punctuation in prose text | C2-T-061 |
+| `migrateTree` | the JSON value of a 1.x, draft or 2.x tree, bare or in an envelope | the 3.0 tree, its envelope where the input was one, and the record | C2-A-178, C2-A-180, C2-A-229, C2-A-230 |
 | `positionOf` | Carve source as text or bytes, an offset in its UTF-8 bytes | `line` and `column` | C2-T-019, C2-T-041 |
 | `diffTree` | two trees | a JSON Patch | C2-T-043 |
 | `applyPatch` | a tree, a JSON Patch, optionally `fingerprint`, `extensions` | a tree | C2-T-044, C2-T-045 |
+| `createReversibleTreePatch` | before and after as valid 3.0 trees, optionally `extensions` | a version 2 reversible tree patch | C2-T-070, C2-T-071 |
+| `applyReversibleTreePatch` | a tree, a version 2 reversible tree patch, `direction`, optionally `extensions` | a tree | C2-T-071, C2-T-072 |
+| `summarizeTreeChanges` | before and after as valid 3.0 trees, optionally `extensions` | ordered typed change records | C2-T-073 |
+| `assessTablePreservation` | a valid 3.0 tree, `target`, the target renderer options, optionally `maxDiagnostics`, `strictPreservation`, `extensions` | a bounded table preservation report | C2-T-074, C2-T-075 |
+| `renderWithTablePreservation` | Carve source or a tree, `target`, that target's render options and assessment options | output, render diagnostics and table preservation report | C2-T-075 |
+| `mergeTree` | base, ours and theirs as valid 3.0 trees, optionally `extensions` | `Merged` or `Conflicted` | C2-T-063, C2-T-064 |
+| `createSourcePatch` | a `SourceSnapshot`, a target tree, optionally `extensions` | `Ready` or `Unresolved` | C2-T-066, C2-T-067 |
+| `applySourcePatch` | source text or bytes and a version 2 source patch | source in the same medium | C2-T-068 |
+| `formatSourcePatch` | source text or bytes, `alignTables`, `normalize`, `extensions` | `Ready` or `Unresolved` | C2-T-069 |
 | `sourceFingerprint` | Carve source as text or bytes | a fingerprint | C2-T-046 |
 | `treeFingerprint` | a tree | a fingerprint | C2-T-046 |
 
-**C2-T-006** A call refuses with the typed error of its row in the table of C2-T-040, and with no other error; the command line turns that error into the category of the row.
+A caller reads the `document` of a `prepareLint` handle as the root tree resolved with its parse options. The `includes` option does not expand this document: included files are linted when the handle is passed to `lint`. Passing the handle to `lint` gives the same record as `lint` of its source and options, using the retained root parse facts. The caller supplies options when preparing the handle and does not change its document before linting. A handle belongs to the source from which it was prepared; a source edit needs a new handle.
+
+**C2-T-006** The public typed errors are `CarveInputError`, `CarveLayoutError`, `CarveMergeError`, `CarveOptionError`, `CarvePatchError`, `CarvePreservationError`, `CarveRenderError`, `CarveReversiblePatchError`, `CarveSourcePatchError`, `CarveTreeError`, `CarveWriteError`, `ImportInputError` and `ImportLimitError`. A call refuses with the typed error of its row in the table of C2-T-040, and with no other error; the command line turns that error into the category of the row. `CarveMergeError` reports an internally inconsistent `mergeTree` state, not a structural conflict result. `CarveSourcePatchError` reports an invalid or stale version 2 source patch. `CarveReversiblePatchError` reports a malformed, stale or failed reversible tree patch (C2-T-070 to C2-T-072); `CarvePreservationError` reports strict table degradation (C2-T-074). BBCode input refusals use `ImportInputError` or `ImportLimitError` (C2-T-078).
+
+**C2-T-080** `data/errors.json` holds the fields of each error of C2-T-006 and the reason codes of each error that has a `reason`. An error carries the fields of its row beside its message, spelled as C2-T-001 spells a result field; an engine may add members, but none with the name of a field of the row. The message is engine text. A `reason` is one code of its row: an engine adds no code of its own and keeps its prose in the message, and a port may spell the codes as an enumeration whose string values are the codes. A `path` is an RFC 6901 pointer, empty where it names the whole value. `option` holds the name that `data/options.json` or this document gives the option or argument, whatever spelling the caller used. `limit` is a nonnegative integer. `diagnostics` holds the diagnostic entries (C2-A-173) that caused the refusal, in the order of the record. Where one input fails several checks, the `reason` and the `path` name the same failure. A later contract version may add a code to a row, so a host that meets a code it does not know handles the error by its type.
 
 **C2-T-043** `diffTree` takes two trees and returns a JSON Patch (RFC 6902): a list of operations that, applied in order by `applyPatch` to the first tree, give a tree whose JSON value is that of the second. Every `path` and `from` is an RFC 6901 pointer into the JSON value of `encodeTree` of the tree the operation applies to, the form of the `path` of a diagnostic (C2-A-173). Two trees whose JSON values are equal give the empty list. The operations an engine chooses and their order are not fixed, so two engines may give two patches for one pair of trees; a host compares the trees a patch gives, not patches.
 
-**C2-T-044** `applyPatch` applies the operations of RFC 6902 (`add`, `remove`, `replace`, `move`, `copy`, `test`) in order to the JSON value of `encodeTree` of the tree and decodes the result as `decodeTree` does (C2-A-188), with the standard extensions of `extensions` registered. It returns the decoded tree and leaves the given tree unchanged. There is no reversible patch and no three-way merge.
+**C2-T-044** `applyPatch` applies the operations of RFC 6902 (`add`, `remove`, `replace`, `move`, `copy`, `test`) in order to the JSON value of `encodeTree` of the tree and decodes the result as `decodeTree` does (C2-A-188), with the standard extensions of `extensions` registered. It returns the decoded tree and leaves the given tree unchanged. An ordinary JSON Patch returned by `diffTree` has no inverse in its payload; `createReversibleTreePatch` (C2-T-070) supplies a separate inverse list and endpoint fingerprints. JSON Patch has no three-way merge form in this contract. `mergeTree` (C2-T-063) is the three-way operation over trees and does not merge patch operation lists.
 
 **C2-T-045** `applyPatch` refuses with one `CarvePatchError` that carries `path` and `reason`, and applies nothing, in three cases. When `fingerprint` is given and is not the `treeFingerprint` of the tree, `path` is the empty pointer. When an operation is no operation of RFC 6902, its `path` or `from` names no member, or a `test` fails, `path` points into the patch, at the field of that operation (`/0/op`, `/0/path`, `/0/value`). When the result is no tree of contract 2.0, `path` points into the result, at the place where `decodeTree` refuses it.
 
 **C2-T-046** A fingerprint is `sha256:` followed by the 64 lower-case hex digits of the SHA-256 of bytes: for `sourceFingerprint` the UTF-8 bytes of the source as given, text encoded and bytes hashed as they are, with no normalization, so the text and the bytes of one source give one fingerprint; for `treeFingerprint` the UTF-8 bytes of `encodeTree` of the tree (C2-A-217).
+
+**C2-T-063** `mergeTree(base, ours, theirs, {extensions}?)` validates all three trees under C2-A-188, including extension declarations and duplicate node ids (C2-A-224 to C2-A-228). It leaves its inputs unchanged and returns either `{status:"merged", tree, conflicts:[]}` or `{status:"conflicted", tree:null, conflicts}`. A successful `tree` is a valid 3.0 tree with every `pos` and `segments` removed, `srcByteLength` absent, and no source-layout or annotation-range sidecar. A conflict result has at least one conflict and no partial tree. Tree values use C2-A-161 equality; JSON member order is immaterial, but soft breaks and all other semantic fields remain changes. Spelling present only in source has no effect. Resolution fields listed in `data/ast-results.json` are recomputed from the merged semantic tree or omitted when optional; stale results from either revision do not survive. Every conflict is `{path, reason, baseNodeId?, oursPath?, theirsPath?}`: `path` is an RFC 6901 pointer into the base tree, an insertion uses its base sibling gap (the base list length at the end), and the optional paths locate surviving nodes in the revisions. Conflicts are ordered by base structural walk, schema field order, then insertion gap. Valid input failures use `CarveTreeError`; an internally inconsistent merge state uses `CarveMergeError`.
+
+**C2-T-064** A shared node `id` is the strongest node match when unique in each tree and compatible in type and parent; it may follow a move. A removed id on an otherwise unique match is a field edit, and concurrent different id edits conflict. The merge allocates no ids. It never uses authored `attrs.id`, generated heading ids, text, paths or positions alone as identity. Without host identity, unique exact subtrees and unambiguous monotone sibling anchors may match; ambiguous duplicate siblings conflict rather than receiving a guessed pairing. One-sided changes, equal concurrent changes, independent field changes, and compatible insertions and moves combine. An insertion is anchored to the base siblings around its gap that both revisions keep, or to the list start or end; a move by the other side that leaves those anchors no longer adjacent, or takes an edge anchor off its edge, is incompatible with the insertion and gives `concurrent-sequence-edit` at the insertion's base gap. Equal insertions in one gap deduplicate only when their complete trees including identity are equal; distinct insertions in one gap order ours before theirs. A deletion against an unchanged node deletes; deletion against an edited or moved node is `delete-edit`. Distinct values for one field are `both-changed`; incompatible moves, ambiguous pairing or interleavings are `concurrent-sequence-edit`; reused identity with an incompatible type or parent is `identity-collision`. The merged candidate is checked under C2-A-188; independent changes that together make an invalid tree give `result-invalid` at the reader's first failing path. An ambiguous large list may conflict without unbounded quadratic matching. No conflict resolver, automatic winner or source conflict markers are part of this call.
+
+**C2-T-065** `carve merge [--json] BASE OURS THEIRS` takes exactly three readable files, not standard-input shorthand, parses each under the same 0.2 parse contract, then calls `mergeTree`. In plain mode a successful merge writes `write(tree)` as canonical 0.2 source and exits 0; a structural conflict writes no stdout, starts stderr with `carve[merge-conflict]:` and exits 1. `--json` writes the complete `Merged` or `Conflicted` object, with the tree encoded as C2-A-217 JSON, followed by one line feed; a conflict still emits the category on stderr and exits 1. A merge whose tree the writer refuses emits no plain stdout, starts stderr with `carve[writer-refused]:` and exits 1; `--json` can still return that valid tree. Unreadable or invalid input and bad flags take the status 2 categories of C2-T-040. The command buffers output until merge and writer checks finish and accepts no `--write` flag. Source preservation and a Git merge driver are outside this command.
+
+**C2-T-066** A `SourceSnapshot` is `{source, tree, layout}` from one `parseWithLayout` call, with its parse and extension context fixed. A host may add host supplied node ids under C2-A-224 to that parsed tree before making the snapshot; it changes no other tree field or layout fact. The layout must describe exactly that source and parsed tree, disregarding only those id additions. `createSourcePatch(snapshot, targetTree, {extensions}?)` validates both trees and the snapshot before planning. It returns `Ready({version:2, sourceFingerprint, sourceBytes, targetTreeFingerprint, edits})` only when applying the edits to the exact source and reparsing under that context gives a tree equal to the requested target under C2-A-161 and C2-A-162, with node ids carried from the snapshot by C2-A-227. The two fingerprints use C2-T-046: `sourceFingerprint` binds the original bytes, while `targetTreeFingerprint` identifies the requested target tree exactly as supplied, including any host identity and source geometry; `sourceBytes` counts the original UTF-8 bytes. The target fingerprint is not a fingerprint of a reparse: C2-A-162 skips `pos`, `segments` and `srcByteLength`, while C2-T-046 hashes their exact encoded bytes when present. A caller with the snapshot verifies source readback by the same reparse, identity carry and C2-A-162 equality, not by comparing fingerprints. `Unresolved({diagnostics})` has no applicable patch. Diagnostics are ordered objects `{code, path, startOffset?, endOffset?, message}`; a suggestion may be included in a diagnostic but is never an edit. Invalid arguments use `CarveTreeError`, `CarveLayoutError` or `CarveOptionError`.
+
+**C2-T-067** The patch planner matches unchanged nodes by shared host identity first, then unambiguous structure. It locates the smallest safe independently replaceable source islands using `pos` and C2-L-009 ranges; a disjoint C2-L-013 range is not trusted as one leaf span. A move may need deletion and insertion or a parent island. Bytes outside the islands are copied unchanged, including BOM, line endings, comments and noncanonical spelling; unchanged descendants inside an island retain their authored slices where safe. Context-sensitive ownership or escaping may expand an island, and adjacent changes may coalesce. This is safe minimality, not a globally shortest edit script or one cross-engine partition. The complete candidate is parsed and compared, with C2-W-088 escape repair and C2-W-134 refusal applied in final document context. If no bounded safe plan reads back to the target, return `Unresolved`; never silently rewrite the whole document, return partial applicable edits, or raise C2-W-133 limits. Planning work is linear in source length plus changed tree size, or it may refuse ambiguous mapping.
+
+**C2-T-068** A version 2 source patch has ordered, nonoverlapping edits `{startOffset, endOffset, replacement}` against half-open UTF-8 byte ranges of the original source; `replacement` is text encoded as UTF-8 bytes. `applySourcePatch(source, patch)` checks the version, `sourceBytes`, SHA-256 source fingerprint, edit shape, range order, bounds, and UTF-8 boundaries before producing output. Two insertions at one offset are ambiguous and refused. An edit does not bisect a valid code point or a decoded replacement unit (C2-B-218). It copies all unmentioned bytes exactly, ill-formed bytes included, and returns text for text input or bytes for byte input. It neither parses nor normalizes the result; `targetTreeFingerprint` identifies the requested tree for transport; postcondition verification uses the snapshot and C2-A-162 equality of C2-T-066, not fingerprint equality with a plain reparse. A stale source, malformed patch, invalid boundary or unsupported version throws `CarveSourcePatchError` with an RFC 6901 `path` into the patch, empty for stale source, and a stable reason. No partial source is returned. Text with an unpaired surrogate follows C2-L-056; use bytes to preserve original units.
+
+**C2-T-069** `formatSourcePatch(source, {alignTables, normalize, extensions}?)` calls `formatWithDiagnostics` and returns `Ready` with a version 2 patch whose application gives `format` output byte for byte, or `Unresolved` with the formatter's losses and no applicable patch. It uses line anchors and UTF-8 boundary narrowing to keep independently safe changes separate. The formatter's layout, normalization and writer rules are unchanged; `normalize` withholds layout facts, and C2-W-134 loss refuses atomically. An unchanged output gives zero edits. A version 1 FNV patch is not accepted as version 2 and must be rebuilt from its current source.
+
+**C2-T-070** `createReversibleTreePatch(before, after, {extensions}?)` validates both 3.0 trees under C2-A-188 and returns `{version:2, forward, inverse, beforeFingerprint, afterFingerprint}`. `forward` is `diffTree(before, after)` and `inverse` is `diffTree(after, before)`, ordinary RFC 6902 lists. Fingerprints are `treeFingerprint` values of the complete encoded endpoints (C2-T-046), including positions and host identity. Creation verifies both replays under C2-T-044; a failed verification uses `CarveReversiblePatchError` under C2-T-072. Equal encoded trees have empty lists and equal fingerprints. Operation partition is engine chosen (C2-T-043). The inverse is serialized for offline undo. A version 1 AST or FNV patch is unsupported. This call does not edit source or a source-layout sidecar.
+
+**C2-T-071** `applyReversibleTreePatch(tree, patch, direction, {extensions}?)` requires `direction` to be `forward` or `inverse`, with no default. It checks version 2, both fingerprint shapes and operation-list shapes. Forward requires `beforeFingerprint`, applies `forward` through C2-T-044, then requires `afterFingerprint`; inverse swaps endpoints and applies `inverse`. The output is a fresh complete tree exactly equal under `encodeTree` to the stored endpoint. Input is never mutated. Invalid tree and extension arguments use `CarveTreeError`; invalid direction or options use `CarveOptionError`.
+
+**C2-T-072** A malformed reversible patch or failed precondition or postcondition refuses atomically with `CarveReversiblePatchError {path, reason}`. Reasons are `unsupported-version`, `invalid-patch`, `stale-input`, `replay-refused` and `result-fingerprint-mismatch`. A stale input uses the empty pointer. A bad operation uses the C2-T-045 path prefixed by `/forward` or `/inverse`; an invalid replay result uses its tree path under `/result`. A wrong final digest names `/afterFingerprint` or `/beforeFingerprint` according to direction. A malformed field names that field. No partial result is returned. Existing tree and patch work limits remain.
+
+**C2-T-073** `summarizeTreeChanges(before, after, {extensions}?)` returns records `{kind, path, nodeType?, beforePath?, afterPath?, field?}`. `kind` is `added`, `removed`, `moved` or `changed`; paths are RFC 6901 pointers into an encoded tree. A `changed` record names the changed schema field; a container is not redundantly changed for a changed child. Positions alone yield no entry, though they affect fingerprints. A shared unique node `id` may identify a move (C2-A-224 to C2-A-228). Without identity, a move needs a unique unambiguous structural match; ambiguous duplicate siblings yield removal and addition instead of a guessed move. Records follow later-tree document order, with removals at their earlier location. Invalid trees or missing extension declarations use `CarveTreeError`. Kind, field and path are normative; English wording and JSON Patch operation grouping are not.
+
+**C2-T-074** `assessTablePreservation(tree, target, {maxDiagnostics, strictPreservation, extensions, ...targetOptions}?)` validates the tree and walks every table in schema slots, including containers, footnotes, captions and extension fallbacks. `target` is `html`, `markdown`, `plain` or `ansi`. The report is `{assessment:"table-structure-v2", target, complete:false, checked, unchecked, diagnostics, totalDiagnostics, truncated, maxDiagnostics}`. `checked` is the ordered list of field ids in the matrix below; `unchecked` is `["non-table-semantics", "assets", "renderer-extensions", "host-processing"]`. Each finding is `{code:"table-field-degraded", path, field, reason}` with a typed `field` from the matrix and `reason` of `omitted`, `flattened` or `conditional`. Its path is an RFC 6901 pointer into the supplied tree, including group nodes. Present features that the target cannot preserve produce one finding each, in document walk then matrix order. `maxDiagnostics` defaults to 100 and is a safe nonnegative integer. It bounds stored details; `totalDiagnostics` counts all findings and `truncated` says whether details were omitted. A tree with no tables has no findings. A bad target or cap uses `CarveOptionError`, a bad tree `CarveTreeError`; `strictPreservation` with a positive total refuses with `CarvePreservationError` carrying the bounded report, even when the cap is zero. `complete` remains false even when all checked table features survive.
+
+| Field id | HTML | Markdown | Plain and ANSI |
+|---|---|---|---|
+| `caption-association` | preserved (C2-H-061) | conditional: report detachment | flattened: no table association |
+| `caption-short` | omitted (C2-H-068) | omitted | omitted |
+| `group-partition` | nonempty groups preserved (C2-H-055); empty groups omitted | flattened | flattened |
+| `row-order` | preserved | conditional: report reorder | conditional: report reorder |
+| `header-role` | preserved (C2-H-056) | conditional: a first full header row may survive | flattened |
+| `cell-span` | `rowspan` and `colspan` preserved (C2-H-058) | flattened above one | flattened above one |
+| `attributes` | preserved where C2-H-009 and C2-H-058 write them | conditional: report each omitted value | omitted |
+| `column-width` | preserved (C2-H-152) | conditional: report each value not carried | omitted |
+| `cell-alignment` | preserved (C2-H-057) | conditional: report each value not carried | omitted |
+| `cell-blocks` | block boundaries preserved | conditional: report flattening | flattened |
+| `header-association` | `scope` and `headerIds` preserved (C2-H-056) | omitted | omitted |
+
+This matrix specifies assessment only, not every byte or export loss code (C2-T-003). A conditional cell is assessed against the actual target renderer on the same tree and options; it is never assumed preserved merely because no detail was stored. `caption.short` is an HTML finding even when the full caption renders. Other fields remain unchecked rather than an implicit fidelity promise.
+
+**C2-T-075** `renderWithTablePreservation(sourceOrTree, target, options)` parses or validates one tree, calls `assessTablePreservation` and the target's existing renderer on that same tree and options, and returns `{output, diagnostics, preservation}`. For HTML, `output` and `diagnostics` equal `renderWithDiagnostics`; for the export targets they equal their existing export renderer's result. The assessment does not hide render losses. Target renderer options go to both operations; assessment-only `maxDiagnostics` and `strictPreservation` do not go to the renderer. A strict preservation or renderer refusal returns no output. It does not change any export option, spelling or rendering rule. A source input is parsed once; a supplied tree is not mutated.
+
+**C2-T-076** Every engine accepts `from: "bbcode"` in `importDocument` and `--from bbcode` in `carve import`. The common result is `{tree, source, diagnostics, suppressedDiagnostics?}` as for HTML import; `tree` is a valid 3.0 tree and `source` comes from the 0.2 writer. No separate source-only `bbcode_to_carve` call is required, including in Rust. `rawHtml`, `adapter` and `listTable` are HTML-only options and are refused for BBCode. The mapping in `data/bbcode-import.json` is shared. Markdown, GFM and Djot import remain outside the specification. CLI loss handling is C2-T-034.
+
+**C2-T-077** The BBCode reader recognizes case-insensitive ASCII tag names and the forms in `data/bbcode-import.json`. Most tags require matching closers; `hr` is void and `[*]` delimits list items. `b`, `i`, `u`, `s`, `sup` and `sub` make core inline counterparts; `url` and `email` make links, and `img` makes an image whose alt remains unknown when none was supplied. `code`, `c`, `icode` and `noparse` protect their contents from nested tag parsing. `quote`, `list`, `*`, `table`, `tr`, `th`, `td` and `hr` make corresponding core nodes. `spoiler` makes a div with class `spoiler`; `youtube` makes a link to the encoded video URL; `center`, `left` and `right` make aligned divs; `strike` makes a deletion. `color`, `size` and `font` retain visible children and report discarded style. An unknown tag retains visible text and reports `import-element-mapped`; it is never silently treated as Carve syntax. A block tag (`code`, `quote`, `list`, `table`, `hr`, `center`, `left`, `right` or `spoiler`) inside an inline tag (`b`, `i`, `u`, `s`, `strike`, `sup`, `sub`, `url`, `email`, `color`, `size` or `font`) is flattened: its visible text, with the tags inside it read as usual, joins the inline content without a separator, so `[b][list][*]a[*]b[/list][/b]` gives `*ab*`. The importer reports one `import-element-mapped` for it, ranged over its opening tag, and `strictLosses` refuses the input unless `allowLosses` names the code; a block tag inside a flattened one reports nothing more. A block tag inside a list item or a table cell is no such case. A stray closer or unclosed known opener other than the void `hr` or list-item `[*]` stays literal visible text, including brackets, without consuming later siblings. Unsupported quote fields are reported. The writer produces canonical 0.2 escaping and native table headers.
+
+**C2-T-078** BBCode input is bounded to 262,144 UTF-8 bytes before parsing, with 262,145 refused as `ImportInputError`, no partial tree or source, and no raised limit. CR and CRLF become LF; U+0000 becomes U+FFFD under foreign-input normalization. Existing tree-depth and writer work limits apply. Malformed byte input uses `ImportInputError`. The importer reports changed or dropped facts in the common record; `strictLosses`, `allowLosses` and `maxLosses` apply before source is returned. Protected tag contents remain literal BBCode marks. Link and image destinations follow existing import and render URL policies; BBCode grants no special trust.
+
+**C2-T-079** For a loss-free BBCode result whose writer reports no loss, parsing `source` under the same context gives `tree` under the writer readback equality of C2-W-002. A reported writer loss may change readback: an image with unknown alt is written with empty alt and `image-alt-unknown` (C2-W-011), and C2-T-034 allows that source when strict losses are off. Such loss is reported, not silently repaired or refused solely for unequal readback. A C2-W-134 writer refusal yields no source-only success. With `strictLosses`, an unallowed import or writer loss fails before source is returned. The original BBCode source and 0.1 AST are not returned as a 3.0 tree.
+
+**C2-T-055** `renderDiff(before, after, options)` returns the HTML fragment of C2-H-219 to C2-H-222. Both arguments are valid 3.0 trees; the call leaves them unchanged. It accepts the options of `render` on supplied trees, including `profile`, `rawHtml` and `urlPolicy` (C2-H-137). It does not call `diffTree` or interpret its patch: the patch's operations and their grouping are not fixed (C2-T-043). This is a library call, not a new command-line flag or a new form of `render`.
+
+**C2-T-056** `createStreamingSession` creates an empty append-only document with fixed parse, resolution and render options. The session has `append(chunk)`, `snapshot()` and `finish()`. `chunk` is text or bytes as `parse` takes them (C2-B-218); text is encoded as UTF-8 before append. Bytes may end inside an encoded character, and the next append continues from that byte. `append` returns a snapshot after the chunk; an empty chunk also returns one. `snapshot` returns the current snapshot without changing the source. `finish` returns a snapshot, releases retained parse state and refuses a later `append` with `CarveOptionError` naming `session`; repeated `snapshot` and `finish` return the final snapshot. A session is independent of every other session and neither `parse` nor `render` changes behavior.
+
+**C2-T-057** A snapshot is `{tree, html, changed}`. Its `tree` is the full resolved tree returned by `parse` on all bytes appended so far, with the session's parse options. Its `html` is `render` of all those bytes with the session's options. This equality holds after each append, at an incomplete UTF-8 sequence and at an unfinished block included, and after `finish`. The snapshot owns its tree and text: a later append never mutates an earlier snapshot. `changed` is the ascending list of zero-based indexes of top-level blocks whose JSON tree value or rendered HTML differs from the preceding snapshot, including an index removed from the previous tree; the initial comparison is with the empty document. A later definition, footnote, heading id or other resolution result may therefore mark a block in the retained prefix as changed even when its source bytes did not change. It is not a JSON Patch (C2-T-043). A `snapshot` or repeated `finish` with no append has an empty `changed` list.
+
+**C2-T-058** The session may retain a syntactic prefix only through a top-level block that the block scanner can prove no further input can change. A boundary is safe when all lines through it have been consumed, no container or leaf opened before it remains open, and none of the five scanner facts of C2-B-001 can attach a later line to a block through it. In particular, a blank line closes a paragraph only when no open container, pending attribute, possible caption, table continuation or definition tail can make an appended line change that block. A closed fence inside an open list or quote is not a safe top-level boundary. A complete line at the end of one chunk is still subject to a later line; an incomplete line and an incomplete UTF-8 sequence stay in the tail. The implementation may retain less than the maximal safe prefix but never more.
+
+**C2-T-059** Append parsing work is O(k + t), where k is bytes newly appended and t is the open syntactic tail since the last safe boundary. This bound excludes full-tree resolution and HTML rendering, which the snapshot still performs. An implementation preserves source positions in the original document (C2-A-141) when it parses the tail, and runs all resolution stages that `parse` runs over the resulting tree (C2-A-135). Re-resolving a retained block must not reuse stale result fields. The performance conformance target is a 128 KiB source streamed in 64-byte chunks at least ten times faster than independently parsing each growing prefix, measured for the parse phase with equivalent resolution and render work excluded from both sides.
+
+**C2-T-060** A streaming session is an optional staged API until an engine declares support for it in the streaming conformance manifest. The ordinary calls and their outputs are unchanged. The exhaustive shared streaming test replays every clause-case source whose full parse and render return a tree and HTML at each byte split into two chunks and at seeded random multi-chunk splits, comparing every returned snapshot to a full parse and render of that prefix. An engine declaring support passes that exhaustive test, including byte splits within UTF-8 characters, before declaring support. Ordinary CI runs every split for sources at most 4096 bytes and a fixed boundary and seeded random sample for longer stress sources; it still covers every such clause-case source. Unsupported engines are not reported as failing the staged test.
+
+**C2-T-061** `smartTypographyTree(document, { locale, extensions }?)` is an opt-in library call over a valid document tree. `locale` is a string, `en` by default, matched as C2-X-075 matches locales. The call checks its input as `validateTree` does, with `extensions` registering the same extension definitions when needed, and returns a fresh tree. It never changes the caller's tree, including its text, attributes, positions and metadata. It replaces the ASCII straight quotes, hyphen runs of at least two characters and three-dot runs in eligible prose text nodes with literal Unicode glyphs. Quotes use the neighboring-character rule of C2-I-104 and the apostrophe rule of C2-I-105; hyphen runs use C2-I-111; dots use C2-I-114. The quote glyphs come from `data/typography-locales.json`; the apostrophe is always `’`. Text inside an inline code or raw node, a code or raw block, math, an autolink, a URL or link destination, and every attribute is unchanged. A URL token beginning `http://`, `https://` or `www.` inside prose text is unchanged through the next whitespace, straight quote or angle bracket. A three-dot run at the end of such a token is sentence punctuation and becomes an ellipsis, except when the URL has a query or fragment marker. The call walks prose slots in headings, captions, notes, tables, lists and other containers by the same rule as paragraphs. It returns literal text nodes, not `smart_punctuation` nodes, and does not change existing `smart_punctuation` nodes. Reapplying it gives an equal tree. Writing or exporting the returned tree reads those literal glyphs even with the render option `smartTypography` off. Unit spacing is unchanged: `45 kW` stays as typed. The result is independent of the render-view transforms of C2-X-053. An annotation-range sidecar belongs to its input tree and must be recalculated by the caller for the returned tree when text offsets change; the call neither accepts nor returns one.
 
 ## Commands
 
@@ -60,21 +142,26 @@ This document defines what every engine offers a caller: the library calls and t
 | Command | Reads | Writes on standard output | Clauses |
 |---|---|---|---|
 | `render` | Carve source, or a tree in JSON with `--from-ast` | HTML and a line feed for each file | C2-H-137 |
-| `ast` | Carve source | the tree in JSON and a line feed | C2-A-012 |
+| `ast` | Carve source | the tree, or the render view with `--view render`, in JSON and a line feed | C2-A-012, C2-T-054 |
 | `fmt` | Carve source, or a tree in JSON with `--from-ast` | the canonical source | C2-W-100 |
 | `lint` | Carve source | the entries of the call `lint` | C2-W-103 |
 | `diagnostics` | Carve source | the entries of the parse channel | C2-A-172 |
 | `import` | HTML | the Carve source of the imported tree | C2-M-001 |
-| `migrate-ast` | a 1.x or draft tree in JSON | the 2.0 tree in JSON and a line feed | C2-A-180 |
+| `migrate-ast` | a 1.x, draft or 2.x tree in JSON | the 3.0 tree in JSON and a line feed | C2-A-180 |
+| `merge` | three Carve source files | canonical merged source, or a JSON merge result with `--json` | C2-T-065 |
 | `flatten` | Carve source | the expanded tree as canonical Carve source | C2-T-047 |
 | `fix` | Carve source | what `lint --fix` writes | C2-T-049 |
 | `upgrade` | 0.1 source | outside this specification (C2-T-003) | |
 
-**C2-T-008** A flag is `--name value` or `--name=value`. A switch is `--name` and takes no value; `--no-name` turns it off. `--` ends the flags, and every argument after it is a file. A flag that the table of its command does not list is refused with the category `usage`, unless the engine offers it as a further flag (C2-T-003).
+**C2-T-008** A flag is `--name value` or `--name=value`. A switch is `--name` and takes no value; `--no-name` turns it off. `--` ends the flags, and every argument after it is a file. A flag that the table of its command does not list is refused with the category `usage`, unless the engine offers it as a further flag (C2-T-003). `-h` is `--help` and `-V` is `--version`, on every command.
+
+**C2-T-081** `--version` writes one line: the name of the engine, a space and the version of the engine, then a line feed, so `carve-rs 0.2.1`. The names are `carve-js`, `carve-php` and `carve-rs`, the names of the engines' packages, whichever name the program is installed under; the version is the version of that package. A script that only needs the version takes the text after the first space.
 
 **C2-T-009** A flag given twice takes its last value, except `--allow-loss`, which collects every value. `--ignore` collects every value too.
 
-**C2-T-010** A flag that sets an option is named by the option in lower case with hyphens, so `urlPolicy` is `--url-policy`: a `boolean` option is a switch, an `enum` option takes one of its values, a `count` option takes a decimal integer, so `--heading-shift=1`, and a `list`, `map` or `structure` option takes JSON text. The one option set otherwise is `includes`, which `--includes` and `--include-root` set (C2-T-018). `allowLosses` and `maxLosses` keep the 0.1 flags: `--allow-loss` gives one code per instance (C2-T-027) and `--max-render-losses` the count (C2-T-029). `extensions` and `renderers` take host code, which JSON text cannot name, so a host extension or renderer is an option of the library calls only (C2-T-005). The standard extensions of `data/extensions.json` have names: on `render`, `fmt`, `lint` and `ast`, `--extensions` takes a JSON list of them and registers each, with its standard renderer on `render`, and `--extension-options` takes a JSON object of their renderer options keyed by extension name, so `--extension-options '{"carve.tabs":{"mode":"aria"}}'`. A name that is no standard extension is refused with the category `usage`. `codeBlockRenderer` takes host code as well and has no flag either. A value the option refuses is refused with the category `usage`. An option that the table of a command lists no flag for, or whose flag is not given, has its default; for `includes` C2-T-018 says what holds.
+**C2-T-010** A flag that sets an option is named by the option in lower case with hyphens, so `urlPolicy` is `--url-policy`: a `boolean` option is a switch, an `enum` option takes one of its values, a `count` option takes a decimal integer, so `--heading-shift=1`, a `string` option takes literal text, and a `list`, `map` or `structure` option takes JSON text. The one option set otherwise is `includes`, which `--includes` and `--include-root` set (C2-T-018). `allowLosses` and `maxLosses` keep the 0.1 flags: `--allow-loss` gives one code per instance (C2-T-027) and `--max-render-losses` the count (C2-T-029). `extensions` and `renderers` take host code, which JSON text cannot name, so a host extension or renderer is an option of the library calls only (C2-T-005). The standard extensions of `data/extensions.json` have names: on `render`, `fmt`, `lint` and `ast`, `--extensions` takes a JSON list of them and registers each, with its standard renderer on `render`, and `--extension-options` takes a JSON object of their renderer options keyed by extension name, so `--extension-options '{"carve.tabs":{"mode":"aria"}}'`. A name that is no standard extension is refused with the category `usage`. `codeBlockRenderer` takes host code as well and has no flag either. A value the option refuses is refused with the category `usage`. An option that the table of a command lists no flag for, or whose flag is not given, has its default; for `includes` C2-T-018 says what holds.
+
+**C2-T-054** `renderView` returns a copy of the resolved render view after include expansion, snippet expansion and ordinary resolution, before any document transform or HTML rendering (C2-N-091, C2-X-053). It does not run document transforms or HTML rendering. It accepts the inputs and options of `render`, except options read only by HTML rendering have no effect on the returned view. For source input it retains the positions of snippet uses to record their `origin.use`, even when ordinary rendering would build no positions; for a supplied tree whose use has no `pos`, `origin.use` is `null` (C2-A-223). It leaves a supplied tree unchanged. `carve ast --view render` calls it and writes that view as a bare JSON tree, including view-only `origin` fields (C2-A-223); `--view parsed`, the default, keeps the existing `parse` result. `--view` takes only `parsed` or `render` and any other value is `usage`. `--envelope` is accepted only with `--view parsed`; using it with `--view render` is `usage`, since a render view is not an interchange tree (C2-A-012). The ordinary `ast` include flags apply to both views (C2-T-018).
 
 ## Input and output
 
@@ -94,24 +181,24 @@ This document defines what every engine offers a caller: the library calls and t
 
 **C2-T-017** A failure of status 2 stops the run at its file; what earlier files wrote stays written. Otherwise the status of a run is the highest status of its files.
 
-**C2-T-018** `render`, `ast`, `lint` and `diagnostics` expand includes as C2-N-004 and C2-N-085 state, through the resolver of C2-N-012. `--no-includes` turns expansion off and `--include-root` names the root. `fmt`, `import` and `migrate-ast` expand nothing (C2-N-005), and neither does a command that reads a tree with `--from-ast`.
+**C2-T-018** `render`, `ast`, `lint` and `diagnostics` expand includes as C2-N-004 and C2-N-085 state, through the resolver of C2-N-012. `--no-includes` turns expansion off and `--include-root` names the root. A value of `--include-root` that is empty or names no existing directory is refused with the category `usage` before any document is read, whether or not the document has an include. `fmt`, `import` and `migrate-ast` expand nothing (C2-N-005), and neither does a command that reads a tree with `--from-ast`.
 
 ## Diagnostics and reports
 
-**C2-T-019** A diagnostic line is `FILE:LINE:COLUMN: SEVERITY CODE MESSAGE`, and an entry with no range is written `FILE: SEVERITY CODE MESSAGE`. FILE is the `file` of the entry where it has one (C2-N-063) and the input otherwise. LINE counts line feeds from 1, and COLUMN counts the code points of that line from 1, both at the start of the range. On line 1, a leading byte-order mark is no code point of that line (C2-B-165), so it adds no column.
+**C2-T-019** A diagnostic line is `FILE:LINE:COLUMN: SEVERITY CODE MESSAGE`, and an entry with no range is written `FILE: SEVERITY CODE MESSAGE`. FILE is the `file` of the entry where it has one (C2-N-063) and the input otherwise. LINE counts line feeds from 1, and COLUMN counts the code points of that line from 1, both at the start of the range. On line 1, a leading byte-order mark is no code point of that line (C2-B-165), so it adds no column. An entry with `includedBy` (C2-T-020) ends its line with ` (included from SITES)` after MESSAGE. SITES names each include node of the chain, from the top-level document inward, as `FILE:LINE:COLUMN` at the start of its range, where FILE is the `file` of the site and the input for the top-level document; the sites are joined by ` > `. A finding in `parts/c.crv`, read by an include on line 3 of `parts/b.crv`, which an include on line 3 of `main.crv` reads, thus ends its line ` (included from main.crv:3:1 > parts/b.crv:3:1)`.
 
 **C2-T-020** An entry of the record (C2-A-173) is a JSON object with the fields of this table. The library gives every field but `line` and `column`; the command line adds those two where the entry has a range, and to each object of `includedBy`. `includedBy` is the 0.1 field of that name, and every entry with `file` carries it; where one position is reached more than once, it is the chain of the first reach, the one that supplies the path (C2-N-087). The `message` is the text of the engine, for which the catalog row gives the reference wording (C2-W-106); a comparison of two reports does not compare it. A conformance case that states `messageWhen` compares the selected catalog condition separately, as C2-W-106 defines it.
 
 | Field | Value | Present | Clauses |
 |---|---|---|---|
-| `code` | a code of `data/lint-rules.json` | always | C2-W-106 |
-| `severity` | `hint`, `warning` or `error` | always | C2-W-105 |
-| `channel` | `parse`, `render-loss` or `lint` | always | C2-W-104 |
+| `code` | a code of `data/lint-rules.json`, or an engine code in the `import-assessment` channel | always | C2-W-106 |
+| `severity` | `hint`, `warning`, `error` or `info` | always | C2-W-105 |
+| `channel` | `parse`, `render-loss`, `lint` or `import-assessment` | always | C2-W-104 |
 | `message` | text | always | C2-A-173 |
 | `path` | an RFC 6901 pointer into the tree | where the entry is about a node | C2-A-173, C2-W-157 |
 | `range` | an object of `startOffset` and `endOffset`, in UTF-8 bytes | where the entry has a position in source | C2-A-173 |
 | `file` | the id of the included file the range is counted in | where that is not the top-level document | C2-N-063 |
-| `foreignType` | the name of the HTML node | on an entry of the importer that has one | C2-M-081 |
+| `foreignType` | the name of the HTML node, or the construct of an `import-assessment` entry | on an entry of an importer that has one | C2-M-081, C2-W-104 |
 | `includedBy` | the include chain: a list of objects of `file`, absent for the top-level document, and `range`, one per include node from the top-level document inward to the one that read `file` | on an entry that has `file` | C2-N-063, C2-N-087 |
 | `line` | the LINE of C2-T-019 | on the command line, with `range` | C2-T-019 |
 | `column` | the COLUMN of C2-T-019 | on the command line, with `range` | C2-T-019 |
@@ -132,8 +219,8 @@ This document defines what every engine offers a caller: the library calls and t
 
 | Flag | Value | Meaning |
 |---|---|---|
-| `--help` | switch | writes the usage of the command on standard output and exits with status 0 |
-| `--version` | switch | writes the version of the engine and a line feed on standard output and exits with status 0 |
+| `--help` | switch | writes the usage of the command on standard output and exits with status 0; `-h` is the same |
+| `--version` | switch | writes the version line of C2-T-081 on standard output and exits with status 0; `-V` is the same |
 
 ### `carve render`
 
@@ -141,6 +228,7 @@ This document defines what every engine offers a caller: the library calls and t
 |---|---|---|
 | `--heading-ids` | `off`, `keep-case`, `lower`, `ascii`, `ascii-lower`, `ascii-strict`, `ascii-strict-lower` | the option `headingIds` |
 | `--heading-shift` | count, 0 | the option `headingShift` (C2-H-208, C2-H-209) |
+| `--id-prefix` | string | the option `idPrefix` (C2-H-223) |
 | `--labels` | JSON | the option `labels` |
 | `--mode` | `interactive`, `static` | the option `mode` |
 | `--profile` | `full`, `article`, `comment`, `minimal` | the option `profile` |
@@ -181,6 +269,7 @@ This document defines what every engine offers a caller: the library calls and t
 | Flag | Value | Meaning |
 |---|---|---|
 | `--positions` | switch, on | writes `pos` on the nodes |
+| `--view` | `parsed`, `render` | selects the parsed tree or the render view (C2-T-054) |
 | `--envelope` | switch | writes the envelope of C2-A-012 instead of the bare tree |
 | `--extensions` | JSON | the option `extensions`, standard extensions only (C2-T-010) |
 | `--extension-options` | JSON | the renderer options of those extensions (C2-T-010) |
@@ -215,6 +304,7 @@ This document defines what every engine offers a caller: the library calls and t
 | `--extensions` | JSON | the option `extensions`, standard extensions only (C2-T-010) |
 | `--extension-options` | JSON | the renderer options of those extensions (C2-T-010) |
 | `--json` | switch | writes a diagnostics report (C2-T-021) instead of lines |
+| `--llms` | switch | writes the compact lint summary of C2-T-062 instead of lines |
 | `--includes` | switch, on | expands includes (C2-T-018) |
 | `--include-root` | path | the containment root of includes (C2-N-004) |
 | `--fix` | switch | rewrites the findings of the rules that are on and have a fix (C2-T-049) |
@@ -223,6 +313,8 @@ This document defines what every engine offers a caller: the library calls and t
 | `--ignore` | file, repeatable | drops the entries of that file (C2-T-052) |
 
 **C2-T-031** `lint` writes the entries that the call `lint` returns, as lines or as a report, and ends a file with status 1 when an entry has the severity `warning` or `error`; a run of hints alone ends with 0. The call `lint` returns the record of its run (C2-W-103): the entries of its parse in the parse channel and its findings in the lint channel (C2-W-113), as 0.1 lint reported an unclosed fence. A rule that is off by default, as the `djot-` rules are, is turned on by its id in `--rules`. A migration notice, as the `deprecated-` rules are, is on for a document that declares a Carve version below 0.2 and under `--upgrade`, and `--rules` turns it on or off by its id over both (C2-W-156).
+
+**C2-T-062** `lint --llms` writes one UTF-8 summary of the retained entries across all input files, followed by a line feed, on standard output. It does not change `lint`'s exit status. With no entries it writes `No lint findings.`. Otherwise the first line is `N lint finding(s) across R rule(s).`, with singular forms for one. Entries group by code in code-point order; each group is `CODE (COUNT) [CLAUSES]`, then `  Fix: GUIDANCE`, then `  At: LOCATIONS`. `CLAUSES` is the row's clause ids from `data/lint-rules.json` joined by comma and space, or `clause unavailable`; `GUIDANCE` is the exact line from `data/lint-guidance.json` when present. Otherwise split the row's first message at a period or semicolon followed by whitespace, take the last segment whose first word is `use`, `change`, `add`, `remove`, `link`, `check`, `give`, `write`, `close`, `escape`, `replace`, `rename`, `move`, `make`, `set`, `mark`, `wrap`, `enable`, `disable`, `open`, `delete`, `quote`, `separate`, `indent`, `correct`, `specify` or `choose` (case insensitive), and fold its whitespace. If there is no such segment or it contains `${`, use `Check CODE at the listed positions against its clause.`. Guidance over 160 Unicode scalar values keeps its first and last 76 separated by ` ... `. Locations retain finding order, use `line:column`, and include the entry's file id and colon for an included file or for every file of a multi-file run. Before shortening a file id, escape backslash as `\\`, line feed as `\n`, carriage return as `\r`, tab as `\t`, and every other scalar in U+0000 to U+001F, U+007F to U+009F, U+061C, U+200E to U+200F, U+2028 to U+202E, or U+2066 to U+2069 as `\uXXXX` with four uppercase hexadecimal digits. A displayed file id over 80 Unicode scalar values keeps its first 25 and last 50 separated by `...`. Each group shows at most eight locations, followed by `, +N more` for the rest. The summary shows at most twenty groups and stops before adding a group that would take the current text above 3900 UTF-8 bytes. If groups remain, the last line is `Truncated: N rules omitted.`. `--llms` cannot be combined with `--json` or `--fix`; such a run is refused with `usage`.
 
 **C2-T-042** `lint` reads `headingIds` (C2-H-131), so a host lints with the heading ids it renders with; it reads no other render option. A rule that compares a fragment with the ids of the rendered HTML, as `broken-fragment-link` does, compares it with the heading ids that value generates: under `lower` the heading `= Alpha` has the id `alpha`, so a link to `#alpha` reports nothing, and under the default `keep-case` it has the id `Alpha`, so the same link reports the case-only message that names `Alpha`. Under `off` a heading has no generated id.
 
@@ -260,7 +352,7 @@ This document defines what every engine offers a caller: the library calls and t
 
 | Flag | Value | Meaning |
 |---|---|---|
-| `--from` | `html` | the input format; required |
+| `--from` | `html`, `bbcode` | the input format; required |
 | `--adapter` | `generic`, `tiptap`, `prosemirror`, `ckeditor`, `tinymce`, `word`, `google-docs` | the option `adapter` of the importer (C2-M-102) |
 | `--list-table` | switch | the option `listTable` of the importer (C2-M-112) |
 | `--raw-html` | switch | the option `rawHtml` of the importer (C2-M-065, C2-M-066) |
@@ -270,11 +362,17 @@ This document defines what every engine offers a caller: the library calls and t
 | `--max-render-losses` | count, 100 | the losses retained per file (C2-T-029) |
 | `--output` | path | writes the product to a file (C2-T-053); `-o` is the same |
 
-**C2-T-033** `import` without `--from` is refused with the category `usage`. The value `html` reads the input as C2-M-001 states; the reference engine also takes `markdown`, `gfm` and `djot` (C2-T-003).
+**C2-T-033** `import` without `--from` is refused with the category `usage`. The value `html` reads the input as C2-M-001 states; `bbcode` reads it under C2-T-076 to C2-T-079. The reference engine also takes `markdown`, `gfm` and `djot` (C2-T-003).
 
-**C2-T-034** `import` applies C2-T-025 to C2-T-029 to the entries of the importer (C2-M-080) and of the writer: with `--strict-losses` a loss of either fails the file with the category `render-loss` and writes no source. Without it, a writer loss of C2-W-134 fails the file with the category `writer-refused`. Every other loss is written on standard error while the file writes its source, so `image-alt-unknown`, an image whose alt text is unknown (C2-W-011), never fails a file alone. Nor does `image-src-unknown`, an image with no `src` (C2-W-011). Nor does the `field-unspellable` entry of the `lang` or `dir` of the document node (C2-M-004), although it is a writer loss of C2-W-134.
+**C2-T-034** `import` applies C2-T-025 to C2-T-029 to the entries of the importer (C2-M-080) and of the writer: with `--strict-losses` a loss of either fails the file with the category `render-loss` and writes no source. Without it, only a `writer-refused` loss, a block group the writer stopped (C2-W-133), fails the file with the category `writer-refused` and writes no source. Every other loss is written on standard error while the file writes its source, so `image-alt-unknown`, an image whose alt text is unknown (C2-W-011), never fails a file alone. Nor does `image-src-unknown`, an image with no `src` (C2-W-011). Nor does the `field-unspellable` entry of the `lang` or `dir` of the document node (C2-M-004), although it is a writer loss of C2-W-134. Nor does any other `field-unspellable` or `structure-unspellable` entry: the source is the nearest form of C2-W-117, and the file ends with status 0. A pipeline that must fail on such a loss passes `--strict-losses`.
 
-**C2-T-035** An HTML input the importer refuses ends the run with status 2 and the category `import-input-invalid` (C2-M-006). A tree of the importer that fails the reader checks (C2-A-188) is a defect of the importer, and the file ends with status 1 and the category `import-tree-invalid`.
+**C2-T-035** An HTML input the importer refuses ends the run with status 2 and the category `import-input-invalid` (C2-M-006). A BBCode input the importer refuses takes the same status and category (C2-T-078). A tree of the importer that fails the reader checks (C2-A-188) is a defect of the importer, and the file ends with status 1 and the category `import-tree-invalid`.
+
+### `carve merge`
+
+| Flag | Value | Meaning |
+|---|---|---|
+| `--json` | switch | writes the merge result as one JSON value (C2-T-065) |
 
 ### `carve migrate-ast`
 
@@ -282,28 +380,46 @@ This document defines what every engine offers a caller: the library calls and t
 
 **C2-T-036** `migrate-ast` writes the migrated tree, as an envelope when the input was one (C2-A-012), and writes each entry of the migration record as a line on standard error (C2-A-180). It ends with status 0, and with status 2 and the category `ast-json-invalid` for an input it cannot read as a tree.
 
+### Engine flags
+
+These flags are outside this specification (C2-T-003): an engine that offers one gives it the meaning below, and an engine that does not refuses it with the category `usage` (C2-T-008). The flags of the commands outside this specification, `upgrade` and `diff`, are not listed.
+
+| Engine flag | Value | Commands | Engines | Meaning |
+|---|---|---|---|---|
+| `--abbreviations` | switch | `import` | `carve-php` | reads Markdown abbreviation definitions on `--from markdown` and `gfm` |
+| `--color` | switch | `render` | `carve-js`, `carve-php`, `carve-rs` | colors the output of `--to ansi`; `--no-color` writes it plain |
+| `--directory` | path | `import` | `carve-js`, `carve-php`, `carve-rs` | imports a Markdown directory into the directory of `--output` (C2-M-100) |
+| `--highlight` | switch | `import` | `carve-js`, `carve-php` | reads `==text==` as a highlight on `--from markdown` and `gfm` |
+| `--math` | switch | `import` | `carve-js`, `carve-php`, `carve-rs` | reads dollar math on `--from markdown` and `gfm` |
+| `--quote-locale` | string | `render` | `carve-rs` | registers `carve.smartQuotes` with that `locale` (C2-X-075) |
+| `--strip-authored-style` | switch | `render` | `carve-php` | omits authored `style` attributes from the HTML |
+| `--superscript` | switch | `import` | `carve-js` | reads `^text^` as a superscript on `--from markdown` and `gfm` |
+| `--to` | `html`, `markdown`, `plain`, `ansi` | `render` | `carve-js`, `carve-php`, `carve-rs` | the output: HTML, or the Markdown, plain-text or ANSI export |
+| `--xhtml` | switch | `render` | `carve-php` | writes void elements in XHTML form; `-x` is the same |
+
 ## Exit codes
 
 **C2-T-037** A run ends with status 0 when every file did what was asked and nothing it gates on was found.
 
 **C2-T-038** A run ends with status 1 and no category when `fmt --check` or `fmt --diff` finds a file that would change (C2-W-100), or `lint` finds an entry of severity `warning` or `error` (C2-T-031), or `--strict` finds any entry (C2-T-051).
 
-**C2-T-039** Every failure with a category in C2-T-040 writes as its first line on standard error `carve[CATEGORY]:` and a message (C2-W-101).
+**C2-T-039** Every failure with a category in C2-T-040 writes as its first line on standard error `carve[CATEGORY]:` and a message (C2-W-101). This includes a structural `merge-conflict` from C2-T-065.
 
 **C2-T-040** The failure categories, their status and the library error each comes from are the rows of this table.
 
 | Status | Category | Error | When |
 |---|---|---|---|
-| 1 | `render-loss` | `CarveRenderError` | a loss under `--strict-losses` (C2-H-130, C2-M-082) |
-| 1 | `writer-refused` | `CarveWriteError` | a writer loss of C2-W-134 in `fmt`, or in `import` as C2-T-034 states |
+| 1 | `render-loss` | `CarveRenderError`, `CarvePreservationError` | a loss under `--strict-losses` (C2-H-130, C2-M-082) or strict table preservation (C2-T-074) |
+| 1 | `writer-refused` | `CarveWriteError` | a writer loss of C2-W-134 in `fmt`, or a `writer-refused` loss of C2-W-133 in `import` (C2-T-034) |
+| 1 | `merge-conflict` | | a structural conflict result from `carve merge`, not a thrown `CarveMergeError` (C2-T-065) |
 | 1 | `import-tree-invalid` | | the importer returns a tree the reader refuses (C2-T-035) |
 | 1 | `include-unresolved` | | an include that `flatten` did not expand (C2-T-048) |
 | 1 | `flatten-changed` | | a flattened source that renders differently from the expanded tree (C2-T-048) |
-| 2 | `usage` | `CarveOptionError` | an unknown flag, a bad or missing value, a refused combination, `--write` on standard input, an include root that cannot be read |
+| 2 | `usage` | `CarveOptionError` | an unknown flag, a bad or missing value, a refused combination, `--write` on standard input, an include root that is empty, names no directory or cannot be read (C2-T-018) |
 | 2 | `input-unreadable` | | a file that is missing or unreadable, a tree in JSON that is not UTF-8 |
 | 2 | `input-invalid` | `CarveInputError` | a source longer than the `max_length` of its profile (C2-H-163) |
-| 2 | `ast-json-invalid` | `CarveTreeError`, `CarveLayoutError`, `CarvePatchError` | a tree or a sidecar the reader refuses (C2-A-188, C2-L-058), a patch `applyPatch` refuses (C2-T-045) |
-| 2 | `import-input-invalid` | `ImportInputError`, `ImportLimitError` | an HTML input the importer refuses (C2-M-006) |
+| 2 | `ast-json-invalid` | `CarveTreeError`, `CarveLayoutError`, `CarvePatchError`, `CarveMergeError`, `CarveSourcePatchError`, `CarveReversiblePatchError` | a tree or sidecar the reader refuses (C2-A-188, C2-L-058), a sidecar given to `write` included (C2-W-001), a patch `applyPatch` refuses (C2-T-045), an inconsistent merge state (C2-T-063), an invalid source patch (C2-T-068), or a reversible patch refusal (C2-T-072) |
+| 2 | `import-input-invalid` | `ImportInputError`, `ImportLimitError` | an HTML or BBCode input the importer refuses (C2-M-006, C2-T-078) |
 | 2 | `output-unwritable` | | a file of `--write`, `--output` or a report that cannot be written |
 
 ## Not carried over
@@ -315,12 +431,12 @@ The 0.1 commands, flags and reports that this document does not carry over are l
 | Section | Clauses |
 | --- | ---: |
 | Scope | 4 |
-| Library | 6 |
-| Commands | 4 |
+| Library | 31 |
+| Commands | 6 |
 | Input and output | 9 |
 | Diagnostics and reports | 7 |
-| Command flags | 19 |
+| Command flags | 20 |
 | Exit codes | 4 |
-| **Total** | **53** |
+| **Total** | **81** |
 
-This document holds 53 clauses, none of them an exception. Ids run to C2-T-053.
+This document holds 81 clauses, none of them an exception. Ids run to C2-T-081.

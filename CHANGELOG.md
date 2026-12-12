@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-12
+
+The MCP servers use the published Carve 0.2.1 engines and specification.
+
+### Fixes
+
+- Both servers install and run against the published 0.2.1 engines, including the updated extension, include, and AST APIs (#165).
+- `carve_render` can prefix generated HTML IDs and their references with the bounded `idPrefix` option (#161).
+
+### Improvements
+
+- `carve_import` is the clearer name for foreign-format import (#158).
+- `carve_lint_summary` returns compact findings in both servers (#156).
+- `carve_render` supports citation styles and SVG image fences (#160).
+
+**Full Changelog**: https://github.com/markup-carve/carve-mcp/compare/0.2.0...0.2.1
+
 ## 0.2.0 - 2026-12-04
 
 Both servers move to Carve 0.2: the TypeScript server runs carve-js (#131), the native Rust server runs carve-rs (#144).

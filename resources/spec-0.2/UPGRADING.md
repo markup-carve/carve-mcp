@@ -20,16 +20,16 @@ Each construct links to its page of the [upgrade pages](https://markup-carve.git
 - [Attributes](https://markup-carve.github.io/carve/0.2/upgrade-0-2/attributes): 17 rows: [Attributes](#attributes) (6), [Measured block and inline rewrites](#measured-block-and-inline-rewrites) (1), [Measured cell and attribute changes](#measured-cell-and-attribute-changes) (2), [Remaining measured source changes](#remaining-measured-source-changes) (4), [Differences to 0.1 that stay, 17 November 2026](#differences-to-01-that-stay-17-november-2026) (3), [Replay gap rulings](#replay-gap-rulings) (1).
 - [Links, references and definitions](https://markup-carve.github.io/carve/0.2/upgrade-0-2/links): 31 rows: [Definitions](#definitions) (4), [References and footnotes](#references-and-footnotes) (1), [Measured rendering changes](#measured-rendering-changes) (3), [Other measured rendering changes](#other-measured-rendering-changes) (6), [Further measured rewrites](#further-measured-rewrites) (1), [Remaining measured source changes](#remaining-measured-source-changes) (4), [Differences to 0.1 that stay, 17 November 2026](#differences-to-01-that-stay-17-november-2026) (6), [Kept and recorded](#kept-and-recorded) (2), [Rulings of 17 November 2026, 13:55](#rulings-of-17-november-2026-1355) (1), [Replay gap rulings](#replay-gap-rulings) (1), [Extension rulings of 19 November](#extension-rulings-of-19-november) (1), [Rulings of 24 November 2026](#rulings-of-24-november-2026) (1).
 - [Footnotes](https://markup-carve.github.io/carve/0.2/upgrade-0-2/footnotes): 16 rows: [Definitions](#definitions) (1), [Measured continuation rewrites](#measured-continuation-rewrites) (1), [Other measured rendering changes](#other-measured-rendering-changes) (2), [Further measured rewrites](#further-measured-rewrites) (1), [Remaining measured source changes](#remaining-measured-source-changes) (10), [Replay gap rulings](#replay-gap-rulings) (1).
-- [Comments](https://markup-carve.github.io/carve/0.2/upgrade-0-2/comments): 24 rows: [Fences, quotes, comments](#fences-quotes-comments) (1), [Inline emphasis and typography](#inline-emphasis-and-typography) (1), [Measured percent comment fence rewrite](#measured-percent-comment-fence-rewrite) (1), [Other measured rendering changes](#other-measured-rendering-changes) (1), [Remaining measured source changes](#remaining-measured-source-changes) (4), [Kept and recorded](#kept-and-recorded) (2), [Replay gap rulings](#replay-gap-rulings) (13), [Upgrade replay rows of 19 November](#upgrade-replay-rows-of-19-november) (1).
+- [Comments](https://markup-carve.github.io/carve/0.2/upgrade-0-2/comments): 25 rows: [Fences, quotes, comments](#fences-quotes-comments) (1), [Inline emphasis and typography](#inline-emphasis-and-typography) (1), [Measured percent comment fence rewrite](#measured-percent-comment-fence-rewrite) (1), [Other measured rendering changes](#other-measured-rendering-changes) (1), [Remaining measured source changes](#remaining-measured-source-changes) (4), [Kept and recorded](#kept-and-recorded) (2), [Replay gap rulings](#replay-gap-rulings) (14), [Upgrade replay rows of 19 November](#upgrade-replay-rows-of-19-november) (1).
 - [Metadata and frontmatter](https://markup-carve.github.io/carve/0.2/upgrade-0-2/metadata): 2 rows: [Frontmatter](#frontmatter) (2).
 - [Includes](https://markup-carve.github.io/carve/0.2/upgrade-0-2/includes): 9 rows: [Paragraphs and blocks](#paragraphs-and-blocks) (1), [Further measured rewrites](#further-measured-rewrites) (1), [Differences to 0.1 that stay, 17 November 2026](#differences-to-01-that-stay-17-november-2026) (4), [Remaining measured source changes](#remaining-measured-source-changes) (2), [Kept and recorded](#kept-and-recorded) (1).
 - [Raw HTML and render options](https://markup-carve.github.io/carve/0.2/upgrade-0-2/html): 11 rows: [HTML](#html) (3), [Host options](#host-options) (2), [Remaining measured source changes](#remaining-measured-source-changes) (2), [Differences to 0.1 that stay, 17 November 2026](#differences-to-01-that-stay-17-november-2026) (3), [Kept and recorded](#kept-and-recorded) (1).
-- [Extensions and tabs](https://markup-carve.github.io/carve/0.2/upgrade-0-2/extensions): 18 rows: [Extension rulings of 18 November](#extension-rulings-of-18-november) (14), [Extension rulings of 19 November](#extension-rulings-of-19-november) (3), [Ruling of 1 December 2026: inline extension names and glued div names](#ruling-of-1-december-2026-inline-extension-names-and-glued-div-names) (1).
+- [Extensions and tabs](https://markup-carve.github.io/carve/0.2/upgrade-0-2/extensions): 19 rows: [Extension rulings of 18 November](#extension-rulings-of-18-november) (14), [Extension rulings of 19 November](#extension-rulings-of-19-november) (4), [Ruling of 1 December 2026: inline extension names and glued div names](#ruling-of-1-december-2026-inline-extension-names-and-glued-div-names) (1).
 - [JavaScript API](https://markup-carve.github.io/carve/0.2/upgrade-0-2/api#api): no source rows; see the section for the host changes.
 - [PHP API](https://markup-carve.github.io/carve/0.2/upgrade-0-2/api#api-php): no source rows; see the section for the host changes.
 - [Rust API](https://markup-carve.github.io/carve/0.2/upgrade-0-2/api#api-rust): no source rows; see the section for the host changes.
 - [Command line and lint](https://markup-carve.github.io/carve/0.2/upgrade-0-2/cli): 4 rows: [Rulings of 17 November 2026, 13:55](#rulings-of-17-november-2026-1355) (2), [Host options](#host-options) (2).
-- [The AST 2.0 tree](https://markup-carve.github.io/carve/0.2/upgrade-0-2/ast): no source rows; see the section for the tree rows.
+- [The AST tree](https://markup-carve.github.io/carve/0.2/upgrade-0-2/ast): no source rows; see the section for the tree rows.
 
 <!-- construct-index:end -->
 
@@ -104,6 +104,7 @@ For U-375 to U-396, the pinned 0.1 and 0.2 engines were run on each shortest sou
 | U-406 | A line comment at the start of an inline footnote: `^[%% c] d`. 0.1 writes an empty note; 0.2 writes `%% c` in the note. **SILENT** | The old HTML is restored by the verified source spelling. | Write `^[{% c %}] d`; rewrite |
 | U-407 | A line comment at the start of extension content: `:f[%%]`. 0.1 writes an empty extension; 0.2 writes `%%` in it. **SILENT** | The old HTML is restored by the verified source spelling. | Write `:f[{% %}]`; rewrite |
 | U-426 | A line comment directly after the opener of a bracket, an inline note or extension content: `[%% hidden](/u)`. 0.1 hides the comment and writes an empty link; 0.2 writes `%% hidden` as the link text (C2-I-023). **SILENT** | The old HTML differs; U-405 to U-407 rewrite only their own verified sources. | Report from the `%%` through the closer of its frame; report |
+| U-448 | `{% note %}![a](b.png)` (a block image behind a braced comment with text) **SILENT** | `<p><img src="b.png" alt="a"></p>` (C2-H-018) | Write `{% note %}`, a blank line, then the image; the comment paragraph renders nothing (C2-H-019). An empty `{%%}` is dropped under U-216; rewrite |
 
 ### Extension rulings of 18 November
 
@@ -135,6 +136,7 @@ The explicit extension forms preserve their core fallback when no renderer is re
 | U-423 | See [[Main Page]]. (former wikilinks host extension) **SILENT** | The wiki form is `:wiki[Page]` (C2-X-013, C2-X-057). | Write `See :wiki[Main Page].`; rewrite |
 | U-424 | See [[Main Page\|home]]. (former wikilinks host extension) **SILENT** | The display text after the first `\|` stays the display text and the fallback (C2-X-057). | Write `See :wiki[Main Page\|home].`; rewrite |
 | U-425 | Type :samp[ls -l]. (former samp host extension) **SILENT** | Sample output is a span with the key `samp`, an ordinary attribute of the core that a registered semantic span extension writes as `<samp>` (C2-X-066). | Write `Type [ls -l]{samp}.`; rewrite |
+| U-449 | Press :kbd[Tab]. (former semantic span host extension; also `:abbr`, `:time`, `:var`, `:cite` and `:dfn`) **SILENT** | The `:name[...]` form is an unqualified inline extension, `<span class="ext-kbd">Tab</span>`, with or without the extension (C2-A-124, C2-X-066); a registered citation matcher claims `:cite[key]` as a citation instead (C2-X-058). The span key keeps the element; an attribute block after the bracket stays glued and merges. Under lint, `deprecated-semantic-name-form` reports the form, except `:cite[...]`, the citation form of C2-X-058. | Write `Press [Tab]{kbd}.`; rewrite |
 | U-429 | # Intro ⏎ ⏎ See </#intro>. (`carve upgrade --migrate`) **SILENT** | A cross-reference or reference label that misses its only target by case alone is respelled to that target before the upgrade reads the source, the 0.1 `fmt --migrate` repair; the record is `case-reference`. An id is matched exactly (C2-I-097). A reference with several candidates is left for `lint`. | Write `See </#Intro>.`; rewrite |
 
 ### Upgrade replay rows of 19 November
@@ -625,7 +627,7 @@ A second ruling of 24 November extends #6499 to every rule whose only job is hel
 | --- | --- | --- |
 | `deprecated-bare-underline`, `deprecated-bare-strike`, `deprecated-bare-highlight` | a bare `_`, `~` or `=` pair, which is text | underline, strike or highlight |
 | `deprecated-cell-alignment` | a cell that starts with an alignment prefix such as `<`, which is cell text | the alignment of the cell |
-| `deprecated-continuation-marker` | a line that holds only `+`, which is text | a list continuation marker |
+| `deprecated-continuation-marker` | a 0.1 `+` spelling whose 0.2 reading differs; an effective narrow plus gets `plus-attach` instead | a broader list continuation marker |
 | `deprecated-loose-attribute` | the key `loose` on a list, which is a plain attribute | a loose list |
 | `deprecated-separator-row` | a row of hyphens below the first row, which is a body row | the end of a Markdown head |
 | `deprecated-spaced-thematic-break` | `* * *`, `- - -` or `_ _ _`, which are list items or text | a thematic break |
@@ -898,7 +900,7 @@ The tool renders the old input in 0.1 and the proposed output in 0.2. It compare
 
 #### Measured continuation rewrites
 
-The 0.1 continuation marker `+` no longer owns a following block in 0.2 under C2-B-059. Write the block at the indentation of its owning list item, description, footnote, or quote. The tool checks the HTML before applying these rewrites.
+A narrow plus form returned in 0.2 after the 5-6 December ruling (C2-B-240 to C2-B-253): a lone `+` at document column 0 directly under a list item or quote can attach the next block, and `- +` can start an item with the next physical line. The broader 0.1 continuation marker remains gone: descriptions and footnotes are not hosts, and an indented or quote-prefixed plus does not attach. The upgrade tool still writes the plus-free indented form and checks HTML before applying its historical rewrites.
 
 | ID | Before in 0.1 | 0.2 unchanged input | After in 0.2 |
 | --- | --- | --- | --- |
@@ -1125,7 +1127,7 @@ U-260 and U-261 are withdrawn: `{valigns="top,bottom"}` above a table and the ce
 | --- | --- | --- |
 | JavaScript | One large package API with parse, resolve, render, import, lint, and extension helpers. | Port to the functions of the package root. |
 | HTML | Existing section, list, table, footnote, and raw HTML conventions. | Compare rendered pages and update CSS and scripts. The source rewrite check hides some HTML changes. |
-| CLI | `dist/cli.js` offers render, fmt, lint, flatten, fix, diff, merge, portability, trace, and migrate. | [Tooling](tooling.md) specifies the 0.2 commands `render`, `ast`, `fmt`, `lint`, `diagnostics`, `import`, `migrate-ast`, `flatten` and `fix`. The reference engine ships them as `carve` and adds `upgrade`. |
+| CLI | `dist/cli.js` offers render, fmt, lint, flatten, fix, diff, merge, portability, trace, and migrate. | [Tooling](tooling.md) specifies the 0.2 commands `render`, `ast`, `fmt`, `lint`, `diagnostics`, `import`, `migrate-ast`, `flatten`, `fix` and `merge`. The reference engine ships them as `carve` and adds `upgrade`. |
 | Missing runtime features | Lint, extension pipeline, include expansion, importers, and other output formats work in 0.1. | 0.2 has lint, include expansion, the HTML importer, and Markdown, plain-text and ANSI export renderers (C2-T-003). Export output and options are engine behavior outside the specification. |
 
 ### JavaScript API
@@ -1142,26 +1144,26 @@ The 0.2 entry point is the `carve-js` package root. These are the function repla
 | `carveToHtmlWithReport`, `renderHtmlWithReport` | `renderWithDiagnostics`; inspect `html` and `diagnostics`. |
 | `carveToAstJson`, `toAstJson`, `toAstEnvelope` | `parse` plus `encodeTree` or `encodeEnvelope`; the 2.0 schema differs. |
 | `fromAstJson`, `fromAstEnvelope` | `decodeTree`; it accepts a 2.0 bare tree or envelope and refuses 1.x. |
-| `parseWithSourceLayout`, `toSourceLayout` | `parseWithLayout`; use its `document`, `layout`, and `diagnostics`. |
+| `parseWithSourceLayout`, `toSourceLayout` | `parseWithLayout`; use its `tree`, `layout`, and `diagnostics`. |
 | `renderCarve`, `carveToCarve`, `renderCarveWithReport`, `carveToCarveWithReport` | `write` or `writeWithDiagnostics` for a 2.0 tree. |
-| `carveToCarvePatch`, `createSourcePatch`, `applySourcePatch` | No 0.2 source patch counterpart. For tree changes, use `diffTree` and `applyPatch` with JSON Patch (C2-T-043 to C2-T-045); they do not edit source text. |
+| `carveToCarvePatch`, `createSourcePatch`, `applySourcePatch` | Use `createSourcePatch` with a `SourceSnapshot`, `applySourcePatch` with a version 2 SHA-256 patch, or `formatSourcePatch` for formatter output (C2-T-066 to C2-T-069). The 0.1 FNV patch is incompatible and must be rebuilt. |
 | `renderMarkdown`, `renderPlainText`, `renderAnsi` and each `carveTo*` or `*WithReport` variant | Use the engine's library export renderer for the target (C2-T-003); the old entry point names and report shapes are not specified. |
 | `carveToMarkdown`, `carveToPlainText`, `carveToAnsi` and report variants | Use the engine's library export renderer or `carve render --to markdown`, `--to plain` or `--to ansi` (C2-T-003). |
 | `createEditorSession` | The same name in the 0.2 entry point. `snapshot()` holds the revision, the source, its resolved 2.0 tree and UTF-16 node ranges; `update(changes)` takes sorted, nonoverlapping `{ from, to, insert }` edits and returns the new snapshot with `changedPaths`; an invalid range throws `EditorChangeError`. Unchanged nodes keep their ids across snapshots. |
-| `parseWithProvenance`, `astNodePaths`, node identity, provenance and annotation-range helpers | `parseWithLayout` covers source layout. Supply an annotation-range sidecar to `validateTree` or `decodeTree` to check it against a tree (C2-T-005, C2-A-203). Node identity and provenance have no 0.2 schema or call. |
-| `diffAst`, `mergeAst`, `createAstPatch`, `applyAstPatch`, reversible patch and change-format helpers | Use `diffTree` and `applyPatch` for JSON Patch on 2.0 trees (C2-T-043 to C2-T-045). Reversible patches, three-way merge and the old change formats have no 0.2 counterpart. |
+| `parseWithProvenance`, `astNodePaths`, node identity, provenance and annotation-range helpers | `parseWithLayout` covers source layout. Supply an annotation-range sidecar to `validateTree` or `decodeTree` to check it against a tree (C2-T-005, C2-A-203). Node identity is the core `id` field of contract 3.0 (C2-A-224 to C2-A-228); provenance has no 0.2 sidecar or call. |
+| `diffAst`, `mergeAst`, `createAstPatch`, `applyAstPatch`, reversible patch and change-format helpers | Use `diffTree` and `applyPatch` for JSON Patch on 2.0 trees (C2-T-043 to C2-T-045), `mergeTree` for three-way merge (C2-T-063 to C2-T-064), `createReversibleTreePatch` and `applyReversibleTreePatch` for offline undo, and `summarizeTreeChanges` for typed changes (C2-T-070 to C2-T-073). The 0.1 patch wire shape is not accepted. |
 | `lintCarve`, `lintIncludes`, `lintAccessibility`, `formatLintWarnings` | `lint(source, options)` with `rules`, `platforms` and `includes` (C2-W-103 to C2-W-109, C2-N-085); the command is `carve lint` (C2-T-031), and its lines replace `formatLintWarnings` (C2-T-019). `parseWithDiagnostics` reports parser and resolution findings. |
 | `htmlToAst`, `htmlToCarve` | The HTML importer is part of 0.2.0: it reads the roundtrip carriers (C2-H-120, C2-H-182 to C2-H-190) and maps every other element as `import-html.md` states. With the import option `rawHtml` off, the default, it drops comments, scripts, styles and embedded content (C2-M-066). The 0.1 `mode` option (`safe`, `semantic`, `roundtrip`) is gone: the importer reads every input the same way (C2-M-008). The reference engine has it as `importDocument(html, { from: 'html', rawHtml })` in `import/src/index.ts`, outside the `v2/src` entry point, and as `carve import --from html`. |
 | the import option `adapter` of carve-js, `importAdapter` of carve-php (`new HtmlToCarve(importAdapter: 'word')`), `adapter` of carve-rs | the import option `adapter` with the same seven values (C2-M-102), which every engine offers: `importDocument(html, { from: 'html', adapter: 'word' })`. `word` and `google-docs` read a word processor's notes as footnotes (C2-M-103 to C2-M-110); the other five give the tree of `generic`, as in 0.1. |
 | the import option `listTableForBlockCells` of carve-js and carve-php, `list_table_for_block_cells` of carve-rs | the import option `listTable` (C2-M-112), which every engine offers: `importDocument(html, { from: 'html', listTable: true })`. A table one of whose cells holds two or more blocks, or one block that is not a paragraph, is imported as a `list-table` div; the 0.1 importers tested for a list, a code block, a quotation, a table, a description list or a second paragraph. |
-| `markdownToCarve`, `djotToCarve`, `bbcodeToCarve`, every `migrate*` helper | The reference engine imports Markdown, GFM and Djot with `importDocument` and `carve import --from markdown`, `gfm` or `djot`; these importers are outside the 0.2 specification (C2-T-003). The 0.1 `markdownToCarve` is `from: 'gfm'`, not `from: 'markdown'` (see [Markdown import is GFM import](#markdown-import-is-gfm-import)). BBCode is read by `importDocument(source, { from: 'bbcode' })` of `@markup-carve/carve/import`, also outside the specification. |
+| `markdownToCarve`, `djotToCarve`, `bbcodeToCarve`, every `migrate*` helper | The reference engine imports Markdown, GFM and Djot with `importDocument` and `carve import --from markdown`, `gfm` or `djot`; these importers are outside the 0.2 specification (C2-T-003). The 0.1 `markdownToCarve` is `from: 'gfm'`, not `from: 'markdown'` (see [Markdown import is GFM import](#markdown-import-is-gfm-import)). BBCode is a shared import format through `importDocument(source, { from: 'bbcode' })` (or `import_document` in Rust), with no separate `bbcode_to_carve` adapter (C2-T-076 to C2-T-079). |
 | `expandIncludes`, `findDirectiveSites`, `parseDirective`, include helpers | Pass the `includes` option with a resolver to `parse` or `render` (C2-N-003); `includeDependencies(tree)` lists the files (C2-N-083). The command line expands by default (C2-N-004, C2-T-018). |
 | `Profile`, `LinkPolicy`, `applyProfile` | Use the 0.2 `profile` option; no public mutable profile object API. A 0.1 `LinkPolicy` maps to the options of the `linkPolicy()` navigation extension (see `profileBaseHost` below). |
-| `checkPortability`, `normalizeHtml`, `assessTablePreservation`, `carveToPreservationReport` | No 0.2 counterpart. |
+| `checkPortability`, `normalizeHtml`, `assessTablePreservation`, `carveToPreservationReport` | Djot portability and HTML normalization remain outside the shared 0.2 API. Use `assessTablePreservation` on a 2.0 tree and `renderWithTablePreservation` for the combined output and report (C2-T-074 to C2-T-075). |
 | `stampCarve`, stamp/read/version helpers, `decisionTrace`, `tabNormalize` | A 0.1 stamp stays a plain comment; the frontmatter key `carve` or `carve-version` declares the version, `carve-version-unsupported` checks it, and `carve upgrade` replaces the review step. The 0.1 trace names layout steps that do not carry into 0.2; 0.2 uses its layout clauses, clause cases and conformance run. `tabNormalize()` moved to `@markup-carve/carve/extensions`. |
-| Extension factories such as `smartQuotes`, `tableOfContents`, `tabs`, `mermaid`, `mathBlock`, `wikilinks`, and `listTable` | The 0.2 extension interface is specified and provisional (`extensions.md`). The engines take the `extensions` and `renderers` options. The reference engine ships the `tab` and `tabs` definitions with their renderer (`tabsExtensions`, `tabsRenderer`) and provisional factories for other standard extensions from `@markup-carve/carve/extensions`. Check each factory below for its 0.2 spelling and options. |
+| Extension factories such as `smartQuotes`, `tableOfContents`, `tabs`, `mermaid`, `mathBlock`, `wikilinks`, and `listTable` | The 0.2 extension interface is specified and provisional (`extensions.md`). The engines take the `extensions` and `renderers` options. The reference engine ships the `tab` and `tabs` definitions with their renderer through `tabs()` in `@markup-carve/carve/extensions`. Check each factory below for its 0.2 spelling and options. |
 
-The 0.2 entry point also exposes `format`, `formatWithDiagnostics`, `writeWithDiagnostics`, `validateTree`, `validateLayout`, and low-level scanner and event helpers. Those are new APIs, not drop-in replacements for the 0.1 helpers with similar names.
+The 0.2 entry point also exposes `format`, `formatWithDiagnostics`, `writeWithDiagnostics`, `validateTree`, and low-level scanner and event helpers. There is no separate layout validator: `write` and `writeWithDiagnostics` check a supplied sidecar and throw `CarveLayoutError` (C2-W-001). Those are new APIs, not drop-in replacements for the 0.1 helpers with similar names.
 
 The table audits the remaining 0.1 function exports. Many moved to `@markup-carve/carve/extensions`, some have a counterpart in the 0.2 core or importer entry points, and others are gone. Review each call before switching.
 
@@ -1169,9 +1171,9 @@ The table audits the remaining 0.1 function exports. Many moved to `@markup-carv
 | --- | --- |
 | `abc` | The `abc` fenced-render preset in `@markup-carve/carve/extensions`. |
 | `applyMigrationFixes` | `fix(source, { rules })` with the `djot-` rules turned on (C2-T-049); `fixEdits` returns the edits of one finding. The fixable `djot-` rules are `djot-emphasis-underscore`, `djot-intraword-underscore`, `djot-subscript-tilde`, `djot-superscript-caret` and `djot-plus-bullet`. |
-| `applyReversibleAstPatch` | Removed: "There is no reversible patch and no three-way merge" (C2-T-044). Keep the old tree to undo a change; `diffTree` and `applyPatch` give a JSON Patch (C2-T-043). |
+| `applyReversibleAstPatch` | Use `applyReversibleTreePatch(tree, patch, direction)`; the patch stores its inverse and both endpoint fingerprints (C2-T-070 to C2-T-072). |
 | `autolink` | The `autolink()` navigation extension in `@markup-carve/carve/extensions`. Links bare URLs and email addresses; `allowedSchemes` defaults to `https`, `http`, and `mailto`. |
-| `buildMarker` | No 0.2 counterpart; whether the 0.1 stamp returns is open in markup-carve/carve#6263. A 0.1 stamp stays a comment. The frontmatter key `carve` declares the version, which the lint rule `carve-version-unsupported` checks. |
+| `buildMarker` | No 0.2 counterpart. A 0.1 stamp stays a comment. The frontmatter key `carve` declares the version, which the lint rule `carve-version-unsupported` checks. |
 | `canonicalType` | Part of the 0.1 profile object API, which the `profile` string replaces (row `Profile` above). 0.2 has no aliased node types; `NODE_TYPES` lists the vocabulary. No replacement needed. |
 | `carveToAnsiWithReport` | `toAnsi` of `@markup-carve/carve/export` on the tree of `parse(source)`. It returns `output` and `diagnostics`; `strictLosses` throws `CarveExportError` instead (C2-T-003). |
 | `carveToMarkdownWithReport` | `toMarkdown` of `@markup-carve/carve/export` on the tree of `parse(source)`. It returns `output` and `diagnostics`; `strictLosses` throws `CarveExportError` instead (C2-T-003). |
@@ -1181,8 +1183,8 @@ The table audits the remaining 0.1 function exports. Many moved to `@markup-carv
 | `codeCallouts` | The `codeCallouts` factory in `@markup-carve/carve/extensions`. |
 | `codeGroup` | The `codeGroup` factory in `@markup-carve/carve/extensions`. |
 | `colorSwatch` | The `colorSwatch` factory in `@markup-carve/carve/extensions`. |
-| `compareSpecVersions` | No 0.2 counterpart; whether the 0.1 stamp returns is open in markup-carve/carve#6263. A 0.1 stamp stays a comment. The frontmatter key `carve` declares the version, which the lint rule `carve-version-unsupported` checks. |
-| `createReversibleAstPatch` | Removed: "There is no reversible patch and no three-way merge" (C2-T-044). Keep the old tree to undo a change; `diffTree` and `applyPatch` give a JSON Patch (C2-T-043). |
+| `compareSpecVersions` | No 0.2 counterpart. A 0.1 stamp stays a comment. The frontmatter key `carve` declares the version, which the lint rule `carve-version-unsupported` checks. |
+| `createReversibleAstPatch` | Use `createReversibleTreePatch(before, after)` on valid 2.0 trees; the 0.1 FNV patch is not a version 2 patch (C2-T-070). |
 | `d2` | The `d2` fenced-render preset in `@markup-carve/carve/extensions`. |
 | `decisionTraceJsonLines` | No 0.2 counterpart and no `trace` command; the portable trace was dropped (markup-carve/carve#6264). |
 | `defaultAttributes` | The `defaultAttributes` factory in `@markup-carve/carve/extensions`. |
@@ -1191,7 +1193,7 @@ The table audits the remaining 0.1 function exports. Many moved to `@markup-carv
 | `expandsForTarget` | Internal in 0.1: the command line's choice of which targets expand includes. No replacement needed; C2-N-004 and C2-T-018 state when the command line expands. |
 | `externalLinks` | The `externalLinks()` navigation extension in `@markup-carve/carve/extensions`. Sets `target` and `rel` on external HTTP links; options are `target`, `rel`, and `nofollow`. |
 | `fencedRender` | The `fencedRender` factory in `@markup-carve/carve/extensions`. |
-| `formatChanges` | Removed with the 0.1 change format: `diffTree` returns a JSON Patch instead (C2-T-043, C2-T-044). A host formats the operations itself. |
+| `formatChanges` | Use `summarizeTreeChanges(before, after)` for typed kind, path and field records. A host formats their wording (C2-T-073). |
 | `formatMigrationWarnings` | The lines of `carve lint` (C2-T-019, C2-T-031); a host that calls `lint` formats its `diagnostics`. |
 | `formatProfileViolation` | A construct outside the profile is a diagnostic `profile-construct-degraded` of `renderWithDiagnostics`, with its catalog message (C2-H-129); `strictLosses` makes it an error. |
 | `glossary` | The `glossary` factory in `@markup-carve/carve/extensions`. |
@@ -1205,7 +1207,7 @@ The table audits the remaining 0.1 function exports. Many moved to `@markup-carv
 | `inspectColonFences` | The lint rule `colon-fence-length-mismatch`, on by default, reports what this helper found. |
 | `isDirectiveShape` | Parse the source: a directive the parser recognizes is an `include` node, made only by a block line (C2-N-002, C2-B-156). There is no inline include. |
 | `isSmartQuoteLocaleSupported` | The `isSmartQuoteLocaleSupported` helper in `@markup-carve/carve/extensions`. |
-| `migrateBbcode` | `importDocument(source, { from: 'bbcode' })` of `@markup-carve/carve/import`, or `carve import --from bbcode`. The importer is outside the 0.2 specification (C2-T-003). |
+| `migrateBbcode` | `importDocument(source, { from: 'bbcode' })` of `@markup-carve/carve/import`, or `carve import --from bbcode`. C2-T-076 to C2-T-079 specify this staged shared contract; check the engine's port and pin before relying on its loss details. |
 | `migrateCaseOnlyReferences` | `carve upgrade --migrate` (U-429), the upgrade tool's repair of a reference whose only target differs in case. The library `upgrade` does not run it. |
 | `migrateDjot` | Use `importDocument(source, { from: 'djot' })` or `carve import --from djot`. The importer is outside the 0.2 specification (C2-T-003). |
 | `migrateHtml` | Use `importDocument(source, { from: 'html' })` or `carve import --from html`. The importer is outside the 0.2 specification (C2-T-003). |
@@ -1214,24 +1216,24 @@ The table audits the remaining 0.1 function exports. Many moved to `@markup-carv
 | `plantuml` | The `plantuml` fenced-render preset in `@markup-carve/carve/extensions`. |
 | `presets` | The `presets` collection of fenced-render factories in `@markup-carve/carve/extensions`. |
 | `readAnnotationRanges` | Supply the annotation-range sidecar to `validateTree` or `decodeTree` for its C2-A-203 reader check (C2-T-005). No 0.2 call builds the sidecar. |
-| `readNodeIdentity` | No 0.2 counterpart: node identity and provenance have no 0.2 schema or call. A diagnostic names its node by an RFC 6901 `path`. |
-| `readProvenance` | No 0.2 counterpart: node identity and provenance have no 0.2 schema or call. A diagnostic names its node by an RFC 6901 `path`. |
+| `readNodeIdentity` | No 0.2 sidecar counterpart: node identity is the core `id` field of contract 3.0 (C2-A-224), and provenance has no 0.2 sidecar or call. A diagnostic names its node by an RFC 6901 `path`. |
+| `readProvenance` | No 0.2 sidecar counterpart: node identity is the core `id` field of contract 3.0 (C2-A-224), and provenance has no 0.2 sidecar or call. A diagnostic names its node by an RFC 6901 `path`. |
 | `readStamp` | No 0.2 counterpart. A 0.1 stamp stays a plain comment; the frontmatter key `carve` or `carve-version` declares the version, `carve-version-unsupported` checks it, and `carve upgrade` replaces the review step. |
 | `renderAnsiWithReport` | `toAnsi` of `@markup-carve/carve/export`. It returns `output` and `diagnostics`; `strictLosses` throws `CarveExportError` instead (C2-T-003). |
 | `renderCarveWithConversionReport` | `writeWithDiagnostics`: a structure or field with no Carve spelling is a `structure-unspellable` or `field-unspellable` diagnostic (C2-W-104, C2-W-134); `write` throws `CarveWriteError` instead. |
 | `renderMarkdownWithReport` | `toMarkdown` of `@markup-carve/carve/export`. It returns `output` and `diagnostics`; `strictLosses` throws `CarveExportError` instead (C2-T-003). |
 | `renderPlainTextWithReport` | `toPlainText` of `@markup-carve/carve/export`. It returns `output` and `diagnostics`; `strictLosses` throws `CarveExportError` instead (C2-T-003). |
 | `sanitizeSvg` | The `sanitizeSvg` helper in `@markup-carve/carve/extensions`. |
-| `selectIncludeRegion` | `includeRegion(text, name, { code })` of the 0.2 core entry; `code: true` is the 0.1 mode `'code'`. It returns the text and the first and last line, or `ok: false` with the reason of `region_invalid` (C2-N-037 to C2-N-043). |
+| `selectIncludeRegion` | `includeRegion(text, name, { code })` of the 0.2 core entry; `code: true` is the 0.1 mode `'code'`. It returns the text and the first and last line, or `ok: false` with the reason of `region-invalid` (C2-N-037 to C2-N-043). |
 | `semanticSpan` | The `semanticSpan` factory in `@markup-carve/carve/extensions`. |
 | `smartQuoteLocales` | The `smartQuoteLocales` helper in `@markup-carve/carve/extensions`. |
 | `sourceFingerprint` | The same-named function in the 0.2 core entry point; it returns a `sha256:` hash of source bytes. |
 | `spoiler` | The `spoiler` factory in `@markup-carve/carve/extensions`. |
 | `stripTrailingMarker` | No 0.2 counterpart. A 0.1 stamp stays a plain comment; the frontmatter key `carve` or `carve-version` declares the version, `carve-version-unsupported` checks it, and `carve upgrade` replaces the review step. |
 | `toAnnotationRanges` | Supply the annotation-range sidecar to `validateTree` or `decodeTree` for its C2-A-203 reader check (C2-T-005). No 0.2 call builds the sidecar. |
-| `toAuthoredProvenance` | No 0.2 counterpart: node identity and provenance have no 0.2 schema or call. A diagnostic names its node by an RFC 6901 `path`. |
-| `toNodeIdentity` | No 0.2 counterpart: node identity and provenance have no 0.2 schema or call. A diagnostic names its node by an RFC 6901 `path`. |
-| `toProvenance` | No 0.2 counterpart: node identity and provenance have no 0.2 schema or call. A diagnostic names its node by an RFC 6901 `path`. |
+| `toAuthoredProvenance` | No 0.2 sidecar counterpart: node identity is the core `id` field of contract 3.0 (C2-A-224), and provenance has no 0.2 sidecar or call. A diagnostic names its node by an RFC 6901 `path`. |
+| `toNodeIdentity` | No 0.2 sidecar counterpart: node identity is the core `id` field of contract 3.0 (C2-A-224), and provenance has no 0.2 sidecar or call. A diagnostic names its node by an RFC 6901 `path`. |
+| `toProvenance` | No 0.2 sidecar counterpart: node identity is the core `id` field of contract 3.0 (C2-A-224), and provenance has no 0.2 sidecar or call. A diagnostic names its node by an RFC 6901 `path`. |
 | `tocPlacement` | The `tocPlacement()` navigation extension in `@markup-carve/carve/extensions`. Places the table of contents at each `::: toc` directive; use `{depth=N}` or `{from=X to=Y}` on the directive. |
 | `tryRenderHtmlStreaming` | `render`, which returns the same HTML in one string. 0.1 wrote it in chunks only after the whole source was accepted; 0.2.0 defines no streaming renderer (C2-H-111). |
 | `vegaLite` | The `vegaLite` fenced-render preset in `@markup-carve/carve/extensions`. |
@@ -1327,7 +1329,7 @@ Porting the carve-js 0.1.17 test suite to 0.2 turned up these changes in what th
 | Empty inline `<code>` | `<p>x<code></code></p>` writes an empty code span or reports `structure-unspellable` | `x`: the empty span is dropped, and `import-structure-repaired` reports it only when an attribute is lost | C2-M-069, C2-W-116. |
 | Empty or whitespace-only block | `<h1></h1>` and `<p> </p>` report `element-dropped` at `/h1[1]` or `/p[1]`; an id on an empty heading moves to the next paragraph | Dropped with no report; a whitespace-only block reports `import-whitespace-normalized` with a `range`, and an empty block with attributes reports `import-structure-repaired` | C2-M-069, C2-M-017, C2-M-080. |
 | `data-task-state` on a task item | `<li data-task-state="x"><input type="checkbox"> a</li>` writes an open task that keeps the attribute; an unknown value such as `%` stays too | `- [x] a`: a valid state wins over the box. An unknown value is dropped with `import-attribute-dropped` | C2-M-032. |
-| Caller depth limit | `htmlToAst(html, { maxDepth: 2 })` refuses deeper input | `maxDepth` is an unknown option and throws `CarveOptionError`; the depth limit is the fixed engine limit | Use `maxNodes` to bound the input (C2-M-114, C2-A-171). |
+| Caller depth limit | `htmlToAst(html, { maxDepth: 2 })` refuses deeper input | `importDocument(html, { from: 'html', maxDepth: 2 })` refuses deeper input with `ImportLimitError` | Keep the option; the error names `maxDepth` and the numeric budget (C2-M-114, Part 7). |
 | MathML with no TeX source | `<math><mfrac><mn>1</mn><mn>2</mn></mfrac></math>` is dropped with `element-dropped`; an image beside a formula is read as its fallback and dropped | The text `12` with `import-element-mapped`; the image beside a formula is imported too | Preprocess the HTML to keep the 0.1 result (C2-M-049, C2-M-050). |
 | `id` or `class` on a consumed caption | `<table><caption id="tc" class="k">c</caption>...</table>` reports `attribute-dropped` | `field-unspellable` at `/children/0/caption/attrs`; the tree keeps the attributes. A figure image with no `alt` also reports `image-alt-unknown` | Read `document` for the caption attributes (C2-M-080, C2-W-117). |
 | Loss rows of unsupported elements | `<p><center onclick="x">hi</center></p>` reports `element-unwrapped` then `attribute-dropped`; an empty unsupported element reports `element-dropped` and `attribute-dropped`; messages such as `Dropped event-handler attribute onclick on <p>` and an XPath `path` | Content kept from an element gives no unwrap row, or one `import-element-mapped` after the attribute row; an empty element gives one `import-element-dropped`; messages such as `Attribute onclick dropped: an event handler` and a `range` | Match on `code` and `range`, not on the message, the row order or an XPath (C2-M-057, C2-M-080, C2-M-081). |
@@ -1683,11 +1685,11 @@ The 0.1 Tiptap kit tests of carve-grammars turned up these changes in the editor
 
 ### PHP API
 
-0.2 replaces 0.1 in the same Composer package and namespace: `MarkupCarve\Carve` holds the 0.2 engine, and the 0.1 classes are gone. The configured `CarveConverter` object gives way to static calls on `MarkupCarve\Carve\Carve`, each taking one validated options array, so `$converter->convert($source)` becomes `Carve::render($source, $options)`. The command line stays `vendor/bin/carve` with the 0.2 commands. [Moving a PHP host from Carve 0.1 to 0.2](https://github.com/markup-carve/carve-php/blob/main/docs/migration.md) maps the 0.1 calls of the PHP integrations to their 0.2 calls: rendering, Carve and other output formats, the ProseMirror bridge, includes, lint, import, trees, extensions and errors.
+0.2 replaces 0.1 in the same Composer package and namespace: `MarkupCarve\Carve` holds the 0.2 engine, and the 0.1 classes are gone. The configured `CarveConverter` object gives way to static calls on `MarkupCarve\Carve\Carve`, each taking one validated options array, so `$converter->convert($source)` becomes `Carve::render($source, $options)`. The command line stays `vendor/bin/carve` with the 0.2 commands. [Moving a PHP host from Carve 0.1 to 0.2](https://github.com/markup-carve/carve-php/blob/main/docs/migration-0.1.md) maps the 0.1 calls of the PHP integrations to their 0.2 calls: rendering, Carve and other output formats, the ProseMirror bridge, includes, lint, import, trees, extensions and errors. From carve-php 0.2.1 the options are a typed `MarkupCarve\Carve\Options` object instead of an array; [Moving a PHP host from 0.2.0 to the typed API](https://github.com/markup-carve/carve-php/blob/main/docs/migration.md) maps each array key to its named argument.
 
 ### Rust API
 
-The `carve` crate drops its 0.1 engine, and the 0.2 calls live in `carve::api`: `to_html` becomes `api::render`, `parse` becomes `api::parse`, `to_json` becomes `api::parse` then `api::encode_tree`, and `carve::Options::new()` becomes `api::Options::default()`. The 0.2 `carve` command replaces the 0.1 one. [Migrating from 0.1](https://github.com/markup-carve/carve-rs/blob/main/README.md#migrating-from-01) in the carve-rs README maps the 0.1 calls the bindings (carve-py, carve-rb, carve-wasm) use and marks the ones 0.2 drops, such as `merge_ast` and `decision_trace`.
+The `carve` crate drops its 0.1 engine, and the 0.2 calls live in `carve::api`: `to_html` becomes `api::render`, `parse` becomes `api::parse`, `to_json` becomes `api::parse` then `api::encode_tree`, and `carve::Options::new()` becomes `api::Options::default()`. The 0.2 `carve` command replaces the 0.1 one. [Migrating from 0.1](https://github.com/markup-carve/carve-rs/blob/main/README.md#migrating-from-01) in the carve-rs README maps the 0.1 calls the bindings (carve-py, carve-rb, carve-wasm) use and marks the old signatures 0.2 replaced, including `merge_ast`; `decision_trace` remains removed.
 
 ### Markdown import is GFM import
 
@@ -1765,7 +1767,7 @@ A direct top-level heading and a direct footnote, by contrast, produced the same
 
 ### Command line and missing features
 
-The 0.1 CLI at `dist/cli.js` exists and accepts a file or stdin. It has render targets for HTML, Markdown, plain text, ANSI, Carve, and AST JSON; `fmt`, `flatten`, `fix`, `lint`, `diff`, `merge`, `portability`, `trace`, and `migrate --from html|markdown|djot|bbcode`. It can expand includes. The 0.2 command line is specified in [tooling](tooling.md): `render`, `ast`, `fmt`, `lint`, `diagnostics`, `import`, `migrate-ast`, `flatten` and `fix`, with their flags, exit codes and reports. The reference engine ships it as `carve`, so far without the reports that `tooling.md` adds; its `upgrade` command and `node upgrade/src/cli.ts` are the rewrite program described in Part 1.
+The 0.1 CLI at `dist/cli.js` exists and accepts a file or stdin. It has render targets for HTML, Markdown, plain text, ANSI, Carve, and AST JSON; `fmt`, `flatten`, `fix`, `lint`, `diff`, `merge`, `portability`, `trace`, and `migrate --from html|markdown|djot|bbcode`. It can expand includes. The 0.2 command line is specified in [tooling](tooling.md): `render`, `ast`, `fmt`, `lint`, `diagnostics`, `import`, `migrate-ast`, `flatten`, `fix` and `merge`, with their flags, exit codes and reports. The reference engine ships it as `carve`, so far without the reports that `tooling.md` adds; its `upgrade` command and `node upgrade/src/cli.ts` are the rewrite program described in Part 1.
 
 The 0.1 flags map to the 0.2 command line as follows. A 0.1 flag that the table does not name keeps its name where `tooling.md` lists it, or belongs to a target or command that 0.2 does not have.
 
@@ -1809,13 +1811,17 @@ The Rust engine keeps its directory migration helpers `try_migrate_markdown_for_
 
 Not carried over:
 
-- The `merge` and `trace` commands. 0.2 has no three-way merge (C2-T-044) and no portable decision trace (markup-carve/carve#6264), so neither command has a 0.2 replacement. `migrate` is not lost: it maps to `carve import`, as the table above shows.
+- The `trace` command has no portable decision trace (markup-carve/carve#6264). `carve merge` is restored with typed conflicts (C2-T-065). `migrate` is not lost: it maps to `carve import`, as the table above shows.
 - The PHP engine's `PlusBulletExtension`, which read `+` as a bullet. An extension adds no line shape in 0.2.0 (C2-X-013), and a line that starts with `+ ` is a paragraph. `carve lint --fix --rules '{"djot-plus-bullet":"on"}'` rewrites each such line to a `-` item (C2-T-049).
 - The `icons` argument of the PHP engine's `AdmonitionExtension`, which wrote `<span class="admonition-icon">` into the title. The admonition HTML is core output and an extension does not change it; the class of the admonition, as `admonition note`, carries the kind, so a stylesheet rule such as `.admonition.note > .admonition-title::before` gives the icon.
 - The `./editor` web component of carve-grammars, which edited the 0.1 tree (carve-grammars#903). It is dropped for good; an editor builds on the 0.2 Tiptap kit, `@markup-carve/carve-grammars/tiptap` (carve-grammars#913).
 - `migrate --from djot --djot-php`, the Djot-PHP import mode of the PHP engine (titles and labeled code fences of Djot-PHP). 0.2 specifies no Djot importer; the Markdown, GFM and Djot importers of the JavaScript engine are outside the 0.2 specification (C2-T-003).
 
-0.2 offers Markdown, plain-text and ANSI export renderers through the library and command line (C2-T-003), plus `diffTree`, `applyPatch`, `sourceFingerprint` and `treeFingerprint` for tree patches (C2-T-043 to C2-T-046). Callers that need the old source patch, reversible patch or three-way merge helpers must replace those workflows; the editor adapters of the HTML importer are the import option `adapter` (C2-M-102).
+The 0.2.0 compatibility audit also recorded: BBCode is read by `importDocument(source, { from: 'bbcode' })` of `@markup-carve/carve/import`, also outside the specification. That sentence describes 0.2.0; C2-T-076 to C2-T-079 make BBCode shared in 0.2.x.
+
+The 0.2.0 compatibility audit keeps its release-time anchors as historical text: "No 0.2 source patch counterpart."; "Reversible patches, three-way merge and the old change formats have no 0.2 counterpart."; and "The `merge` and `trace` commands. 0.2 has no three-way merge (C2-T-044)". Those sentences describe the 0.2.0 release only. C2-T-063 to C2-T-075 supersede the merge, source-patch and reversible-patch claims for 0.2.x; `trace` remains absent.
+
+0.2 offers Markdown, plain-text and ANSI export renderers through the library and command line (C2-T-003), plus `diffTree`, `applyPatch`, `sourceFingerprint` and `treeFingerprint` for tree patches (C2-T-043 to C2-T-046). Callers use `mergeTree` for three-way merges and version 2 source patches for source edits (C2-T-063 to C2-T-069); reversible tree patches and typed change summaries use C2-T-070 to C2-T-073. Table preservation assessment uses C2-T-074 to C2-T-075, and BBCode import uses C2-T-076 to C2-T-079. The editor adapters of the HTML importer are the import option `adapter` (C2-M-102).
 
 ### `fmt` output across 0.2.x releases
 
@@ -1906,13 +1912,153 @@ The table below combines the migration section of [ast.md](ast.md#migration), it
 
 A 2.0 document root has `type: "document"`, `astVersion: "2.0"`, and `children`. Storage or process exchange uses an envelope with the same version and a `document`; optional `vocabulary` and `extensions` declarations may follow. An in-memory handoff may use the bare tree. The reader rejects a mismatched envelope version, unknown core fields or types, and unknown required extensions. A later `2.MINOR` may add only optional declared extensions and namespaced `data`, not a new core node or core field.
 
-The tree holds meaning. The source-layout record holds spelling. Call `parseWithLayout(source)` to obtain `document`, `layout`, and `diagnostics`. The layout has version 2, the original source (in base64 when the input was bytes that are not well-formed UTF-8), line-ending form, byte-order-mark flag, and `nodes` addressed by JSON Pointers into that exact tree. Its ranges are byte offsets of the input. It records such facts as a bare-dot list marker, a fenced quote, a table's source format, the declared head count of a delimited table, a reference's exact spelling, and table continuation wraps. It cannot reconstruct an old spelling that was absent from stored 1.x JSON. Do not synthesize a layout fact from a semantic tree field.
+The tree holds meaning. The source-layout record holds spelling. Call `parseWithLayout(source)` to obtain `tree`, `layout`, and `diagnostics`. The layout has version 2, the original source (in base64 when the input was bytes that are not well-formed UTF-8), line-ending form, byte-order-mark flag, and `nodes` addressed by JSON Pointers into that exact tree. Its ranges are byte offsets of the input. It records such facts as a bare-dot list marker, a fenced quote, a table's source format, the declared head count of a delimited table, a reference's exact spelling, and table continuation wraps. It cannot reconstruct an old spelling that was absent from stored 1.x JSON. Do not synthesize a layout fact from a semantic tree field.
 
 A resolution result is computed beside authored content. In the 0.2 schema, examples are `heading.generatedId`, `footnote_ref.number`, `inline_footnote.number`, `link.href` or `image.src` for a reference, `table_column.resolvedAlign`, `table_column.resolvedValign`, and some table span counts. The [result-field list](data/ast-results.json) identifies them. They stay in the resolved tree but are excluded from semantic equality as specified. Authored heading ids stay in `attrs.id`. The 0.1 and 0.2 engines were both run on the same heading, list, table, link, and footnote sources to check the shapes in the table. For `# A & B`, 0.1 put the generated `A-B` in `heading.attrs.id`; 0.2 put it in `heading.generatedId`.
 
 For stored 1.x JSON, first identify the producer's exact contract version. Map old fields and node types using the table, preserve the order of authored children, and add `astVersion: "2.0"` to the root and envelope. Turn `list.items`, `table.rows` and `table_row.cells` into typed `children`; derive list `marker` and `spacing`; fold definition and reference labels into `key` and `namespace`; convert retired nodes; move only known spelling into a layout record if the original source is available. Keep `pos` byte offsets only if they still match the original source. Then validate against [the 2.0 schema](data/ast-schema.json) and decode with `decodeTree`. A 1.2 tree takes the earlier draft migration first, then the rows under `C2-A-178`. `migrateTree` migrates a stored 1.x or draft tree (C2-A-178 to C2-A-180), and `carve migrate-ast` does the same on the command line (C2-T-036). `decodeTree` validates a 2.0 tree and refuses the older shapes.
 
-Treat `data` as opaque JSON keyed by a declared qualified name. Preserve unknown optional data. Walk only declared child slots, including root metadata `headers`, `footers`, `abstract` and nested `fields` values. A metadata value tags a string, boolean, number, inline list, block list, ordered value list or named value map. The core HTML renderer ignores root metadata; the Carve writer reports `fields` when no frontmatter node preserves the raw source. The [0.2 extension interface](extensions.md) lets a registered matcher claim a core inline, div, or code-block node and transform it into a declared `inline_extension` or `block_extension`. Both need a valid same-role fallback containing only core nodes; qualified forms may carry a typed `source` record for the writer. Declarations on the root or envelope carry slot names in walk order. A tree-only reader checks annotation id shape and duplicates; a reader with the range sidecar also checks each referenced range. `carve.tabs` is the specified standard extension. An extension renderer is trusted host code and returns HTML unchanged; hosts use trusted renderers for untrusted documents. The interface is specified and the current engine exports it, including `tabsExtensions`. For unknown required extensions, refuse the tree; for unknown optional ones, use the valid fallback as the spec directs. Do not silently discard an extension's payload or `data` on storage round trips.
+Treat `data` as opaque JSON keyed by a declared qualified name. Preserve unknown optional data. Walk only declared child slots, including root metadata `headers`, `footers`, `abstract` and nested `fields` values. A metadata value tags a string, boolean, number, inline list, block list, ordered value list or named value map. The core HTML renderer ignores root metadata; the Carve writer reports `fields` when no frontmatter node preserves the raw source. The [0.2 extension interface](extensions.md) lets a registered matcher claim a core inline, div, or code-block node and transform it into a declared `inline_extension` or `block_extension`. Both need a valid same-role fallback containing only core nodes; qualified forms may carry a typed `source` record for the writer. Declarations on the root or envelope carry slot names in walk order. A tree-only reader checks annotation id shape and duplicates; a reader with the range sidecar also checks each referenced range. `carve.tabs` is the specified standard extension. An extension renderer is trusted host code and returns HTML unchanged; hosts use trusted renderers for untrusted documents. The interface is specified and the current engine exports it through `tabs()` in `@markup-carve/carve/extensions`. For unknown required extensions, refuse the tree; for unknown optional ones, use the valid fallback as the spec directs. Do not silently discard an extension's payload or `data` on storage round trips.
+
+## Part 4. Tree consumers: AST 2.0 to 3.0 (0.2.1)
+
+Carve 0.2.1 moves the tree contract to 3.0. Its one change is node identity: the host supplied id that 2.0 kept in the declared `carve.identity` data namespace is now the core `id` field of every node (C2-A-224 to C2-A-228). A core field needs a major version (C2-A-016), so a 3.0 reader refuses a 2.x tree and refuses a `carve.identity` declaration. There is no transition window in which both forms are read.
+
+Run stored trees through `migrateTree` or `carve migrate-ast` once (C2-A-229, C2-A-230). Migrating a 3.0 tree changes nothing, so the step is safe to repeat. `carve upgrade` rewrites Carve source, which holds no node ids; it does not touch stored trees.
+
+| ID | Change | 2.x form | 3.0 form | Rule |
+| --- | --- | --- | --- | --- |
+| T-054 | version | 2.x bare document or envelope | `astVersion` `"3.0"` on the document and a matching envelope; a 3.0 reader refuses major version 2 | C2-A-018 C2-A-176 C2-A-229 |
+| T-055 | move | `data["carve.identity"].id` on any node, under a version `"1"` declaration | the node's core `id` field; a `data` object left empty is dropped | C2-A-224 C2-A-229 |
+| T-056 | drop | a `carve.identity` declaration on the root or envelope | dropped; an `extensions` list left empty is dropped | C2-A-224 C2-A-229 |
+| T-057 | drop | a `carve.identity` value under another version | dropped, with `migration-loss` at its input path | C2-A-180 C2-A-229 |
+
+Before:
+
+```json
+{"type":"document","astVersion":"2.0","extensions":[{"name":"carve.identity","version":"1","required":false,"slots":[]}],"children":[{"type":"paragraph","data":{"carve.identity":{"id":"p-17"}},"children":[{"type":"text","value":"First."}]}]}
+```
+
+After:
+
+```json
+{"type":"document","astVersion":"3.0","children":[{"type":"paragraph","id":"p-17","children":[{"type":"text","value":"First."}]}]}
+```
+
+Code that read `node.data?.["carve.identity"]?.id` reads `node.id`. A host that writes ids drops its `carve.identity` declaration. The rules on uniqueness, patches, editing sessions, merges and source patches are unchanged; they name the field now.
+
+## Part 5. Command line: `carve import` from 0.2.0 to 0.2.1
+
+In 0.2.0, `carve import` failed a file with status 1 and the category `writer-refused` when the writer reported `field-unspellable` or `structure-unspellable`, other than for the `lang` or `dir` of the document. From 0.2.1 (#7524) it writes the nearest source the writer can spell, writes every loss on standard error and exits 0 (C2-T-034). The library calls are unchanged: `importDocument` already returned that source with its report.
+
+| You run | 0.2.0 | 0.2.1 |
+| --- | --- | --- |
+| `carve import --from html t.html` on a table whose unscoped `<th>` takes the scope `col` | status 1, `writer-refused`, no source | the table source, `field-unspellable` on standard error, status 0 |
+| the same with `--strict-losses` | status 1, `render-loss`, no source | unchanged |
+| an import where the writer stops a block group (C2-W-133) | status 1, `writer-refused`, no source | unchanged |
+
+A pipeline that relied on exit 1 to catch a lossy import passes `--strict-losses`, with `--allow-loss CODE` for the codes it accepts.
+
+## Part 6. Extension renderers: from 0.2.0 to 0.2.1
+
+In 0.2.0 an extension renderer returned an HTML string that the host wrote unchanged. From 0.2.1 (#7839) it returns structured output that the host checks and serializes (C2-X-034, C2-X-083 to C2-X-086), and the extension mechanism is frozen. Only hosts and extension authors that register their own renderers change. A document, a tree and the HTML of the standard renderers stay the same.
+
+| 0.2.0 | 0.2.1 |
+| --- | --- |
+| the renderer returns a string | it returns one output node: `element`, `text`, `fragment`, `content` or `raw` (C2-X-083) |
+| `host.blocks(nodes, depth)` and `host.inlines(nodes)` return HTML | they return a `content` node; put it among the children of an element |
+| `host.escapeText`, `host.escapeAttribute`, `host.attribute` | removed: the host escapes every `text` value and attribute value |
+| `host.attributes(node, options)` returns a string with leading spaces | it returns a list of `[name, value]` pairs to put in `attributes` |
+| the renderer applied `idPrefix` to its own ids | the host maps every `id`, id reference and `name` (C2-X-085); write them unprefixed |
+| HTML from a build tool, written as it is | a `raw` node, from a renderer registered with `trustedRaw` (C2-X-086) |
+| a non-string result writes the fallback | output that fails the check writes the fallback, with `extension-renderer-failed` (C2-X-050) |
+
+A 0.2.0 renderer:
+
+```js
+render: (node, host) =>
+  `<span class="badge"${host.attributes(node)}>${host.inlines(node.children)}</span>`
+```
+
+The same renderer in 0.2.1:
+
+```js
+render: (node, host) => ({
+  type: 'element',
+  name: 'span',
+  attributes: [['class', 'badge'], ...host.attributes(node)],
+  children: [host.inlines(node.children)],
+})
+```
+
+The host now refuses output it cannot check: a `script`, `style`, `iframe` or other element of the list of C2-X-084, an attribute name that is no HTML name, and two attributes with one name. It drops event handler attributes and tests `href`, `src` and the other URL attributes against the URL policy, as it does for core output. A renderer that wraps HTML from a tool it trusts, such as a diagram or math build function, puts that HTML in a `raw` node and is registered with `trustedRaw`. Keep the `raw` part small: an element around it still gets the filters and the `idPrefix` mapping.
+
+The Markdown, plain-text and ANSI exports never call a renderer; they write the fallback, as in 0.2.0 (C2-X-087).
+
+## Part 7. HTML import limits: from 0.2.0 to 0.2.1
+
+In 0.2.0 an `ImportLimitError` carried `limit` as the text `nodes` or `depth` and had no `option` field. From 0.2.1 (#8001) it follows C2-T-080 in every engine: `option` names the exhausted budget, `maxNodes` or `maxDepth`, and `limit` is the number the caller gave (C2-M-114). `maxDepth` stays an HTML import option in every engine.
+
+| You call | 0.2.0 error | 0.2.1 error |
+| --- | --- | --- |
+| `importDocument('<blockquote><p>x</p></blockquote>', { from: 'html', maxDepth: 1 })` | `limit: 'depth'` | `option: 'maxDepth'`, `limit: 1` |
+| `importDocument('<p>x</p>', { from: 'html', maxNodes: 1 })` | `limit: 'nodes'` | `option: 'maxNodes'`, `limit: 1` |
+
+Code that tested `error.limit === 'depth'` tests `error.option === 'maxDepth'`.
+
+## Part 8. The inline spoiler tree: from 0.2.0 to 0.2.1
+
+In 0.2.0 the `carve.spoiler` node kept its content only in its fallback, and its `children` were empty. The renderer wrote that fallback, which resolution does not visit when the renderer is registered (C2-X-032), so a reference link inside a spoiler wrote `[k]` on some paths and the link on others. From 0.2.1 (#8009) the node holds the content in `children`, which the renderer writes, and a copy in its fallback (C2-X-064). The link is written from source, from a parsed tree and from a decoded tree, at top level and inside the slot of another extension. A reader without the renderer still writes the fallback.
+
+Before:
+
+```json
+{"type":"inline_extension","name":"carve.spoiler","version":"1","children":[],"fallback":[{"type":"text","value":"secret"}]}
+```
+
+After:
+
+```json
+{"type":"inline_extension","name":"carve.spoiler","version":"1","children":[{"type":"text","value":"secret"}],"fallback":[{"type":"text","value":"secret"}]}
+```
+
+A stored 0.2.0 tree with empty `children` still decodes; its spoiler renders empty with the renderer registered. Parse the source again, or copy the fallback into `children`. Code that read the spoiler text from `fallback` keeps working.
+
+## Part 9. Source ranges and codes: from 0.2.0 to 0.2.1
+
+In 0.2.0 a range of the source had two spellings: `startOffset` and `endOffset` in `pos` and in diagnostic ranges, `startByte` and `endByte` in the layout sidecar and in source patch edits. Three value sets also used snake case where every other code is kebab case. From 0.2.1 (#8042) one spelling holds everywhere. There is no alias: a reader refuses a layout entry or a patch edit that still has `startByte` (C2-L-009, C2-T-068).
+
+| Where | 0.2.0 | 0.2.1 | Rule |
+| --- | --- | --- | --- |
+| layout sidecar node entry | `startByte`, `endByte` | `startOffset`, `endOffset` | C2-L-009 C2-L-012 |
+| source patch edit | `{startByte, endByte, replacement}` | `{startOffset, endOffset, replacement}` | C2-T-068 |
+| `continuationStyle` | `marker_line` | `marker-line` | C2-L-025 C2-L-052 |
+| resolver error cause | `not_found`, `outside_root`, `unreadable`, `non_text` | `not-found`, `outside-root`, `unreadable`, `non-text` | C2-N-007 C2-N-011 C2-N-012 |
+| include cause names of `data/includes.json` | `no_resolver`, `option_invalid`, `size_spent`, `size_exceeded`, `section_missing`, `region_invalid`, `lines_past_end`, `rows_past_end`, `cols_invalid`, `cols_duplicate` | the same names with `-` for `_` | C2-N-061 C2-N-062 |
+
+The diagnostic codes (`include-not-found` and the rest) do not change.
+
+Before:
+
+```json
+{"path":"/children/0/children/0","startByte":0,"endByte":8,"markerRaw":"1.","markerColumn":0,"contentColumn":3,"continuationStyle":"marker_line"}
+```
+
+```js
+const resolver = ({ path }) => path in files ? { text: files[path], id: path } : { error: 'not_found' }
+```
+
+After:
+
+```json
+{"path":"/children/0/children/0","startOffset":0,"endOffset":8,"markerRaw":"1.","markerColumn":0,"contentColumn":3,"continuationStyle":"marker-line"}
+```
+
+```js
+const resolver = ({ path }) => path in files ? { text: files[path], id: path } : { error: 'not-found' }
+```
+
+Code that read `entry.startByte` reads `entry.startOffset`. A stored 0.2.0 sidecar or patch is rewritten once with the two keys renamed, or produced again from the source. A resolver returns one of the four kebab-case causes (C2-N-007).
 
 ## Tooling not yet shipped
 

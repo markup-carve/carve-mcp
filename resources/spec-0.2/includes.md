@@ -55,7 +55,7 @@ Text
 
 ## The resolver
 
-**C2-N-007** A resolver is a function of the host. It receives the decoded path of the directive (C2-B-202), the section name when there is one, the decoded valid options (C2-A-181), and the id of the including file, which is absent when the directive stands in a top-level document that has no id. It returns either the text of the target and an id for it, or one error cause: `not_found`, `outside_root`, `unreadable` or `non_text`.
+**C2-N-007** A resolver is a function of the host. It receives the decoded path of the directive (C2-B-202), the section name when there is one, the decoded valid options (C2-A-181), and the id of the including file, which is absent when the directive stands in a top-level document that has no id. It returns either the text of the target and an id for it, or one error cause: `not-found`, `outside-root`, `unreadable` or `non-text`.
 
 **C2-N-008** The resolver returns the whole target. It may read the section and the options, for example to decide access, but it does not select: the processor applies every selection, transform and mode to the text the resolver returned.
 
@@ -63,7 +63,7 @@ Text
 
 **C2-N-010** A path is resolved relative to the including file, never relative to the root or to the working directory of a process. The one exception: with the entry read from standard input and a named root (C2-N-004), the path base of the entry document is that root, so its includes resolve against the root.
 
-**C2-N-011** Content is text when it is well-formed UTF-8 and holds no U+0000. A resolver reports any other content as `non_text` and does not replace a byte: the replacement rule for the top-level input does not apply to an included file. A leading U+FEFF of a returned text is not content.
+**C2-N-011** Content is text when it is well-formed UTF-8 and holds no U+0000. A resolver reports any other content as `non-text` and does not replace a byte: the replacement rule for the top-level input does not apply to an included file. A leading U+FEFF of a returned text is not content.
 
 The file holds U+0000, so it is no text: the include stays unexpanded (C2-N-011).
 
@@ -86,13 +86,13 @@ File `bad.crv` holds the three bytes `61 00 62`: `a`, U+0000 and `b`.
 Reported: `include-non-text`, `include-unresolved`.
 
 
-**C2-N-012** The resolver of a command-line tool reads files. It resolves the path against the directory of the including file, takes the canonical form of the result with every symbolic link resolved, and returns `outside_root` unless that form lies inside the canonical root. A `..` segment is allowed when the canonical result stays inside the root, and an absolute path is allowed only when it canonicalizes inside the root. The resolver takes the switch `allowAbsolute`, on by default: on, an absolute path is tested against the root as every other path is; off, an absolute path gives `outside_root` before anything is read, as the 0.1 option of that name did by default. The command line keeps it on. A path that starts with a URI scheme, letters and `:` before any `/`, gives `outside_root`: the resolver fetches nothing remote.
+**C2-N-012** The resolver of a command-line tool reads files. It resolves the path against the directory of the including file, takes the canonical form of the result with every symbolic link resolved, and returns `outside-root` unless that form lies inside the canonical root. A `..` segment is allowed when the canonical result stays inside the root, and an absolute path is allowed only when it canonicalizes inside the root. The resolver takes the switch `allowAbsolute`, on by default: on, an absolute path is tested against the root as every other path is; off, an absolute path gives `outside-root` before anything is read, as the 0.1 option of that name did by default. The command line keeps it on. A path that starts with a URI scheme, letters and `:` before any `/`, gives `outside-root`: the resolver fetches nothing remote.
 
-**C2-N-013** The containment test comes before any test of existence. For a target that does not exist, the resolver canonicalizes the longest prefix that exists and appends the rest normalized; a result outside the root is `outside_root` whether or not the target exists, so the cause never reveals the existence of a file outside the root. Inside the root, a missing target is `not_found` and a file that cannot be read is `unreadable`. The file the resolver reads is the file it tested: no change of the file system between the test and the read, such as a symbolic link turned to a directory outside the root, makes it read a file outside the root, so a resolver that tests a path and then opens that path again does not meet this clause. A resolver meets it by testing what it opened: it opens the file, then compares the identity of the open handle, its device and file number, with that of the canonical path it tested inside the root, or it opens each segment of the path from a handle of the root without following a link out of it. A host whose platform offers neither does not give the resolver of C2-N-012 a file system that untrusted documents or other processes can change during the expansion: it serves the files from a store that does not change between the test and the read, such as a snapshot or a set of files read into memory before the expansion, or from a directory that the platform confines, such as a preopened directory of WASI.
+**C2-N-013** The containment test comes before any test of existence. For a target that does not exist, the resolver canonicalizes the longest prefix that exists and appends the rest normalized; a result outside the root is `outside-root` whether or not the target exists, so the cause never reveals the existence of a file outside the root. Inside the root, a missing target is `not-found` and a file that cannot be read is `unreadable`. The file the resolver reads is the file it tested: no change of the file system between the test and the read, such as a symbolic link turned to a directory outside the root, makes it read a file outside the root, so a resolver that tests a path and then opens that path again does not meet this clause. A resolver meets it by testing what it opened: it opens the file, then compares the identity of the open handle, its device and file number, with that of the canonical path it tested inside the root, or it opens each segment of the path from a handle of the root without following a link out of it. A host whose platform offers neither does not give the resolver of C2-N-012 a file system that untrusted documents or other processes can change during the expansion: it serves the files from a store that does not change between the test and the read, such as a snapshot or a set of files read into memory before the expansion, or from a directory that the platform confines, such as a preopened directory of WASI.
 
 **C2-N-014** One expansion has one root. A nested include resolves its path against its own including file (C2-N-010) and is still tested against the root of the top-level document; the root is not re-based per file. A configured root is an absolute path, and a root that is not absolute is refused: expansion then stays off, as with no resolver.
 
-Given the files `book/main.crv`, `book/chapters/one.crv` and `book/shared/glossary.crv` and the root `book/`, the directive `{{ ../shared/glossary.crv }}` in `chapters/one.crv` reads the glossary, and `{{ ../../etc/passwd }}` gives `outside_root`.
+Given the files `book/main.crv`, `book/chapters/one.crv` and `book/shared/glossary.crv` and the root `book/`, the directive `{{ ../shared/glossary.crv }}` in `chapters/one.crv` reads the glossary, and `{{ ../../etc/passwd }}` gives `outside-root`.
 
 ## Expansion
 
@@ -162,7 +162,7 @@ Top.
 ```json
 {
   "type": "document",
-  "astVersion": "2.0",
+  "astVersion": "3.0",
   "stages": ["includeExpansion", "referenceResolution", "tableAlignment"],
   "children": [
     {"type": "paragraph", "children": [{"type": "text", "value": "Top."}]},
@@ -1110,7 +1110,7 @@ Reported: `duplicate-id`.
 
 **C2-N-061** Every failure leaves the include unexpanded and reports one code, the code of its cause, at the include node in the parse channel with severity warning. The causes, their codes and the order in which they are tested are the rows of `causes` in `data/includes.json`; the first cause that applies is reported and no later one is tested. No failure removes the directive, and no failure is silent: past the cap `include_diagnostics` of `data/limits.json`, 100 entries, a failure is counted and not listed (C2-T-024).
 
-**C2-N-062** The causes that are tested before the resolver is called, `no_resolver`, `option_invalid`, `conflict`, `depth` and `size_spent`, never call it, and the node has no `file`. A cause the resolver returns leaves the node without `file`. A cause tested after the resolver returned a text, `cycle`, `size_exceeded` and every selection cause, leaves `file` on the node: the file was read.
+**C2-N-062** The causes that are tested before the resolver is called, `no-resolver`, `option-invalid`, `conflict`, `depth` and `size-spent`, never call it, and the node has no `file`. A cause the resolver returns leaves the node without `file`. A cause tested after the resolver returned a text, `cycle`, `size-exceeded` and every selection cause, leaves `file` on the node: the file was read.
 
 **C2-N-063** A failure in an included file is reported at the include node in that file. The range of a finding is counted in the file of the node its path names (C2-A-173, C2-N-053). An entry with `file` also carries `includedBy`, the chain of include nodes that read that file, from the top-level document inward, each with its `file` and `range`, of the first reach where there are several (C2-T-020, C2-N-087).
 
@@ -1142,7 +1142,7 @@ Deep.
 
 :::
 
-**C2-N-065** The size cap `include_bytes` of `data/limits.json`, 8388608, bounds the sum of the UTF-8 byte lengths of every text the resolver returns in one expansion, the same file counted each time it is read. A text that would carry the sum past the cap is refused with `include-budget` (`size_exceeded`) and does not count toward the sum, and once the sum has reached the cap every later include is refused with `include-budget` before its resolver is called (`size_spent`). A host may lower the cap and may not raise it.
+**C2-N-065** The size cap `include_bytes` of `data/limits.json`, 8388608, bounds the sum of the UTF-8 byte lengths of every text the resolver returns in one expansion, the same file counted each time it is read. A text that would carry the sum past the cap is refused with `include-budget` (`size-exceeded`) and does not count toward the sum, and once the sum has reached the cap every later include is refused with `include-budget` before its resolver is called (`size-spent`). A host may lower the cap and may not raise it.
 
 **C2-N-066** A cycle is an include whose returned id is the id of the top-level document or the `file` of an include around it. It is refused with `include-cycle`, so a file that includes itself, directly or through other files, is read once on that chain.
 
@@ -1468,6 +1468,8 @@ The dependencies are four include nodes in this order: `a.crv` read, `b.crv` rea
 
 **C2-N-096** `unused-snippet` reports, as a hint, a winning snippet definition that no use of the authored tree names, at the `$` and the name of its marker. A use inside another definition counts, also when its expansion fails. A definition that loses to an earlier one of its name reports `duplicate-snippet` and no hint.
 
+**C2-N-097** `snippet-in-heading-id` reports, as a warning, a heading with no authored id whose text holds a snippet use, at the first such use, once per heading. The generated id of the heading is the slug of the expanded text (C2-H-022), so it changes when the value of the snippet changes, and references to it break. A use inside a node that gives the slug no text, such as an inline footnote or an index entry, does not count (C2-H-143). With `headingIds` `off` the rule reports nothing.
+
 ## What 0.1 rules became
 
 | 0.1 rule | In 0.2 |
@@ -1509,7 +1511,7 @@ I13 and I14 were unassigned in 0.1.
 | Writing and the sidecar | 3 | 0 | 0 |
 | Dependencies | 2 | 0 | 1 |
 | Lint | 4 | 0 | 0 |
-| Snippets | 7 | 0 | 0 |
-| **Total** | **96** | **2** | **41** |
+| Snippets | 8 | 0 | 0 |
+| **Total** | **97** | **2** | **41** |
 
-The document has 96 clauses, 2 of them marked with the word "Exception", and 41 examples, all unverified. The clause count includes the exceptions. Clause ids are stable: a clause added later takes the next free number and stands at the end of its section.
+The document has 97 clauses, 2 of them marked with the word "Exception", and 41 examples, all unverified. The clause count includes the exceptions. Clause ids are stable: a clause added later takes the next free number and stands at the end of its section.

@@ -773,7 +773,7 @@ impl Workspace {
                 "checks":{"localLint":true,"localLinks":check_links,"anchors":check_links && check_anchors,"includes":strict,"suppressedIncludeWarnings":suppressed_include_warnings,"complete":complete},
                 "includeDependencies":include_dependencies,"includeAdjustments":include_adjustments,"filesRead":files_read,
                 "scope":{"maxDepth":listing["maxDepth"],"limit":listing["limit"],"excluded":&self.review.exclude},
-                "versions":{"engine":format!("{} (Carve 0.2, AST 2.0)", CARVE_ENGINE_VERSION),"mcp":env!("CARGO_PKG_VERSION")}}),
+                "versions":{"engine":format!("{} (Carve 0.2, AST 3.0)", CARVE_ENGINE_VERSION),"mcp":env!("CARGO_PKG_VERSION")}}),
         )
     }
 }

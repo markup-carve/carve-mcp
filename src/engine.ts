@@ -10,10 +10,7 @@ import {
   parse as parseV2,
   parseWithDiagnostics,
   renderWithDiagnostics,
-  renderWithDocumentTransforms,
   stringOffsetOfByte,
-  tabsExtensions,
-  tabsRenderer,
   validateTree,
   write,
   type Diagnostic,
@@ -23,9 +20,8 @@ import {
   type HeadingIds,
   type IncludeConfig,
   type RenderOptions,
-  type DocumentTransform,
 } from '@markup-carve/carve';
-import { autolink, citations, imgFence, semanticSpan, wikilinks, type CitationsOptions, type ExtensionBundle } from '@markup-carve/carve/extensions';
+import { autolink, citations, imgFence, semanticSpan, tabs, wikilinks, type CitationsOptions, type ExtensionBundle } from '@markup-carve/carve/extensions';
 import { registerExports } from '@markup-carve/carve/export';
 import { importDocument as importForeign } from '@markup-carve/carve/import';
 import { upgrade as upgradeV2, type UpgradeResult as UpgradeOutcome } from '@markup-carve/carve/upgrade';
@@ -84,13 +80,12 @@ export function lintDiagnostics(source: string, platforms: readonly LintPlatform
 
 export type ExtensionName = 'tabs' | 'autolink' | 'semantic-spans' | 'wikilinks' | 'citations' | 'imgFence';
 
-export function extensionOptions(names: readonly ExtensionName[] = [], citationOptions?: CitationsOptions): { extensions: ExtensionDefinition[]; renderers: Record<string, ExtensionRenderer>; transforms: DocumentTransform[] } {
+export function extensionOptions(names: readonly ExtensionName[] = [], citationOptions?: CitationsOptions): { extensions: ExtensionDefinition[]; renderers: Record<string, ExtensionRenderer> } {
   const extensions: ExtensionDefinition[] = [];
   const renderers: Record<string, ExtensionRenderer> = {};
-  const transforms: DocumentTransform[] = [];
-  if (names.includes('tabs')) { extensions.push(...tabsExtensions); renderers['carve.tabs'] = tabsRenderer; }
-  if (names.includes('autolink')) extensions.push(autolink());
   const bundles: ExtensionBundle[] = [];
+  if (names.includes('tabs')) bundles.push(tabs());
+  if (names.includes('autolink')) bundles.push(autolink());
   if (names.includes('semantic-spans')) bundles.push(semanticSpan());
   if (names.includes('wikilinks')) bundles.push(wikilinks());
   if (names.includes('citations')) bundles.push(citations(citationOptions));
@@ -98,15 +93,14 @@ export function extensionOptions(names: readonly ExtensionName[] = [], citationO
   for (const bundle of bundles) {
     extensions.push(...bundle.extensions);
     Object.assign(renderers, bundle.renderers);
-    if (bundle.transforms) transforms.push(...bundle.transforms);
   }
-  return { extensions, renderers, transforms };
+  return { extensions, renderers };
 }
 
 export interface HtmlResult { html: string; diagnostics: Diagnostic[]; suppressedDiagnostics: number }
 
-export function renderHtml(input: string | DocumentNode, options: RenderOptions, transforms: readonly DocumentTransform[] = []): HtmlResult {
-  return transforms.length ? renderWithDocumentTransforms(input, transforms, options) : renderWithDiagnostics(input, options);
+export function renderHtml(input: string | DocumentNode, options: RenderOptions): HtmlResult {
+  return renderWithDiagnostics(input, options);
 }
 
 /** The writer targets of 0.1 that 0.2 serves through the exports of its writer registry. */

@@ -14,7 +14,7 @@ pub(crate) struct Included {
     pub(crate) tree: api::Tree,
     pub(crate) report: Value,
     host: api::Carve,
-    options: api::Options,
+    options: api::RenderOptions,
 }
 
 impl Included {
@@ -29,14 +29,29 @@ impl Included {
                 "suppressedDiagnostics":rendered.suppressed_diagnostics}),
             );
         }
-        let written = self
-            .host
-            .write_to(target, &self.tree, &{
-                let mut opts = api::WriteOptions::default();
-                opts.render = self.options.clone();
-                opts
-            })
-            .map_err(|error| error.to_string())?;
+        let mut common = carve2::export::CommonExportOptions::default();
+        common.smart_typography = self.options.smart_typography;
+        common.strict_losses = self.options.strict_losses;
+        common.profile = self.options.profile;
+        let written = match target {
+            "markdown" => {
+                let mut options = carve2::export::MarkdownExportOptions::default();
+                options.common = common.clone();
+                self.host.write_to(target, &self.tree, &options)
+            }
+            "plain" => {
+                let mut options = carve2::export::PlainTextExportOptions::default();
+                options.common = common.clone();
+                self.host.write_to(target, &self.tree, &options)
+            }
+            "ansi" => {
+                let mut options = carve2::export::AnsiExportOptions::default();
+                options.common = common;
+                self.host.write_to(target, &self.tree, &options)
+            }
+            _ => return Err(format!("Unknown render target {target}")),
+        }
+        .map_err(|error| error.to_string())?;
         Ok(json!({"output":written.output,"diagnostics":written.diagnostics}))
     }
 }
@@ -91,7 +106,7 @@ fn include_resolver(
         {
             return Err(Cause::OutsideRoot);
         }
-        let code = request.options.get("code").is_some();
+        let code = request.options.code.is_some();
         if !code
             && (crate::workspace::document_path_refusal(&lexical).is_some()
                 || crate::workspace::document_path_refusal(resolved).is_some())
@@ -105,7 +120,7 @@ fn include_resolver(
             || std::fs::read(&canonical).map_err(|_| Cause::Unreadable),
             |content| Ok(content.as_bytes().to_vec()),
         )?;
-        Ok((bytes, id))
+        Ok(api::IncludeAnswer::new(bytes, id))
     })
 }
 
@@ -142,13 +157,19 @@ pub(crate) fn parse_included_with(
     let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
     let mut includes = api::Includes::new(include_resolver(root.clone(), allowed, replacements));
     includes.file = source_path.map(str::to_string);
-    let mut options = api::Options::default();
-    options.includes = Some(includes);
+    let mut parse_options = api::ParseOptions::default();
+    parse_options.includes = Some(includes);
+    let mut options = api::RenderOptions::default();
     if let Some(heading_ids) = settings["headingIds"].as_str() {
-        options.heading_ids = api::HeadingIds::from_name(heading_ids)
-            .ok_or_else(|| format!("Unknown headingIds option {heading_ids}"))?;
+        options.heading_ids = heading_ids
+            .parse()
+            .map_err(|error: api::Error| error.to_string())?;
+        parse_options.heading_ids = options.heading_ids;
     }
     options.raw_html = settings["rawHtml"].as_bool().unwrap_or(false);
+    if let Some(prefix) = settings["idPrefix"].as_str() {
+        options.id_prefix = prefix.to_string();
+    }
     options.strict_losses = settings["strictLosses"].as_bool().unwrap_or(false);
     options.smart_typography = settings["smartTypography"].as_bool().unwrap_or(true);
     options.mode = if settings["mode"] == "static" {
@@ -158,16 +179,20 @@ pub(crate) fn parse_included_with(
     };
     let mut host = api::Carve::default();
     for name in extensions {
-        host.enable_standard(name, true)
-            .map_err(|error| error.to_string())?;
+        host.enable_standard(
+            name.parse()
+                .map_err(|error: api::Error| error.to_string())?,
+            true,
+        )
+        .map_err(|error| error.to_string())?;
     }
     let parsed = host
-        .parse_with_diagnostics(source, &options)
+        .parse_with_diagnostics(source, &parse_options)
         .map_err(|error| error.to_string())?;
     let warnings: Vec<Value> = parsed
         .diagnostics
         .iter()
-        .filter(|entry| entry.code.starts_with("include"))
+        .filter(|entry| entry.code.as_str().starts_with("include"))
         .map(|entry| {
             let text = entry
                 .file
@@ -356,8 +381,12 @@ pub(crate) fn lint_warnings(
     options.upgrade = upgrade;
     options.platforms = platforms
         .iter()
-        .map(|platform| (*platform).to_string())
-        .collect();
+        .map(|platform| {
+            platform
+                .parse()
+                .map_err(|error: api::Error| error.to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let root = if let Some((root, source_path)) = scope {
         let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
         let mut includes =
@@ -374,6 +403,7 @@ pub(crate) fn lint_warnings(
         .map(|root| include_sites(source, root, scope.and_then(|(_, path)| path)))
         .unwrap_or_default();
     Ok(entries
+        .diagnostics
         .iter()
         .map(|entry| {
             let text = match (&root, &entry.file) {
@@ -472,7 +502,8 @@ fn validated_tree(value: &Value, label: &str) -> Result<(), String> {
             "{label} is {bytes} bytes; the limit is 1000000 bytes."
         ));
     }
-    api::decode_tree(&encoded).map_err(|error| error.to_string())?;
+    api::decode_tree(&encoded, &api::TreeReadOptions::default())
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -573,7 +604,7 @@ mod tests {
     #[test]
     fn v2_parse_and_render_use_the_public_boundary() {
         let tree = parse("= Title\n", true).unwrap();
-        assert_eq!(tree["astVersion"], "2.0");
+        assert_eq!(tree["astVersion"], "3.0");
         assert_eq!(tree["children"][0]["type"], "heading");
         assert_eq!(
             render("= Title\n", json!({})).unwrap()["html"],

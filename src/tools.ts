@@ -31,6 +31,7 @@ export interface RenderSettings {
   preset?: RenderPreset;
   headingIds?: HeadingIds;
   headingShift?: number;
+  idPrefix?: string;
   profile?: Profile;
   strictLosses?: boolean;
   maxRenderLosses?: number;
@@ -53,6 +54,7 @@ function htmlOptions(settings: RenderSettings, { extensions, renderers }: Return
   return {
     headingIds: settings.headingIds ?? (settings.preset === 'portable' ? 'ascii-lower' as const : undefined),
     ...(settings.headingShift !== undefined ? { headingShift: settings.headingShift } : {}),
+    ...(settings.idPrefix !== undefined ? { idPrefix: settings.idPrefix } : {}),
     ...(settings.profile !== undefined ? { profile: settings.profile } : {}),
     strictLosses: settings.strictLosses ?? false,
     ...(settings.smartTypography !== undefined ? { smartTypography: settings.smartTypography } : {}),
@@ -135,7 +137,7 @@ export function render(source: string, target: RenderTarget, settings: RenderSet
   const expanded = scope ? expandDocument(source, options.extensions, scope) : undefined;
   const includes = expanded ? { includes: expanded.includes } : {};
   if (target === 'html') {
-    const html = renderHtml(expanded?.doc ?? source, options, registration.transforms);
+    const html = renderHtml(expanded?.doc ?? source, options);
     return { ...renderResult(html.html, html.diagnostics, html.suppressedDiagnostics, settings), ...includes };
   }
   const tree = expanded?.doc ?? parseTree(source, { extensions: options.extensions });

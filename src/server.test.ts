@@ -80,6 +80,7 @@ describe('MCP server', () => {
     { name: 'image fence img', source: '```img\n<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>\n```\n', settings: { extensions: ['imgFence'] }, flags: ['--extensions', '["carve.imgFence.img","carve.imgFence.image"]'] },
     { name: 'image fence image', source: '```image\n<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>\n```\n', settings: { extensions: ['imgFence'] }, flags: ['--extensions', '["carve.imgFence.img","carve.imgFence.image"]'] },
     { name: 'heading shift', source: '= Title\n', settings: { headingShift: 2 }, flags: ['--heading-shift', '2'] },
+    { name: 'ID prefix', source: '= Title\n\nSee </#title>.\n', settings: { idPrefix: 'chapter-' }, flags: ['--id-prefix', 'chapter-'] },
     { name: 'profile', source: '= Title\n\nParagraph.\n', settings: { profile: 'comment' }, flags: ['--profile', 'comment'] },
   ])('matches carve render for $name', async ({ source, settings, flags }) => {
     const server = await createServer();
