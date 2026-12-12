@@ -194,6 +194,58 @@ pub(crate) fn restore_derived_fields(patched: &mut Value, reparsed: &Value) {
         }
     }
     refresh_reference_numbers(patched, &reference_numbers, &inline_numbers);
+    refresh_keyed_fields(patched, reparsed);
+}
+
+fn refresh_keyed_fields(patched: &mut Value, reparsed: &Value) {
+    let mut resolved = HashMap::new();
+    let mut source_nodes = vec![reparsed];
+    while let Some(node) = source_nodes.pop() {
+        match node {
+            Value::Array(items) => source_nodes.extend(items),
+            Value::Object(fields) => {
+                if let (Some(kind), Some(key)) = (
+                    fields.get("type").and_then(Value::as_str),
+                    fields.get("key").and_then(Value::as_str),
+                ) {
+                    resolved.insert((kind.to_string(), key.to_string()), fields);
+                }
+                source_nodes.extend(
+                    fields
+                        .values()
+                        .filter(|value| value.is_object() || value.is_array()),
+                );
+            }
+            _ => {}
+        }
+    }
+    let mut target_nodes = vec![patched];
+    while let Some(node) = target_nodes.pop() {
+        match node {
+            Value::Array(items) => target_nodes.extend(items.iter_mut()),
+            Value::Object(fields) => {
+                if let (Some(kind), Some(key)) = (
+                    fields.get("type").and_then(Value::as_str),
+                    fields.get("key").and_then(Value::as_str),
+                ) && let Some(source) = resolved.get(&(kind.to_string(), key.to_string()))
+                {
+                    for field in SOURCE_DERIVED_KEYS {
+                        if let Some(value) = source.get(field) {
+                            fields.insert(field.into(), value.clone());
+                        } else {
+                            fields.remove(field);
+                        }
+                    }
+                }
+                target_nodes.extend(
+                    fields
+                        .values_mut()
+                        .filter(|value| value.is_object() || value.is_array()),
+                );
+            }
+            _ => {}
+        }
+    }
 }
 
 fn refresh_reference_numbers(

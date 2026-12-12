@@ -6,7 +6,8 @@ import {
 } from './engine.js';
 import type { CitationsOptions } from '@markup-carve/carve/extensions';
 import type { Profile } from '@markup-carve/carve';
-import { applyAstPatch, createAstPatch, POSITION_KEYS, sameAstExceptIds, withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
+import { applyAstPatch, createAstPatch, POSITION_KEYS, sameAstExceptIds, SOURCE_DERIVED_KEYS,
+  refreshKeyedFields, withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
 import { createSourcePatch } from './source-patch.js';
 import { expandDocument, lintWithIncludes, type IncludedLintWarning, type IncludeReport, type IncludeScope } from './includes.js';
 
@@ -202,9 +203,6 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
   return reparsed;
 }
 
-const SOURCE_DERIVED_KEYS = ['generatedId', 'number', 'n', 'resolvedAlign', 'resolvedValign',
-  'href', 'src', 'display', 'colspan', 'rowspan', 'numberPrefix', 'tooltip', 'expansion'] as const;
-
 /** Refresh parser-derived fields on nodes that still occupy the same role. */
 function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocument): void {
   const pending: Array<[object, string]> = [[reparsed, '']];
@@ -261,6 +259,7 @@ function restoreDerivedFields(patched: AstJsonDocument, reparsed: AstJsonDocumen
     }
     for (const child of Object.values(node)) if (child && typeof child === 'object') nodes.push(child);
   }
+  refreshKeyedFields(patched, reparsed);
 }
 
 /** `carve_parse`: the AST, optionally without positions, refused past the output cap. */

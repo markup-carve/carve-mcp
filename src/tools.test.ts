@@ -485,6 +485,18 @@ describe('Carve operations', () => {
       path: '/children/0/tooltip', value: 'New' }]);
     expect(changedLink.ast.children[1]).toMatchObject({ children: [{ tooltip: 'New' }] });
   });
+  it('refreshes keyed uses when adjacent text shifts their paths', () => {
+    const ast = parse('*[HTML]: Old\n\nA HTML.\n');
+    ast.id = 'host-root';
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'replace', path: '/children/0/expansion', value: 'New' },
+      { op: 'add', path: '/children/1/children/0', value: { type: 'text', value: 'B' } },
+    ]);
+    const use = (result.ast.children[1] as { children: Array<{ type: string; expansion?: string }> })
+      .children.find((node) => node.type === 'abbreviation');
+    expect(use?.expansion).toBe('New');
+    expect(result.ast.id).toBe('host-root');
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });

@@ -10,6 +10,38 @@ export interface AstPatchOperation { op: 'add' | 'remove' | 'replace'; path: str
 
 export const POSITION_KEYS: ReadonlySet<string> = new Set(['pos', 'srcByteLength', 'stages']);
 
+export const SOURCE_DERIVED_KEYS = ['generatedId', 'number', 'n', 'resolvedAlign', 'resolvedValign',
+  'href', 'src', 'display', 'colspan', 'rowspan', 'numberPrefix', 'tooltip', 'expansion'] as const;
+
+/** Definitions resolve keyed uses even when source writing joins preceding text. */
+export function refreshKeyedFields<T extends object>(patched: T, reparsed: T): void {
+  const resolved = new Map<string, Record<string, object | string | number | boolean | null>>();
+  const sourceNodes: object[] = [reparsed];
+  while (sourceNodes.length > 0) {
+    const node = sourceNodes.pop()!;
+    if (Array.isArray(node)) { sourceNodes.push(...node); continue; }
+    const record = node as Record<string, object | string | number | boolean | null>;
+    if (typeof record.type === 'string' && typeof record.key === 'string') {
+      resolved.set(`${record.type}:${record.key}`, record);
+    }
+    for (const child of Object.values(record)) if (child && typeof child === 'object') sourceNodes.push(child);
+  }
+  const targetNodes: object[] = [patched];
+  while (targetNodes.length > 0) {
+    const node = targetNodes.pop()!;
+    if (Array.isArray(node)) { targetNodes.push(...node); continue; }
+    const record = node as Record<string, object | string | number | boolean | null>;
+    if (typeof record.type === 'string' && typeof record.key === 'string') {
+      const source = resolved.get(`${record.type}:${record.key}`);
+      if (source) for (const key of SOURCE_DERIVED_KEYS) {
+        if (Object.hasOwn(source, key)) record[key] = source[key];
+        else delete record[key];
+      }
+    }
+    for (const child of Object.values(record)) if (child && typeof child === 'object') targetNodes.push(child);
+  }
+}
+
 function segment(part: string): string {
   return part.replaceAll('~', '~0').replaceAll('/', '~1');
 }

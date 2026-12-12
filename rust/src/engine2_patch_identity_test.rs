@@ -172,3 +172,26 @@ fn patch_refreshes_definition_resolved_fields() {
         "New"
     );
 }
+
+#[test]
+fn patch_refreshes_keyed_use_after_text_merge() {
+    let mut ast = parse("*[HTML]: Old\n\nA HTML.\n", false).expect("parse fixture");
+    ast["id"] = json!("host-root");
+    let result = apply_patch(
+        &ast,
+        &[
+            json!({"op":"replace", "path":"/children/0/expansion", "value":"New"}),
+            json!({"op":"add", "path":"/children/1/children/0",
+                "value":{"type":"text", "value":"B"}}),
+        ],
+    )
+    .expect("patch fixture");
+    let use_node = result["ast"]["children"][1]["children"]
+        .as_array()
+        .expect("inline nodes")
+        .iter()
+        .find(|node| node["type"] == "abbreviation")
+        .expect("abbreviation use");
+    assert_eq!(use_node["expansion"], "New");
+    assert_eq!(result["ast"]["id"], "host-root");
+}
