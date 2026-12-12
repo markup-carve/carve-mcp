@@ -1,5 +1,5 @@
 /**
- * JSON patch operations over a tree of contract 2.0.
+ * JSON patch operations over a tree of contract 3.0.
  *
  * Carve 0.2 has no AST diff or patch call, so the server keeps its own subset
  * of RFC 6902 (`add`, `remove`, `replace`). Source positions (`pos`) and the

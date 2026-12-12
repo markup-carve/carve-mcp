@@ -1,4 +1,4 @@
-//! MCP's position-independent patch over the 2.0 JSON tree. The engine's
+//! MCP's position-independent patch over the 3.0 JSON tree. The engine's
 //! patch API is for full encoded trees; this host patch intentionally omits
 //! source positions and parse-stage metadata, as the TypeScript host does.
 

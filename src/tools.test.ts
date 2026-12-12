@@ -337,6 +337,29 @@ describe('Carve operations', () => {
     expect(applied.source).toBe('= New\n');
     expect(applied.ast.children[0]).toMatchObject({ type: 'heading', generatedId: 'New' });
   });
+  it('keeps core AST ids on several node kinds through a patch', () => {
+    type IdNode = { id?: string; children?: IdNode[] };
+    const child = (node: IdNode, index: number) => node.children![index]!;
+    const ast = parse('= Title\n\nBody text.\n\n- item\n\n|= Head |= Qty |\n| Cell | 2 |\n');
+    const nodes = ast.children as IdNode[];
+    const [heading, paragraph, list, table] = nodes;
+    const item = child(list!, 0);
+    const cell = child(child(child(table!, 0), 0), 0);
+    const text = child(paragraph!, 0);
+    for (const [node, id] of [[heading!, 'heading-1'], [paragraph!, 'paragraph-1'], [item, 'item-1'], [cell, 'cell-1'], [text, 'text-1']] as const) node.id = id;
+    const result = applyStructuredAstPatch(ast, [
+      { op: 'replace', path: '/children/1/children/0/value', value: 'Changed text.' },
+      { op: 'replace', path: '/children/1/children/0/id', value: 'text-2' },
+    ]);
+    const ids = (tree: typeof ast) => {
+      const current = tree.children as IdNode[];
+      return [current[0]!.id, current[1]!.id, child(current[1]!, 0).id,
+        child(current[2]!, 0).id, child(child(child(current[3]!, 0), 0), 0).id];
+    };
+    expect(ids(result.ast)).toEqual(['heading-1', 'paragraph-1', 'text-2', 'item-1', 'cell-1']);
+    expect(ids(ast)).toEqual(['heading-1', 'paragraph-1', 'text-1', 'item-1', 'cell-1']);
+    expect(result.source).toContain('Changed text.');
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });

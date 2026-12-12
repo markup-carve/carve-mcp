@@ -25,7 +25,7 @@ export type RenderTarget = 'html' | RegistryTarget;
 export type SourceFormat = 'html' | 'markdown' | 'gfm' | 'djot' | 'bbcode';
 export type RenderPreset = 'default' | 'portable' | 'static-html';
 export type { ExtensionName };
-/** A tree of contract 2.0 as JSON. */
+/** A tree of contract 3.0 as JSON. */
 export type AstJsonDocument = Record<string, unknown> & { type: string; children: unknown[] };
 export interface RenderSettings {
   preset?: RenderPreset;
@@ -170,6 +170,27 @@ function withoutPositions(value: unknown): void {
     // A string `pos` is an authored attribute such as `{pos=1}`, not a position.
     if (record.pos && typeof record.pos === 'object') delete record.pos;
     for (const child of Object.values(record)) if (child && typeof child === 'object') pending.push(child);
+  }
+}
+
+/** Restore host supplied node ids after a source round trip, which cannot encode them. */
+function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): void {
+  const pending: Array<[object, string]> = [[patched, '']];
+  while (pending.length > 0) {
+    const [value, path] = pending.pop()!;
+    if (Array.isArray(value)) {
+      value.forEach((node, index) => pending.push([node, pointer(path, String(index))]));
+      continue;
+    }
+    const node = value as Record<string, object | string | number | boolean | null>;
+    if (Object.hasOwn(node, 'id')) {
+      const output = valueAtPointer(reparsed, path) as typeof node | undefined;
+      if (!output || node.type !== output.type) throw new Error('Patched AST node structure changed while writing source');
+      output.id = node.id;
+    }
+    for (const [segments, child] of childEntries(node)) {
+      if (child && typeof child === 'object') pending.push([child, segments.reduce((at, segment) => pointer(at, segment), path)]);
+    }
   }
 }
 
@@ -614,7 +635,9 @@ export function applyStructuredAstPatch(ast: unknown, operations: unknown[]) {
   assertWriterDepth(patched);
   const source = writeCarve(patched as unknown as DocumentNode);
   // Derived fields such as generatedId follow the written source, not the stale values a patch left behind.
-  return { ast: stripPositions(treeJson(parseTree(source))) as unknown as typeof patched, source };
+  const reparsed = stripPositions(treeJson(parseTree(source)));
+  restoreNodeIds(patched, reparsed as AstJsonDocument);
+  return { ast: reparsed as unknown as typeof patched, source };
 }
 
 function validateReversiblePatch(value: unknown): ReversibleStructuredAstPatch {

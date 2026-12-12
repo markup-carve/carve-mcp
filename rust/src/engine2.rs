@@ -589,11 +589,23 @@ pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, St
     validated_tree(ast, "AST")?;
     let patched = crate::ast_patch2::apply(ast, operations)?;
     validated_tree(&patched, "Patched AST")?;
+    let ids: Vec<_> = crate::server::ast_nodes(&patched)
+        .into_iter()
+        .filter_map(|(path, node)| Some((path, node.get("type")?.clone(), node.get("id")?.clone())))
+        .collect();
     let written = write(patched, "carve", json!({}))?;
     let source = written["output"]
         .as_str()
         .ok_or("Carve writer returned no source")?;
-    let reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
+    let mut reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
+    for (path, kind, id) in ids {
+        let output = reparsed
+            .pointer_mut(&path)
+            .and_then(Value::as_object_mut)
+            .filter(|output| output.get("type") == Some(&kind))
+            .ok_or("Patched AST node structure changed while writing source")?;
+        output.insert("id".into(), id);
+    }
     Ok(json!({"ast":reparsed, "source":source}))
 }
 
@@ -610,5 +622,37 @@ mod tests {
             render("= Title\n", json!({})).unwrap()["html"],
             "<section id=\"Title\">\n  <h1>Title</h1>\n</section>"
         );
+    }
+
+    #[test]
+    fn patch_keeps_core_ids_on_nested_node_kinds() {
+        let mut ast = parse(
+            "= Title\n\nBody text.\n\n- item\n\n|= Head |= Qty |\n| Cell | 2 |\n",
+            false,
+        )
+        .expect("parse fixture");
+        let paths = [
+            ("/children/0", "heading-1"),
+            ("/children/1", "paragraph-1"),
+            ("/children/1/children/0", "text-1"),
+            ("/children/2/children/0", "item-1"),
+            ("/children/3/children/0/children/0/children/0", "cell-1"),
+        ];
+        for (path, id) in paths {
+            ast.pointer_mut(path).expect("fixture node")["id"] = json!(id);
+        }
+        let result = apply_patch(&ast, &[
+            json!({"op":"replace","path":"/children/1/children/0/value","value":"Changed text."}),
+            json!({"op":"replace","path":"/children/1/children/0/id","value":"text-2"}),
+        ]).expect("patch fixture");
+        for (path, id) in paths {
+            let expected = if id == "text-1" { "text-2" } else { id };
+            assert_eq!(
+                result["ast"].pointer(&format!("{path}/id")),
+                Some(&json!(expected))
+            );
+            assert_eq!(ast.pointer(&format!("{path}/id")), Some(&json!(id)));
+        }
+        assert!(result["source"].as_str().expect("source").contains("Changed text."));
     }
 }
