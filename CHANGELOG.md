@@ -18,6 +18,7 @@ The MCP servers use the published Carve 0.2.1 engines and specification.
 - `carve_import` is the clearer name for foreign-format import (#158).
 - `carve_lint_summary` returns compact findings in both servers (#156).
 - `carve_render` supports citation styles and SVG image fences (#160).
+- Release documentation cites the complete engine API and MCP change set (#166, #167).
 
 **Full Changelog**: https://github.com/markup-carve/carve-mcp/compare/0.2.0...0.2.1
 
