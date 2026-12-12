@@ -28,7 +28,28 @@ function equal(left: unknown, right: unknown, ignored: ReadonlySet<string> = POS
 
 /** Paths correspond only when source writing changed no semantic field or node structure. */
 export function sameAstExceptIds<T>(left: T, right: T): boolean {
-  return equal(left, right, new Set([...POSITION_KEYS, 'id', 'generatedId']));
+  const ignored = new Set([...POSITION_KEYS, 'id', 'generatedId']);
+  return equal(left, right, ignored) || equal(normalizeJoinedText(left), normalizeJoinedText(right), ignored);
+}
+
+/** Writer reparses adjacent text as one node; compare their combined value. */
+function normalizeJoinedText<T>(value: T): T {
+  if (Array.isArray(value)) {
+    const items = value.map((item) => normalizeJoinedText(item));
+    const joined: typeof items = [];
+    for (const item of items) {
+      const current = item as { type?: string; value?: string };
+      const previous = joined.at(-1) as typeof current | undefined;
+      if (current?.type === 'text' && current.value === '') continue;
+      if (current?.type === 'text' && previous?.type === 'text'
+        && typeof current.value === 'string' && typeof previous.value === 'string') {
+        previous.value += current.value;
+      } else joined.push(item);
+    }
+    return joined as T;
+  }
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, normalizeJoinedText(child)])) as T;
 }
 
 /** Strip positions and parse metadata from a copy of `value`. */

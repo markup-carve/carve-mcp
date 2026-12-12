@@ -56,6 +56,40 @@ fn semantic_equal(left: &Value, right: &Value) -> bool {
 
 pub(crate) fn same_ast_except_ids(left: &Value, right: &Value) -> bool {
     semantic_equal_with(left, right, true)
+        || semantic_equal_with(&normalize_joined_text(left), &normalize_joined_text(right), true)
+}
+
+/// Writer reparses adjacent text as one node; compare their combined value.
+fn normalize_joined_text(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => {
+            let mut joined: Vec<Value> = Vec::new();
+            for item in items.iter().map(normalize_joined_text) {
+                if item["type"] == "text" && item["value"] == "" {
+                    continue;
+                }
+                if item["type"] == "text"
+                    && joined.last().is_some_and(|last| last["type"] == "text")
+                {
+                    let previous = joined.last_mut().expect("text predecessor");
+                    if let (Some(a), Some(b)) = (previous["value"].as_str(), item["value"].as_str())
+                    {
+                        previous["value"] = json!(format!("{a}{b}"));
+                        continue;
+                    }
+                }
+                joined.push(item);
+            }
+            Value::Array(joined)
+        }
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .map(|(key, item)| (key.clone(), normalize_joined_text(item)))
+                .collect(),
+        ),
+        _ => value.clone(),
+    }
 }
 
 /// Refresh parser-derived fields where a patched node still has the same role.

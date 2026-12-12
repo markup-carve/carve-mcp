@@ -407,6 +407,15 @@ describe('Carve operations', () => {
     expect((result.ast.children[2] as Paragraph).children.filter((node) => node.type === 'footnote_ref')
       .map((node) => node.number)).toEqual([1, 2]);
   });
+  it('keeps canonical merged children when only the parent has an id', () => {
+    const ast = parse('A *bold* word.\n');
+    (ast.children[0] as { id?: string }).id = 'paragraph-id';
+    const result = applyStructuredAstPatch(ast, [{ op: 'remove', path: '/children/0/children/1' }]);
+    expect(result.source).toBe('A  word.\n');
+    expect(result.ast.children[0]).toMatchObject({
+      id: 'paragraph-id', children: [{ type: 'text', value: 'A  word.' }],
+    });
+  });
   it('upgrades Carve 0.1 source to 0.2', () => {
     const result = upgrade('Some text\n# Heading\n');
     expect(result).toMatchObject({ changed: true, value: 'Some text\n\n# Heading\n', writable: true });

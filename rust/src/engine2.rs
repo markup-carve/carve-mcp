@@ -627,7 +627,16 @@ pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, St
         .as_str()
         .ok_or("Carve writer returned no source")?;
     let mut reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
-    let changed = !ids.is_empty() && !crate::ast_patch2::same_ast_except_ids(&patched, &reparsed);
+    let changed = !ids.is_empty()
+        && (!crate::ast_patch2::same_ast_except_ids(&patched, &reparsed)
+            || ids.iter().any(
+                |(path, _)| match (patched.pointer(path), reparsed.pointer(path)) {
+                    (Some(before), Some(after)) => {
+                        !crate::ast_patch2::same_ast_except_ids(before, after)
+                    }
+                    _ => true,
+                },
+            ));
     if !changed {
         for (path, id) in ids {
             if let Some(output) = reparsed.pointer_mut(&path).and_then(Value::as_object_mut) {
@@ -785,3 +794,7 @@ mod tests {
         assert_eq!(refs[3]["number"], 2);
     }
 }
+
+#[cfg(test)]
+#[path = "engine2_patch_identity_test.rs"]
+mod identity_test;

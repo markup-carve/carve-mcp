@@ -190,7 +190,8 @@ function restoreNodeIds(patched: AstJsonDocument, reparsed: AstJsonDocument): As
     }
   }
   if (ids.length === 0) return reparsed;
-  if (!sameAstExceptIds(patched, reparsed)) {
+  const unmatchedId = ids.some(([path]) => !sameAstExceptIds(valueAtPointer(patched, path), valueAtPointer(reparsed, path)));
+  if (unmatchedId || !sameAstExceptIds(patched, reparsed)) {
     restoreDerivedFields(patched, reparsed);
     return patched;
   }
