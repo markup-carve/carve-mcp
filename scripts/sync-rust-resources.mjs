@@ -22,6 +22,7 @@ const artifacts = [
   ['rust/resources/resource-texts.json', `${JSON.stringify({ text, ruleIds, specDocumentNames, upgradeEntryIds, lintRuleNames }, null, 2)}\n`],
   ['rust/resources/rules.json', await readFile(new URL('resources/spec-0.2/rules.json', root), 'utf8')],
   ['rust/resources/lint-rules.json', await readFile(new URL('resources/spec-0.2/lint-rules.json', root), 'utf8')],
+  ['rust/resources/lint-guidance.json', await readFile(new URL('resources/lint-guidance.json', root), 'utf8')],
 ];
 for (const [path, generated] of artifacts) {
   const url = new URL(path, root);

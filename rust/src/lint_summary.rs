@@ -80,7 +80,7 @@ pub(crate) fn summarize(warnings: &[Value]) -> String {
     let catalog: Value = serde_json::from_str(include_str!("../resources/lint-rules.json"))
         .expect("bundled lint rules are valid JSON");
     let guidance_by_rule: BTreeMap<String, String> =
-        serde_json::from_str(include_str!("../../resources/lint-guidance.json"))
+        serde_json::from_str(include_str!("../resources/lint-guidance.json"))
             .expect("bundled lint guidance is valid JSON");
     let rule_info: BTreeMap<String, (String, String)> = catalog["rules"]
         .as_array()
