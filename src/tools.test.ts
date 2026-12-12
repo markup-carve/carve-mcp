@@ -112,7 +112,7 @@ describe('Carve operations', () => {
     // C2-A-010: a 0.2 tree carries srcByteLength only for measured source, so positions and lengths stay out of patches.
     expect(JSON.stringify(patch.operations)).not.toContain('"pos"');
     const applied = applyStructuredAstPatch(before, patch.operations);
-    expect(applied.ast).toEqual(expect.objectContaining({ type: 'document', astVersion: '2.0' }));
+    expect(applied.ast).toEqual(expect.objectContaining({ type: 'document', astVersion: '3.0' }));
     expect(JSON.stringify(applied.ast)).not.toContain('"pos"');
     expect(applied.source).toContain('After');
   });

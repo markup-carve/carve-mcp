@@ -33,16 +33,17 @@ const sourcePatchOutput = z.object({ version: z.literal(1), sourceFingerprint: z
 const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const;
 const renderSettings = {
   preset: z.enum(['default', 'portable', 'static-html']).default('default'),
-  headingIds: z.enum(['off', 'keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower']).optional().describe('Heading ID policy.'),
-  headingShift: z.number().int().min(0).max(5).optional().describe('Shift HTML or Markdown headings.'),
+  headingIds: z.enum(['off', 'keep-case', 'lower', 'ascii', 'ascii-lower', 'ascii-strict', 'ascii-strict-lower']).optional(),
+  headingShift: z.number().int().min(0).max(5).optional(),
+  idPrefix: z.string().max(128).regex(/^[A-Za-z0-9._~-]*$/).optional().describe('Prefix HTML IDs and local references.'),
   profile: z.enum(['full', 'article', 'comment', 'minimal']).optional(),
-  strictLosses: z.boolean().default(false).describe('Fail on render loss.'),
+  strictLosses: z.boolean().default(false),
   maxRenderLosses: z.number().int().min(0).max(10_000).optional(),
-  smartTypography: z.boolean().optional().describe('Use typographic glyphs.'),
-  extensions: z.array(z.enum(['tabs', 'autolink', 'semantic-spans', 'wikilinks', 'citations', 'imgFence'])).max(6).default([]).describe('Opt-in extensions.'),
-  citationMode: z.enum(['numbered', 'author-date']).optional().describe('Citation style.'),
+  smartTypography: z.boolean().optional(),
+  extensions: z.array(z.enum(['tabs', 'autolink', 'semantic-spans', 'wikilinks', 'citations', 'imgFence'])).max(6).default([]),
+  citationMode: z.enum(['numbered', 'author-date']).optional(),
   allowRawHtml: z.boolean().default(false),
-  sanitizeUrls: z.boolean().default(true).describe('Report denied URLs; always blank them.'),
+  sanitizeUrls: z.boolean().default(true),
 };
 
 const warningOutput = z.object({

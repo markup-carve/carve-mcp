@@ -77,7 +77,7 @@ function contained(root: string, id: string): string | undefined {
 export function policyResolver(root: string, allowedPaths?: ReadonlySet<string>, replacements?: ReadonlyMap<string, string>): IncludeResolver {
   const inner = fileSystemResolver(root);
   return (request) => {
-    if (isAbsolute(request.path)) return { error: 'outside_root' };
+    if (isAbsolute(request.path)) return { error: 'outside-root' };
     const base = request.from ? dirname(resolve(root, request.from)) : root;
     const requested = resolve(base, request.path);
     let real: string;
@@ -86,10 +86,10 @@ export function policyResolver(root: string, allowedPaths?: ReadonlySet<string>,
     const lexical = contained(root, requested);
     const canonical = contained(root, real);
     if (lexical === undefined || canonical === undefined) return inner(request);
-    if (allowedPaths && (!allowedPaths.has(lexical) || !allowedPaths.has(canonical))) return { error: 'outside_root' };
-    if (hiddenPathRefusal(lexical) || hiddenPathRefusal(canonical)) return { error: 'outside_root' };
+    if (allowedPaths && (!allowedPaths.has(lexical) || !allowedPaths.has(canonical))) return { error: 'outside-root' };
+    if (hiddenPathRefusal(lexical) || hiddenPathRefusal(canonical)) return { error: 'outside-root' };
     const sourceFile = documentPathRefusal(lexical) !== undefined || documentPathRefusal(canonical) !== undefined;
-    if (sourceFile && request.options.code === undefined) return { error: 'outside_root' };
+    if (sourceFile && request.options.code === undefined) return { error: 'outside-root' };
     try { if (!statSync(real).isFile()) return { error: 'unreadable' }; }
     catch { return { error: 'unreadable' }; }
     const resolved = inner(request);

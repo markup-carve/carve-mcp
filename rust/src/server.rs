@@ -1572,6 +1572,12 @@ struct RenderInput {
     heading_ids: Option<String>,
     #[serde(default)]
     #[schemars(
+        length(max = 128),
+        description = "Prefix HTML IDs and local references."
+    )]
+    id_prefix: Option<String>,
+    #[serde(default)]
+    #[schemars(
         default,
         description = "Fail instead of returning output when a raw-format node would be dropped."
     )]
@@ -2867,6 +2873,18 @@ impl CarveServer {
         } else if input.preset == RenderPreset::Portable {
             options["headingIds"] = json!("ascii-lower");
         }
+        if let Some(prefix) = input.id_prefix.as_deref() {
+            if prefix.len() > 128
+                || !prefix.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~')
+                })
+            {
+                return Self::error(
+                    "idPrefix must contain at most 128 ASCII letters, digits, hyphens, underscores, dots or tildes.",
+                );
+            }
+            options["idPrefix"] = json!(prefix);
+        }
         if input.preset == RenderPreset::StaticHtml {
             options["mode"] = json!("static");
         }
@@ -3041,7 +3059,7 @@ impl CarveServer {
         };
         Self::output(
             json!({"receiptVersion":2,"source":{"format":"carve","sha256":sha256_text(&input.source)},
-            "versions":{"engine":format!("{} (Carve 0.2, AST 2.0)", carve2::api::VERSION),
+            "versions":{"engine":format!("{} (Carve 0.2, AST 3.0)", carve2::api::VERSION),
                 "mcp":env!("CARGO_PKG_VERSION")},
             "compatible":results.iter().all(|result| result["status"] == "compatible"),
             "targetCount":results.len(),
@@ -3178,7 +3196,9 @@ impl CarveServer {
             }
             Err(error) => return Self::error(format!("AST must be JSON-serializable: {error}")),
         };
-        if let Err(error) = carve2::api::decode_tree(&ast_json) {
+        if let Err(error) =
+            carve2::api::decode_tree(&ast_json, &carve2::api::TreeReadOptions::default())
+        {
             return Self::error(error.to_string());
         }
         let selected = ast_nodes(&input.ast)
@@ -4361,6 +4381,46 @@ mod tests {
             targets["targets"][0]["status"],
             json!("compatible"),
             "{targets}"
+        );
+    }
+
+    #[test]
+    fn id_prefix_reaches_direct_and_included_html() {
+        let server = CarveServer::new();
+        let source = "= Title\n\n[go](#Title)\n";
+        let direct = structured(&server.render(call(json!({
+            "source": source, "target": "html", "idPrefix": "part-"
+        }))));
+        assert!(
+            direct["value"]
+                .as_str()
+                .unwrap()
+                .contains("id=\"part-Title\"")
+        );
+        assert!(
+            direct["value"]
+                .as_str()
+                .unwrap()
+                .contains("href=\"#part-Title\"")
+        );
+
+        let (root, included_server, _) = policy_root();
+        std::fs::write(root.join("parts/id.crv"), source).unwrap();
+        let included = structured(&included_server.render(call(json!({
+            "source": "{{ parts/id.crv }}\n", "target": "html",
+            "includeRootIndex": 0, "idPrefix": "part-"
+        }))));
+        assert!(
+            included["value"]
+                .as_str()
+                .unwrap()
+                .contains("id=\"part-Title\"")
+        );
+        assert!(
+            included["value"]
+                .as_str()
+                .unwrap()
+                .contains("href=\"#part-Title\"")
         );
     }
 

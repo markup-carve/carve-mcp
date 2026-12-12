@@ -30,7 +30,7 @@ Conventions:
 
 **C2-M-006** An input that would give a tree deeper than the nesting limits a reader accepts (C2-A-171, C2-B-190, C2-I-118) is refused. The importer returns no tree, and the command line fails with status 2 and the category `import-input-invalid`, in the form of C2-W-101.
 
-**C2-M-114** The caller may set `maxNodes`, a nonnegative count of parsed HTML nodes and extra table slots covered by spans. An import that would exceed it is refused with a typed import-limit error before a tree is returned. Each later copy that C2-M-119 makes counts as one more node.
+**C2-M-114** The caller may set `maxNodes`, a nonnegative count of parsed HTML nodes and extra table slots covered by spans. An import that would exceed it is refused with a typed import-limit error before a tree is returned. Each later copy that C2-M-119 makes counts as one more node. The caller may also set `maxDepth`, a nonnegative count of element levels: an element of the body's top level stands at level 1 and an element inside another one level deeper; `<html>`, `<head>` and `<body>` take no level, and text and comments have none. An import with an element deeper than `maxDepth` is refused in the same way. The error names the option and the caller's value (C2-T-080). `maxDepth` only lowers the limit of C2-M-006 and never raises it.
 
 Example 1 (verified)
 
@@ -1835,7 +1835,7 @@ ab
 
 **C2-M-080** An importer reports into the diagnostics record of C2-A-172. Every entry has a code, a severity, a position, a message and a channel (C2-A-173). The codes of the importer are in the render-loss channel, as those of the writer are (C2-W-104), and a code keeps that channel in every tool.
 
-**C2-M-081** The position of an importer entry is a range in UTF-8 bytes of the HTML input: the start and the end of the element, attribute owner or text node the entry is about, as the HTML parser locates them. An entry may also carry the path of the node it produced in the imported tree. The entry names that node in the field `foreignType` (C2-A-173): its lower-case tag name, or `#comment`, `#text` or `#doctype`.
+**C2-M-081** The position of an importer entry is a range in UTF-8 bytes of the HTML input: the start and the end of the element, attribute owner or text node the entry is about, as the HTML parser locates them. An element the HTML parser inserts without a tag of its own starts at the token that caused its insertion and ends where that element ends. An entry may also carry the path of the node it produced in the imported tree. The entry names that node in the field `foreignType` (C2-A-173): its lower-case tag name, or `#comment`, `#text` or `#doctype`.
 
 **C2-M-082** Every fact of the input that the tree does not hold, and every change of a fact, is reported, except where a clause says the drop is not reported. The importer reports what it changed; the writer reports what it cannot spell (C2-M-074). `strictLosses` makes every render-loss entry an error (C2-H-130), the importer's included.
 
@@ -1862,6 +1862,7 @@ ab
 | `data-carve-loose` | spacing by C2-M-033: a loose list reads as tight if no item begins with an attribute-free `<p>` and no item holds more than one block that is no list |
 | `data-carve-raw` | the payload as text |
 | `data-carve-ref` | an inline link or image with its `href`, `src` and `title`; no definition is rebuilt |
+| `data-carve-ref-attrs` | as `data-carve-ref`: the attributes the definition merged stand on each link or image |
 | `data-carve-ref-collapsed` | as `data-carve-ref` |
 | `data-carve-ref-shortcut` | as `data-carve-ref` |
 | `data-carve-snippet` | the copied content as ordinary content in place of each use |
@@ -1973,6 +1974,6 @@ The reference names `_ftn1`, the marker anchor of the note, whose nearest block 
 
 ## Counts
 
-**C2-M-099** This document holds 103 clauses: 102 rules and 1 exception. It holds 69 examples: 46 verified and 23 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes, 24 loss rows and 7 adapter rows.
+**C2-M-099** This document holds 103 clauses: 102 rules and 1 exception. It holds 69 examples: 46 verified and 23 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes, 25 loss rows and 7 adapter rows.
 
 The reduction of 17 November 2026 deleted C2-M-073, whose rule other clauses state or give; its id is not reused.

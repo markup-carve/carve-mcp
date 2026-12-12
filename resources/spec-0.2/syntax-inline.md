@@ -2210,15 +2210,13 @@ Where the guess is wrong, the author types the curly character.
 
 **C2-I-114** Three dots become an ellipsis.
 
-**C2-I-115** Six runs become arrows: `-->`, `<--`, `<-->`, `==>`, `<==` and `<=>`. The longest match is taken, among these runs and the runs of C2-I-117 together, so `<=>` is the arrow and not `<=` followed by `>`. The single forms `->`, `<-` and `=>` are text. Only replaced runs take part in the match: `->`, `<-` and `=>` take no characters, so `->=` holds the text `-` and the sign for `>=`.
+**C2-I-115** Twelve runs become arrows, each with its own glyph: `-->` gives `→`, `<--` gives `←`, `<-->` gives `↔`, `==>` gives `⇒`, `<==` gives `⇐` and `<==>` gives `⇔`; the long arrows `--->`, `<---`, `<--->`, `===>`, `<===` and `<===>` give `⟶`, `⟵`, `⟷`, `⟹`, `⟸` and `⟺`. The arrow takes the whole run of hyphens or equals signs beside its angle brackets, and it is matched before a hyphen run is split into dashes (C2-I-111). A run of four or more hyphens or equals signs with `<` before it or `>` after it is text, angle brackets included: `a ----> b` and `a <==== b` hold no arrow, no sign and no dash. A shaft of one character is too short: `->`, `<-`, `=>`, `<->` and `<=>` are text, and `<=` is the comparison sign of C2-I-117 only where it stands alone, so `<=>` holds none. The longest match is taken, among the arrows and the runs of C2-I-117 together, so `<==` is the arrow and not `<=` followed by `=`. Only replaced runs take part in the match: `->`, `<-` and `=>` take no characters, so `->=` holds the text `-` and the sign for `>=`. An arrow keeps its spelling as its `source` (C2-A-098), so the writer writes it as typed (C2-W-078).
 
-**Exception C2-I-116** An arrow is matched before a hyphen run is split, and an arrow of hyphens needs its exact run: a longer hyphen run next to `<` or `>` is a dash run. An arrow of equals signs needs none: `===>` is `=` and the arrow `==>`.
+**C2-I-117** `!=`, `<=` and `>=` become the comparison signs, `+-` becomes the plus-minus sign and `(tm)` the trademark sign. `+-` needs its exact run: next to another `+` or `-` it is text, so `C++-style` stays as typed. The comparison signs need theirs too: next to `<`, `>`, `=` or `!` they are text, so `!==`, `>>=` and `f >=> g` stay as typed; the arrows of C2-I-115 are matched first, so `<==` stays an arrow. `(c)` and `(r)` are text. For these tests the neighbors are the characters of the same text on each side of the run: the mark of a delimiter, opening or closing, is never a neighbor, and a braced comment between two characters is transparent (C2-I-026). So `{++-+}` inserts a plus-minus sign.
 
-**C2-I-117** `!=`, `<=` and `>=` become the comparison signs, `+-` becomes the plus-minus sign and `(tm)` the trademark sign. `+-` needs its exact run, as an arrow of hyphens does (C2-I-116): next to another `+` or `-` it is text, so `C++-style` stays as typed. `(c)` and `(r)` are text. For this test and for the exact run of an arrow of hyphens (C2-I-116), the neighbors are the characters of the same text on each side of the run: the mark of a delimiter, opening or closing, is never a neighbor, and a braced comment between two characters is transparent (C2-I-026). So `{++-+}` inserts a plus-minus sign.
+An arrow takes its whole run, of hyphens and of equals signs alike.
 
-Only the hyphen arrows need their exact run.
-
-Example 122 (generated)
+Example 122 (unverified)
 
 ::: compare
 
@@ -2227,7 +2225,7 @@ a ===> b <==> c
 ```
 
 ```html
-<p>a =⇒ b ⇐&gt; c</p>
+<p>a ⟹ b ⇔ c</p>
 ```
 
 :::
@@ -2324,9 +2322,9 @@ pages 1--10 and a---b and a----b and `git log --oneline` and x --- y
 
 :::
 
-An arrow needs its exact run. With three hyphens the run is an em dash and the angle bracket is text.
+An arrow takes the whole hyphen run beside its angle bracket, so a run of three is a long arrow and no dash.
 
-Example 100 (generated)
+Example 100 (unverified)
 
 ::: compare
 
@@ -2335,12 +2333,50 @@ a--->b and a<---b and a --> b
 ```
 
 ```html
-<p>a—&gt;b and a&lt;—b and a → b</p>
+<p>a⟶b and a⟵b and a → b</p>
 ```
 
 :::
 
-Example 101 (generated)
+The arrows are a closed set: a long arrow has three hyphens or equals signs, a longer run is text, and `->`, `<-`, `=>`, `<->` and `<=>` stay text, while `<=` is a comparison sign.
+
+Example 134 (unverified)
+
+::: compare
+
+```carve
+a <-> b, a <--> b, a <---> b, a <=> b, a <==> b, a <===> b
+a --> b, a ---> b, a <-- b, a <--- b, a ==> b, a ===> b, a <== b, a <=== b
+a ----> b, a <==== b, a -> b, a <- b, a => b, a <= b
+```
+
+```html
+<p>a &lt;-&gt; b, a ↔ b, a ⟷ b, a &lt;=&gt; b, a ⇔ b, a ⟺ b
+a → b, a ⟶ b, a ← b, a ⟵ b, a ⇒ b, a ⟹ b, a ⇐ b, a ⟸ b
+a ----&gt; b, a &lt;==== b, a -&gt; b, a &lt;- b, a =&gt; b, a ≤ b</p>
+```
+
+:::
+
+A comparison sign needs its exact run, so the operators of code stay as typed.
+
+Example 135 (unverified)
+
+::: compare
+
+```carve
+a !== b, a >>= b, x <<= 1, f >=> g, f <=< g, x =>= y, a !=! b
+a != b, a!=b, 0<=x<=1, x >= y, a<=b
+```
+
+```html
+<p>a !== b, a &gt;&gt;= b, x &lt;&lt;= 1, f &gt;=&gt; g, f &lt;=&lt; g, x =&gt;= y, a !=! b
+a ≠ b, a≠b, 0≤x≤1, x ≥ y, a≤b</p>
+```
+
+:::
+
+Example 101 (unverified)
 
 ::: compare
 
@@ -2349,7 +2385,7 @@ x -- y and wait... really and a --> b <-- c <--> d ==> e <== f <=> g
 ```
 
 ```html
-<p>x – y and wait… really and a → b ← c ↔ d ⇒ e ⇐ f ⇔ g</p>
+<p>x – y and wait… really and a → b ← c ↔ d ⇒ e ⇐ f &lt;=&gt; g</p>
 ```
 
 :::
@@ -2564,13 +2600,13 @@ There is no fixed budget for the inline chapter.
 | Abbreviations | 3 | 1 | 1 | 0 |
 | Citations | 1 | 0 | 0 | 1 |
 | Hard break and soft break | 2 | 0 | 3 | 1 |
-| Smart typography | 7 | 2 | 7 | 6 |
+| Smart typography | 6 | 1 | 4 | 11 |
 | The depth limit | 1 | 0 | 0 | 3 |
 | The fallback rule | 2 | 0 | 2 | 0 |
 | The display math line | 1 | 0 | 1 | 0 |
-| **Total** | **111** | **15** | **69** | **64** |
+| **Total** | **110** | **14** | **66** | **69** |
 
-The chapter has 111 clauses, 15 of them exceptions, and 133 examples. The clause count includes the exceptions. Freeze candidate 4 deleted C2-I-027, C2-I-037, C2-I-038, C2-I-044, C2-I-054 and C2-I-065, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-I-022, C2-I-041 and C2-I-045, whose rule other clauses state or give; their ids are not reused.
+The chapter has 110 clauses, 14 of them exceptions, and 135 examples. The clause count includes the exceptions. Freeze candidate 4 deleted C2-I-027, C2-I-037, C2-I-038, C2-I-044, C2-I-054 and C2-I-065, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-I-022, C2-I-041 and C2-I-045, whose rule other clauses state or give; their ids are not reused. The arrow ruling of 12 December 2026 deleted C2-I-116, the exact hyphen run of an arrow: an arrow now takes the whole run. Its id is not reused.
 
 For comparison, counted with the rubric of the inline review (one atomic statement per rule):
 
