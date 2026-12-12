@@ -41,11 +41,12 @@ describe('carve_parse output size', () => {
     expect(JSON.stringify(ast)).not.toContain('"startLine"');
   });
 
+  // This deliberately parses a near-megabyte document twice; slower CI hosts need more than Vitest's default five seconds.
   it('refuses a result past the cap with a clear error, and positions: false fits', () => {
     const source = paragraph.repeat(Math.floor(900_000 / paragraph.length));
     expect(() => parseForTool(source)).toThrow(new RegExp(`limit is ${MAX_PARSE_OUTPUT_BYTES} bytes.*positions: false`));
     expect(Buffer.byteLength(JSON.stringify(parseForTool(source, undefined, false)))).toBeLessThanOrEqual(MAX_PARSE_OUTPUT_BYTES);
-  });
+  }, 15_000);
 });
 
 describe('malformed JSON-RPC input', () => {
