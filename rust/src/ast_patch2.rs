@@ -56,7 +56,11 @@ fn semantic_equal(left: &Value, right: &Value) -> bool {
 
 pub(crate) fn same_ast_except_ids(left: &Value, right: &Value) -> bool {
     semantic_equal_with(left, right, true)
-        || semantic_equal_with(&normalize_joined_text(left), &normalize_joined_text(right), true)
+        || semantic_equal_with(
+            &normalize_joined_text(left),
+            &normalize_joined_text(right),
+            true,
+        )
 }
 
 /// Writer reparses adjacent text as one node; compare their combined value.
