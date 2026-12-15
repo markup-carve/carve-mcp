@@ -11,7 +11,7 @@ const clients = await Promise.all([
   [process.execPath, ['dist/index.js']],
   [rust, []],
 ].map(async ([command, args]) => {
-  const client = new Client({ name: 'ast-patch-id-variants', version: '0.2.1' });
+  const client = new Client({ name: 'ast-patch-id-variants', version: '0.2.2' });
   await client.connect(new StdioClientTransport({ command, args, stderr: 'pipe' }));
   return client;
 }));

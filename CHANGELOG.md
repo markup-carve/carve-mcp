@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-15
+
+Both MCP servers are built on Carve 0.2.2.
+
+### Fixes
+
+- Lint summaries now include guidance for the `plus-attach` and `plus-refused` diagnostics (#171).
+
+### Improvements
+
+- The TypeScript and Rust servers use the published 0.2.2 engines and serve the matching specification, rule index, and upgrade map (#171).
+
+**Full Changelog**: https://github.com/markup-carve/carve-mcp/compare/0.2.1...0.2.2
+
 ## 0.2.1 - 2026-12-12
 
 The MCP servers use the published Carve 0.2.1 engines and specification.
