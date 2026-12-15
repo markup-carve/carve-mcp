@@ -62,7 +62,7 @@ Freeze candidate 17 content: the maintainer rulings of 19 November 2026, 12:00. 
 
 After candidate 17, the spec batch of 19 November: a fallback that is the claimed core node holds it without its attributes (C2-X-024, #6096); only the ids a tabs group writes in its mode move it (C2-X-048, #6112); the commands and flags carried from 0.1, `flatten`, `lint --fix` and `fix`, `--strict`, `lint --ignore` and `--output`, with the categories `include-unresolved` and `flatten-changed` and a `fix` column in the catalog (C2-T-047 to C2-T-053, #6097); a source duplicate id fails no document transform (C2-X-055); `djot-plus-bullet` reads the line after its container prefixes; and the corrected ranges of CC-813, CC-891 (#6068) and CC-1271 (#6095). U-393 reports a line comment in a frame (#6110), U-426 a comment directly after an opener, U-427 and U-428 the class-form tabs and a non-tab block in a group (#6102), and U-429 the case-only reference respelling of `upgrade --migrate`. Tooling clauses rose from 46 to 53, clause cases from 1,290 to 1,313 (CC-1348 to CC-1370), and source upgrade rows from 320 to 324. The points it could not decide are O25.
 
-The upgrade replay of 19 November adds U-430, a delimiter that 0.2 pairs across a braced opener or an attribute block and 0.1 kept as text, and U-431, a hyphen run that C2-I-111 splits into other dashes than 0.1 (#6164). Source upgrade rows rose from 324 to 326. The second replay pass adds U-432, a line comment that 0.1 ended at a closer or read after an opener, written as a braced comment, and U-433, a blank line above a comment line that ended a 0.1 block; source upgrade rows rose from 326 to 328. The third replay pass adds U-434, one space between a bullet and a task box; U-435, a block moved out of a description to the column of its list; U-436, a line indented to the item column that 0.1 read into the item; and U-437, a blank line between item text and a paragraph 0.1 started outside the item. Source upgrade rows rose from 328 to 332. The fourth replay pass adds U-438 for a nested ordered list beginning above 1 after open item text; source upgrade rows rose to 333. The replay of 23 November adds U-439, which reports an unclosed run whose 0.1 value no 0.2 span spells, and U-440, which removes an empty literal-text run that 0.1 wrote as nothing; source upgrade rows rose to 335.
+The upgrade replay of 19 November adds U-430, a delimiter that 0.2 pairs across a braced opener or an attribute block and 0.1 kept as text, and U-431, a hyphen run that C2-I-111 splits into other dashes than 0.1 (#6164). Source upgrade rows rose from 324 to 326. The second replay pass adds U-432, a line comment that 0.1 ended at a closer or read after an opener, written as a braced comment, and U-433, a blank line above a comment line that ended a 0.1 block; source upgrade rows rose from 326 to 328. The third replay pass adds U-434, one space between a bullet and a task box; U-435, a block moved out of a description to the column of its list; U-436, a line indented to the item column that 0.1 read into the item; and U-437, a blank line between item text and a paragraph 0.1 started outside the item. Source upgrade rows rose from 328 to 332. The fourth replay pass adds U-438 for a nested ordered list beginning above 1 after open item text; source upgrade rows rose to 333. The replay of 23 November adds U-439, which reports an unclosed run whose 0.1 value no 0.2 span spells, and U-440, which removes an empty literal-text run that 0.1 wrote as nothing; source upgrade rows rose to 335. The arrow replay of 13 December adds U-450, the characters 0.1 wrote for a run of `<`, `>`, `-` and `=` that 0.2 reads differently since the arrow ruling (#8096, #8198); only the carve-js `upgrade` tool writes it.
 
 The ruling of 21 November on `headingShift` (#6325) makes the heading shift a core render option and removes the `headingLevelShift()` extension from 0.2. C2-H-208 adds a count from 0 to 5 to every heading level of the render view before the first document transform; a level above 6 is written by C2-H-021 and reported once with `heading-shift-above-6`; the degraded mark counts the shifted level; under `roundtrip` the new carrier `data-carve-source-level` holds the level before the shift and the importer reads it (C2-H-114, C2-H-186). C2-H-209 lets the Markdown export read the option, clamped to 6 with the same code, while the plain-text and ANSI exports refuse it (C2-T-003). The options grow from 25 to 26, the reserved names from 18 to 19, `--heading-shift` joins the render flags (C2-T-010), the option schema gains the stage `export-markdown` and the field `maximum`, and the corpus gains the case kind `export`. html.md clauses rose from 199 to 201, clause cases from 1,447 to 1,484 (CC-1505 to CC-1541); Rules and Exceptions wait for a recount.
 
@@ -82,9 +82,9 @@ The recount of #7395 replaces the hand readings of candidates 1 to 18, so its Ru
 | `source-layout.md` | C2-L | 54 | 155 | 8 | 0 | 0 |
 | `includes.md` | C2-N | 97 | 333 | 25 | 2 | 41 |
 | `extensions.md` | C2-X | 87 | 374 | 28 | 0 | 0 |
-| `import-html.md` | C2-M | 103 | 398 | 28 | 1 | 69 |
-| `tooling.md` | C2-T | 81 | 528 | 40 | 0 | 0 |
-| **Total** | | **1,348** | **5,282** | **487** | **40** | **681** |
+| `import-html.md` | C2-M | 104 | 448 | 29 | 1 | 69 |
+| `tooling.md` | C2-T | 83 | 554 | 42 | 0 | 0 |
+| **Total** | | **1,351** | **5,358** | **490** | **40** | **681** |
 
 In candidates 4 and 5 the columns Rules and Exceptions are the counts of the candidate before moved by the change of each commit of the round, not a recount. Revision 1 of candidate 5 adds no clause and does not move these two columns. Candidate 6 adds one clause, C2-B-230, and amends others; it does not move these two columns either, so they wait for a recount. Candidate 7 adds C2-H-201 and the forty clauses of `tooling.md`; its row of Rules and Exceptions is the count of that document's author, not a rubric reading, and the other rows do not move. The reduction of 17 November 2026 deletes clauses whose rule other clauses state or give; it moves the columns Clauses and Labeled, not Rules and Exceptions, since the rules stay. Candidate 8 recounts the row of `tooling.md`: one rule per sentence of its clauses and one exception per carve-out (C2-T-002, C2-T-009, C2-T-010, C2-T-016, C2-T-031, C2-T-032, C2-T-038), which corrects the author's count of candidate 7. Candidate 9 adds C2-W-138 and C2-L-059 and amends other clauses; it moves the column Clauses, and Rules and Exceptions wait for a recount.
 
@@ -128,7 +128,7 @@ Measured at 08:44 UTC with `npm --prefix scripts run readiness:next2 -- --write-
 - Includes: `includes.md`.
 - HTML import: `import-html.md`.
 - The extension mechanism, as of 0.2.1: `extensions.md` (registration, matchers, transforms, the node fields and slots, resolution, the render host and the structured renderer output of C2-X-033 to C2-X-087, and the source record). The standard extension catalog stays open: a 0.2.x release may add an extension or a host option to it.
-- Tooling, library calls and command line behavior: `tooling.md` with `data/cli.json`; C2-T-063 to C2-T-069 restore typed tree merge and version 2 source patches. The 71 new cases in `conformance/merge-source-patch.json` are staged until the engine ports adopt them.
+- Tooling, library calls and command line behavior: `tooling.md` with `data/cli.json`; C2-T-063 to C2-T-069 restore typed tree merge and version 2 source patches. The 80 new cases in `conformance/merge-source-patch.json` are staged until the engine ports adopt them.
 
 ## What is not frozen
 
@@ -1211,3 +1211,23 @@ CC-8102 pins the first blank line required by C2-W-099 when a first paragraph wo
 - `carve-js`: both cases fail before carve-js#6536; that PR implements the two Expected sections.
 - `carve-php`: both cases pass on main and in v0.2.0.
 - `carve-rs`: both cases fail until the carve-rs lines of #8090 and #8091 are ported.
+
+## Engine gaps from the tree builder ruling of 13 December (#8043)
+
+The maintainer ruling on #8043 (option A) adds twelve tree builders to the Library section (C2-T-082), named in each engine's casing as the render host members of C2-X-033: `text`, `emphasis`, `strong`, `code`, `link`, `paragraph`, `heading`, `listItem`, `bulletList`, `orderedList`, `table` and `codeBlock`. Each returns the engine's typed node and adds no second tree model. `conformance/builders.json` holds 29 staged cases (BLD-001 to BLD-029) of builder calls with the built children and the canonical source `write` gives for them (C2-T-083).
+
+- `carve-js`: no builders yet; its port of #8043 adds them and tests them against the cases.
+- `carve-php`: no builders yet; its port of #8043 follows the carve-js one.
+- `carve-rs`: no builders yet; its port of #8043 follows the carve-js one, spelled `list_item`, `bullet_list`, `ordered_list` and `code_block`.
+
+## Engine gaps from the cell alignment style ruling of 13 December (#8195)
+
+The maintainer ruling on #8195 (option C) reads a table cell's `style` as declarations by the C2-M-041 procedure: a `text-align` or `vertical-align` declaration with a value of its set gives the alignment, as 0.1 read it, and the other declarations stay the `style` key, where 0.1 dropped them (C2-M-040, C2-M-055). CC-2053 now expects the alignment for the markdown-it spelling `text-align:right`; CC-8130 to CC-8135 add a missing semicolon, case and spacing, a mixed style, `!important`, a value outside the set and `vertical-align`. The shared fixture `test-html-018a86c3a7` expects the same reading.
+
+- `carve-js` (carve-js#6592), `carve-php` (carve-php#7451) and `carve-rs` (carve-rs#5972) implement the ruling; `test-html-018a86c3a7` is no expected failure of any engine.
+
+## Engine gaps from info-string line-option repair (#6948)
+
+CC-8144 to CC-8151 pin the `lint --fix` translation of recognized code-fence line options into ordinary attributes. The fix keeps existing attribute values, and an unknown info word remains reported. C2-B-122 still drops these words during ordinary parsing; C2-T-049 applies the catalog fix only when requested.
+
+- `carve-js`, `carve-php` and `carve-rs`: hold CC-8144 to CC-8151 until each engine implements the catalog fix. The carve-js line also includes Markdown and GFM import of the recognized options.
