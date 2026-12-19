@@ -17,7 +17,7 @@ MCP server for the Carve parser, linter, formatter, and renderers. The TypeScrip
 }
 ```
 
-Each key is a lint rule id from `carve://lint-rules`, and each value is `on` or `off`. Unknown ids and parse or render-loss codes are refused with an error. Rules left out keep their catalog default.
+Each key is a lint rule id, as completed for the `carve://lint-rules/{ruleName}` resource, and each value is `on` or `off`. Unknown ids and parse or render-loss codes are refused with an error. Rules left out keep their catalog default.
 
 ## Install
 

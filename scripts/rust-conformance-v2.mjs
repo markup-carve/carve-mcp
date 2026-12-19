@@ -54,6 +54,7 @@ try {
     ['carve_lint',{source:'= One\n\n## Two\n',rules:{'heading-marker-mixed':'on'}}],
     ['carve_lint',{source:'<b>raw</b>\n',rules:{'bare-html-tag':'off'}}],
     ['carve_lint',{source:'a\n',rules:{'unclosed-container-fence':'on'}}],
+    ['carve_lint',{source:'a\n',rules:{'unclosed-container-fence':'on','destination-denied':'off'}}],
     ...['html','markdown','plain','ansi'].map(target=>['carve_render',{source,target}]),
     ['carve_check_targets',{source,targets:['html','markdown','github','pdf']}],
     ['carve_parse',{source,positions:false}],

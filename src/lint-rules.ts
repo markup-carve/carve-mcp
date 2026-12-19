@@ -13,8 +13,9 @@ export const lintRuleNames = [...rules.keys()];
 const switchableRules = new Set([...rules.values()].filter((rule) => rule.channel === 'lint').map((rule) => rule.id));
 
 export function assertLintRuleIds(settings: Readonly<Record<string, 'on' | 'off'>>): void {
-  const unknown = Object.keys(settings).find((id) => !switchableRules.has(id));
-  if (unknown !== undefined) throw new Error(`Unknown lint rule in rules: ${JSON.stringify(unknown.slice(0, 100))}. Use a lint rule id from carve://lint-rules.`);
+  // Sorted, as the Rust server's map, so both name the same id first.
+  const unknown = Object.keys(settings).sort().find((id) => !switchableRules.has(id));
+  if (unknown !== undefined) throw new Error(`Unknown lint rule in rules: ${JSON.stringify(unknown.slice(0, 100))}. Completing carve://lint-rules/{ruleName} lists the rule ids.`);
 }
 
 function shortGuidance(message: string, rule: string): string {

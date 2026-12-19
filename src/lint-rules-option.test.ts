@@ -37,8 +37,13 @@ describe('carve_lint rules option', () => {
       expect(refused.isError).toBe(true);
       expect(JSON.stringify(refused.content)).toContain(`Unknown lint rule in rules: \\"${id}\\"`);
     }
-    const malformed = await client.callTool({ name: 'carve_lint', arguments: { source: 'a\n', rules: { 'heading-marker-mixed': 'yes' } } });
-    expect(malformed.isError).toBe(true);
+    for (const setting of ['yes', { off: null }]) {
+      const malformed = await client.callTool({ name: 'carve_lint', arguments: { source: 'a\n', rules: { 'bare-html-tag': setting } } });
+      expect(malformed.isError).toBe(true);
+    }
+    const proto = await client.callTool({ name: 'carve_lint', arguments: JSON.parse('{"source":"a\\n","rules":{"__proto__":"on"}}') });
+    expect(proto.isError).toBe(true);
+    expect(JSON.stringify(proto.content)).toContain('__proto__');
   });
 
   it('advertises rules on carve_lint', async () => {

@@ -4579,10 +4579,12 @@ mod tests {
                 "{refused:?}"
             );
         }
-        let malformed = serde_json::from_value::<LintInput>(
-            json!({"source": "a\n", "rules": {"heading-marker-mixed": "yes"}}),
-        );
-        assert!(malformed.is_err());
+        for setting in [json!("yes"), json!({"off": null})] {
+            let malformed = serde_json::from_value::<LintInput>(
+                json!({"source": "a\n", "rules": {"bare-html-tag": setting}}),
+            );
+            assert!(malformed.is_err());
+        }
     }
 
     #[test]

@@ -371,12 +371,26 @@ fn include_sites(
     chains
 }
 
-/// A per-call lint rule switch, the value side of the `rules` tool input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, rmcp::schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
+// A `rules` value, read from a plain string only: serde's derived enum form
+// would also take `{"off": null}`, which the schema and the TypeScript server refuse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, rmcp::schemars::JsonSchema)]
+#[schemars(rename_all = "lowercase")]
 pub(crate) enum RuleSwitch {
     On,
     Off,
+}
+
+impl<'de> Deserialize<'de> for RuleSwitch {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match String::deserialize(deserializer)?.as_str() {
+            "on" => Ok(Self::On),
+            "off" => Ok(Self::Off),
+            other => Err(serde::de::Error::invalid_value(
+                serde::de::Unexpected::Str(other),
+                &"\"on\" or \"off\"",
+            )),
+        }
+    }
 }
 
 impl From<RuleSwitch> for api::RuleSetting {
@@ -447,7 +461,7 @@ fn lint_rule_settings(
     if let Some(unknown) = rules.keys().find(|id| !is_switchable_rule(id)) {
         let shown: String = unknown.chars().take(100).collect();
         return Err(format!(
-            "Unknown lint rule in rules: {}. Use a lint rule id from carve://lint-rules.",
+            "Unknown lint rule in rules: {}. Completing carve://lint-rules/{{ruleName}} lists the rule ids.",
             serde_json::to_string(&shown).unwrap_or_default()
         ));
     }

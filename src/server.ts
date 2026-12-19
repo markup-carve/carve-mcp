@@ -24,7 +24,11 @@ import { toolEnabled, type ToolProfile } from './tool-profile.js';
 const { version: packageVersion } = createRequire(import.meta.url)('../package.json') as { version: string };
 
 const sourceSchema = z.string().describe('Carve source');
-const lintRulesSchema = z.record(z.string(), z.enum(['on', 'off'])).optional().describe('Rule id: on/off; style rules default off');
+// z.record drops an own `__proto__` key, which would turn an unknown id into an empty map.
+const lintRulesSchema = z.preprocess((raw, ctx) => {
+  if (raw !== null && typeof raw === 'object' && Object.hasOwn(raw, '__proto__')) ctx.addIssue({ code: 'custom', message: 'Unknown lint rule in rules: "__proto__".' });
+  return raw;
+}, z.record(z.string(), z.enum(['on', 'off']))).optional().describe('Rule id: on/off; style rules default off');
 const ALIGN_TABLES_DESCRIPTION = 'Pad table cells so columns align.';
 const sourceEditOutput = z.object({ start: z.number().int().min(0).describe('Inclusive UTF-8 byte offset'), end: z.number().int().min(0).describe('Exclusive UTF-8 byte offset'), replacement: z.string(),
   kind: z.enum(['formatting', 'syntax-migration', 'quick-fix', 'refactor']), code: z.string().min(1) }).strict();
