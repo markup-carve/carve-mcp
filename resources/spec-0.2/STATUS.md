@@ -4,6 +4,30 @@ Carve 0.2.0 was released on 4 December 2026. The text of `spec/0.2/` at tag `0.2
 
 **Ruling of 5-6 December 2026, maintainer, [carve#7679](https://github.com/markup-carve/carve/issues/7679).** A narrow column-0 plus form attaches the next block to a list item or quote. C2-B-240 to C2-B-253 define the reading and its plus-free equivalent. C2-W-161 to C2-W-163 define writer escapes, lint and fix; C2-L-025, C2-L-028 and C2-L-052 keep authored positions and layout. The 0.1 upgrade rewrites remain in force.
 
+## Engine gaps for unread shortcuts
+
+The pinned JavaScript and Rust writers reject the supplied AST version in CC-8295 and CC-8296. The pinned PHP writer escapes both brackets and omits the loss. C2-W-124 places it at the missing link in [carve-js#6647](https://github.com/markup-carve/carve-js/issues/6647) and [carve-php#7539](https://github.com/markup-carve/carve-php/issues/7539).
+
+## Engine gaps for displaced code
+
+In CC-8291 the pinned JavaScript and PHP writers report the quote and code value when only the strong wrapper disappears. JavaScript also joins the code lines. C2-W-124 requires the wrapper path. See [#8319](https://github.com/markup-carve/carve/issues/8319).
+
+## Engine gaps for interrupted inline content
+
+The three pinned writers leave the row and star run bare in CC-8292 and CC-8293. CC-8294 checks the final line, which stays bare. See [#8321](https://github.com/markup-carve/carve/issues/8321).
+
+In CC-8290 the JavaScript writer on the readiness baseline drops the image without a diagnostic. The PHP writer reports the quote and code value. C2-W-124 requires the image path. See [carve-js #6642](https://github.com/markup-carve/carve-js/issues/6642).
+
+## Engine gaps for hard breaks after text carets
+
+For [#8287](https://github.com/markup-carve/carve/issues/8287), the pinned Rust writer leaves the caret bare in CC-8192, CC-8193 and CC-8194. The pinned JavaScript and PHP writers pass those three cases. All three pinned writers miss the heading continuation in CC-8195. The pinned PHP writer also escapes the attached caption continuation in CC-8196. C2-W-146 requires the escape because the hard break writes a backslash.
+
+## Engine gaps from the frontmatter ruling of 17 December 2026
+
+[Carve #7369](https://github.com/markup-carve/carve/issues/7369) adds the frontmatter template under `roundtrip` (C2-H-226, C2-H-227). The pinned JavaScript, PHP and Rust engines predate this carrier. CC-8180 to CC-8191 cover rendering, importing and rejection, with ordinary rendering as a control.
+
+[Carve #8286](https://github.com/markup-carve/carve/issues/8286) extends the same JavaScript, PHP and Rust carrier gap to CC-8197 through CC-8202. These cases cover literal carriage returns that change a value, invalidate the carrier or split a block. CC-8203 and CC-8204 cover the same HTML normalization in a link destination.
+
 ## Freeze candidate history
 
 **Freeze candidate 18.** The 21 November ruling on typed metadata blocks after line 1 (#6324) reopens the 0.2.0 syntax and tree contract before the tag. C2-B-231 to C2-B-233, C2-A-218 and C2-W-152 state the added rules; the conformance rows CC-1581 to CC-1613 pin the cases. The JavaScript prototype is held while the engines port the final contract.
@@ -74,17 +98,17 @@ The recount of #7395 replaces the hand readings of candidates 1 to 18, so its Ru
 
 | Document | Prefix | Clauses | Rules | Exceptions | Labeled | Examples |
 |---|---|---|---|---|---|---|
-| `syntax-blocks.md` | C2-B | 232 | 684 | 85 | 8 | 297 |
+| `syntax-blocks.md` | C2-B | 234 | 694 | 88 | 8 | 300 |
 | `syntax-inline.md` | C2-I | 110 | 344 | 63 | 14 | 135 |
 | `ast.md` | C2-A | 212 | 661 | 76 | 3 | 0 |
-| `html.md` | C2-H | 217 | 956 | 60 | 6 | 87 |
-| `writer.md` | C2-W | 155 | 849 | 74 | 6 | 52 |
+| `html.md` | C2-H | 219 | 973 | 63 | 6 | 87 |
+| `writer.md` | C2-W | 155 | 856 | 74 | 6 | 52 |
 | `source-layout.md` | C2-L | 54 | 155 | 8 | 0 | 0 |
 | `includes.md` | C2-N | 97 | 333 | 25 | 2 | 41 |
 | `extensions.md` | C2-X | 87 | 374 | 28 | 0 | 0 |
 | `import-html.md` | C2-M | 104 | 448 | 29 | 1 | 69 |
 | `tooling.md` | C2-T | 83 | 554 | 42 | 0 | 0 |
-| **Total** | | **1,351** | **5,358** | **490** | **40** | **681** |
+| **Total** | | **1,355** | **5,392** | **496** | **40** | **684** |
 
 In candidates 4 and 5 the columns Rules and Exceptions are the counts of the candidate before moved by the change of each commit of the round, not a recount. Revision 1 of candidate 5 adds no clause and does not move these two columns. Candidate 6 adds one clause, C2-B-230, and amends others; it does not move these two columns either, so they wait for a recount. Candidate 7 adds C2-H-201 and the forty clauses of `tooling.md`; its row of Rules and Exceptions is the count of that document's author, not a rubric reading, and the other rows do not move. The reduction of 17 November 2026 deletes clauses whose rule other clauses state or give; it moves the columns Clauses and Labeled, not Rules and Exceptions, since the rules stay. Candidate 8 recounts the row of `tooling.md`: one rule per sentence of its clauses and one exception per carve-out (C2-T-002, C2-T-009, C2-T-010, C2-T-016, C2-T-031, C2-T-032, C2-T-038), which corrects the author's count of candidate 7. Candidate 9 adds C2-W-138 and C2-L-059 and amends other clauses; it moves the column Clauses, and Rules and Exceptions wait for a recount.
 
@@ -1230,4 +1254,69 @@ The maintainer ruling on #8195 (option C) reads a table cell's `style` as declar
 
 CC-8144 to CC-8151 pin the `lint --fix` translation of recognized code-fence line options into ordinary attributes. The fix keeps existing attribute values, and an unknown info word remains reported. C2-B-122 still drops these words during ordinary parsing; C2-T-049 applies the catalog fix only when requested.
 
-- `carve-js`, `carve-php` and `carve-rs`: hold CC-8144 to CC-8151 until each engine implements the catalog fix. The carve-js line also includes Markdown and GFM import of the recognized options.
+- `carve-js` (carve-js#6600), `carve-php` (carve-php#7453) and `carve-rs` (carve-rs#5964) implement the catalog fix and the Markdown and GFM import of the recognized options, released in 0.2.2; CC-8144 to CC-8151 are no expected failure of any engine.
+
+## Engine gaps from the December 16 nightly differential (#8261 to #8264)
+
+The readiness baseline predates the following fixes. The JavaScript engine already matches all four cases.
+
+- `carve-php` needs CC-8165 for the paragraph role loss after a final carriage return and CC-8167 for HTML whitespace in a tight image run.
+- `carve-rs` needs CC-8166 for an empty abbreviation label, CC-8167 for the same image run and CC-8168 for list interruption at the block depth limit.
+
+## Engine gaps for diagnostic positions (#8272 to #8274)
+
+The readiness baseline predates the diagnostic range corrections.
+
+- `carve-js` needs CC-8171 for the earlier definition, CC-8172 for the initial byte order mark and CC-8173 for a URL list token.
+- `carve-php` needs CC-8169 to CC-8173 for both definition orders, the initial byte order mark and a URL list token.
+- `carve-rs` needs CC-8169 to CC-8172 for both definition orders and the initial byte order mark.
+
+## List interruption at depth 199 (#8268)
+
+The baseline versions of `carve-js`, `carve-php` and `carve-rs` all start a second list in CC-8179. The new list and its item need two slots and only one remains.
+
+## Engine gaps for lint defaults and contextual checks
+
+The baseline versions of `carve-js`, `carve-php` and `carve-rs` still enable the style checks in CC-8264 to CC-8271. They report comparisons in CC-8272, product names in CC-8274, parenthetical words in CC-785, CC-1477, CC-1478 and CC-8276, equal alignments in CC-2009 and CC-8278, template slots in CC-8279 and CC-8280, and path slashes in CC-964, CC-1739, CC-8283, CC-8284 and CC-8289. The baseline engines also report a protected slash in CC-8287 and the second bare slot in CC-8288.
+
+## Engine gaps for comment-shaped emphasis
+
+The baseline versions of `carve-js`, `carve-php` and `carve-rs` report one matching end in CC-1063, CC-8210, CC-8211, CC-8214 and CC-8215. They also report nested formatting in CC-8212, CC-8213, CC-8260, CC-8261 and CC-8263. Only literal stars at both inner edges of bare emphasis count.
+
+## Engine gaps in nightly fuzz cases (#8291 through #8295)
+
+- The `carve-rs` baseline loses the bracket kind after a probe in CC-8205 (#8291).
+- The `carve-php` baseline braces the emphasis after a strong closes early in CC-8206 (#8292).
+- The `carve-php` baseline drops the empty quoted record from the tree in CC-8207 (#8293).
+- The `carve-php` baseline omits the header row from the rendered table in CC-8208 (#8294).
+- The `carve-php` baseline omits the quoted empty field from the formatted fence in CC-8209 (#8295).
+
+## Engine gaps for attributes on fence openers (#7275)
+
+C2-B-254 and C2-B-255 give the opener of a code fence and of a div without a sigil an attribute slot. No engine implements them yet; `carve-js` comes first.
+
+- The baseline versions of `carve-js`, `carve-php` and `carve-rs` drop and report the attributes in CC-004, CC-020, CC-603, CC-1001, CC-1003, CC-1066, CC-8216 to CC-8233, CC-8245 to CC-8248, CC-8250, CC-8251, CC-8254 and CC-8255, the lint case CC-8249 and the block examples 112, 233, 298 and 299.
+- They report `::: note{.x} y` in CC-8236 as `fence-opener-fallback`, and CC-1151 with the message that also named the language of a code fence.
+- The `carve-rs` baseline adds a `fence-title-syntax` finding for the text behind the block in CC-8252.
+
+## Engine gaps for final carriage returns
+
+- CC-8302, CC-8303 and CC-8304 check the baseline writers when a line ending absorbs the only text in a description, heading or task. The current fixes are carve-js#6657 and carve-php#7548.
+
+## Engine gaps in the December 18 nightly cases (#8329 through #8333)
+
+- In CC-8297 (#8329), the `carve-php` baseline reports a value loss where the marker loses its text node. The `carve-js` and `carve-rs` baselines report extra diagnostics.
+- The December 18 `carve-php` main indents the paragraph after a list fence during repair in CC-8298 and CC-8301 (#8330, #8331, #8332). CC-8299 covers the first pass.
+- The `carve-js`, `carve-php` and `carve-rs` baselines miss the nearest spelling of the imported code span in CC-8300 (#8333).
+
+## Engine gaps for stanza code across line boundaries
+
+The JavaScript and Rust readiness baselines miss the exact diagnostic list in CC-8305 and CC-8306. Each line has its own inline children, so only the code node is lost. See [#8334](https://github.com/markup-carve/carve/issues/8334).
+
+## Engine gaps for stanza lines in containers
+
+The JavaScript, PHP and Rust readiness baselines omit container prefixes on continuation lines in CC-8307 through CC-8309. Quotes need a bare mark on blank lines and items need their content column on nonblank lines. See [#8338](https://github.com/markup-carve/carve/issues/8338).
+
+## Engine gaps for math across stanza lines
+
+In CC-8310 and CC-8311 the PHP baseline drops continuation prefixes. The JavaScript and Rust baselines can report a wrapper instead of the math span. See [#8341](https://github.com/markup-carve/carve/issues/8341).
