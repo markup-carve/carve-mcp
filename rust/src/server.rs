@@ -4435,7 +4435,8 @@ mod tests {
         assert_eq!(denied["totalLosses"], 1);
         assert_eq!(row["code"], "destination-denied");
         assert!(row.get("format").is_none());
-        assert_eq!(row["range"], json!({"startOffset": 0, "endOffset": 24}));
+        // carve-lang 0.2.3 highlights the denied destination, not the whole link.
+        assert_eq!(row["range"], json!({"startOffset": 4, "endOffset": 23}));
         assert!(
             row.as_object()
                 .unwrap()
@@ -4518,6 +4519,12 @@ mod tests {
         };
         assert!(rules(false).is_empty());
         assert_eq!(rules(true), ["thematic-break-spelling"]);
+    }
+
+    #[test]
+    fn lint_leaves_style_checks_off_by_default() {
+        let mixed = "= One\n\n## Two\n";
+        assert_eq!(lint_values_with(mixed, &[], false), Vec::<Value>::new());
     }
 
     #[test]
