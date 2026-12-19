@@ -49,6 +49,8 @@ try {
     ['carve_lint_summary',{source:`= Title\n\n</#${'😀'.repeat(100)}>\n`}],
     ['carve_lint_summary',{source:'{{ chapter.crv }}\n'}],
     ['carve_lint',{source}],['carve_diagnose_and_fix',{source}],['carve_format',{source}],
+    // Engine lint defaults may differ between releases; both servers follow the bundled catalog.
+    ['carve_lint',{source:'= One\n\n## Two\n'}],
     ...['html','markdown','plain','ansi'].map(target=>['carve_render',{source,target}]),
     ['carve_check_targets',{source,targets:['html','markdown','github','pdf']}],
     ['carve_parse',{source,positions:false}],
