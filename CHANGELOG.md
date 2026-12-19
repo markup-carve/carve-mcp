@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-19
+
+The native Rust server runs carve-rs 0.2.3. The TypeScript server stays on carve-js 0.2.2 until that release is published.
+
+### Fixes
+
+- The native server reports a denied link destination at the URL instead of the whole link (#172).
+
+### Improvements
+
+- The native server uses the published carve-rs 0.2.3 engine, with its diagnostic positions, writer, import and frontmatter round-trip fixes (#172).
+- The native server keeps the rule defaults of the bundled catalog, so the style checks that carve-rs 0.2.3 makes opt-in still run, as in the TypeScript server (#172).
+
+**Full Changelog**: https://github.com/markup-carve/carve-mcp/compare/0.2.2...0.2.3
+
 ## 0.2.2 - 2026-12-15
 
 Both MCP servers are built on Carve 0.2.2.
