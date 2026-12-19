@@ -12,20 +12,28 @@ export const lintRuleNames = [...rules.keys()];
 /** Ids the `rules` lint option accepts: lint-channel rules, so both servers refuse parse and render-loss ids alike. */
 const switchableRules = new Set([...rules.values()].filter((rule) => rule.channel === 'lint').map((rule) => rule.id));
 
-function compareCodePoints(left: readonly string[], right: readonly string[]): number {
-  for (let index = 0; index < Math.min(left.length, right.length); index++) {
-    const difference = left[index]!.codePointAt(0)! - right[index]!.codePointAt(0)!;
+/** Code point order, as Rust's BTreeMap orders keys; the default sort compares UTF-16 units. */
+function compareCodePoints(left: string, right: string): number {
+  for (let index = 0; index < left.length && index < right.length;) {
+    const difference = left.codePointAt(index)! - right.codePointAt(index)!;
     if (difference !== 0) return difference;
+    index += left.codePointAt(index)! > 0xffff ? 2 : 1;
   }
   return left.length - right.length;
 }
 
+function firstCodePoints(text: string, count: number): string {
+  let end = 0;
+  for (let taken = 0; taken < count && end < text.length; taken++) end += text.codePointAt(end)! > 0xffff ? 2 : 1;
+  return text.slice(0, end);
+}
+
 export function assertLintRuleIds(settings: Readonly<Record<string, 'on' | 'off'>>): void {
-  // Code point order and count, as the Rust server's BTreeMap and chars(), so both name the same id alike.
-  const unknown = Object.keys(settings).map((id) => Array.from(id))
-    .sort((left, right) => compareCodePoints(left, right))
-    .find((id) => !switchableRules.has(id.join('')));
-  if (unknown !== undefined) throw new Error(`Unknown lint rule in rules: ${JSON.stringify(unknown.slice(0, 100).join(''))}. Completing carve://lint-rules/{ruleName} lists the rule ids.`);
+  let unknown: string | undefined;
+  for (const id of Object.keys(settings)) {
+    if (!switchableRules.has(id) && (unknown === undefined || compareCodePoints(id, unknown) < 0)) unknown = id;
+  }
+  if (unknown !== undefined) throw new Error(`Unknown lint rule in rules: ${JSON.stringify(firstCodePoints(unknown, 100))}. Completing carve://lint-rules/{ruleName} lists the rule ids.`);
 }
 
 function shortGuidance(message: string, rule: string): string {
