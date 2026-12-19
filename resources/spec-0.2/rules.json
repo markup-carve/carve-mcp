@@ -1,5 +1,5 @@
 {
- "commit": "ec06cef0cd945c41b24b1ac0de19d269ab1f5a21",
+ "commit": "47c6556f3e2c144f8408d028eb8c8224d757ac04",
  "rules": [
   {
    "id": "C2-A-001",
@@ -1519,7 +1519,7 @@
   {
    "id": "C2-H-010",
    "document": "html.md",
-   "text": "A structural attribute is one the element derives from its own marker, destination or resolution: `type`, `start` and `data-delim` on `<ol>`; `data-task-state` on `<li>`; `href` and `title` on `<a>`; `src`, `alt` and `title` on `<img>`; `role` on a footnote reference; `title` on `<abbr>` and `datetime` on `<time>` (C2-H-075); `rowspan`, `colspan` and `scope` on a cell; and, with `roundtrip` on, the carriers of C2-H-112. They are written in the order this clause names them."
+   "text": "A structural attribute is one the element derives from its own marker, destination or resolution: `type`, `start` and `data-delim` on `<ol>`; `data-task-state` on `<li>`; `href` and `title` on `<a>`; `src`, `alt` and `title` on `<img>`; the `title` from the info string on the `<pre>` of a code block, unless an authored `title` key wins (C2-H-048); `role` on a footnote reference; `title` on `<abbr>` and `datetime` on `<time>` (C2-H-075); `rowspan`, `colspan` and `scope` on a cell; and, with `roundtrip` on, the carriers of C2-H-112. They are written in the order this clause names them."
   },
   {
    "id": "C2-H-012",
@@ -1804,7 +1804,7 @@
   {
    "id": "C2-H-211",
    "document": "html.md",
-   "text": "Line options are attributes, not syntax: the class `line-numbers` asks a host for a line-number gutter, `data-line-start` names the number of the first line, and `data-highlight` names the lines to highlight. The renderer gives them no meaning and writes them on `<pre>` as any other attribute of the block (C2-H-048), also where the block has a caption (C2-H-063); the writer and the HTML importer keep them as any other key. The info string takes none of them (C2-B-122)."
+   "text": "Line options are attributes, not syntax: the class `line-numbers` asks a host for a line-number gutter, `data-line-start` names the number of the first line, and `data-highlight` names the lines to highlight. The renderer gives them no meaning and writes them on `<pre>` as any other attribute of the block (C2-H-048), also where the block has a caption (C2-H-063); the writer and the HTML importer keep them as any other key. The fence opener takes them only in an attribute block (C2-B-254); bare words there, such as `showLineNumbers`, are further words (C2-B-122)."
   },
   {
    "id": "C2-H-212",
@@ -1919,7 +1919,7 @@
   {
    "id": "C2-H-070",
    "document": "html.md",
-   "text": "Every frontmatter node, leading or later and whether keyed or unkeyed, renders nothing. Its attributes create no HTML element or id; an id on it is no link or cross-reference target (C2-A-218)."
+   "text": "With `roundtrip` off, the following rule applies. Every frontmatter node, leading or later and whether keyed or unkeyed, renders nothing. With `roundtrip` on, a document child writes a template (C2-H-226). Its attributes stay off the element and create no HTML id. An id on it is no link or cross-reference target (C2-A-218)."
   },
   {
    "id": "C2-H-071",
@@ -2179,7 +2179,7 @@
   {
    "id": "C2-H-115",
    "document": "html.md",
-   "text": "The reserved names are the 25 names of this table that stay, are new or stay reserved: 15 stay, 9 are new, and `data-carve-src` stays reserved. The set is a list, not a prefix: another `data-carve-` name is an ordinary authored attribute."
+   "text": "The reserved names are the 26 names of this table that stay, are new or stay reserved: 15 stay, 10 are new, and `data-carve-src` stays reserved. The set is a list, not a prefix: another `data-carve-` name is an ordinary authored attribute."
   },
   {
    "id": "C2-H-116",
@@ -2199,7 +2199,7 @@
   {
    "id": "C2-H-120",
    "document": "html.md",
-   "text": "The HTML importer is part of 0.2.0. It reads the 24 carriers of C2-H-115, the abbreviation and snippet templates among them, and the reserved name `data-carve-src`, as the section \"Import\" states (CARVE-P10-017, CARVE-P10-021), and maps every other element and attribute as `import-html.md` states."
+   "text": "The HTML importer is part of 0.2.0. It reads the 25 carriers of C2-H-115, the abbreviation, frontmatter and snippet templates among them, and the reserved name `data-carve-src`, as the section \"Import\" states (CARVE-P10-017, CARVE-P10-021), and maps every other element and attribute as `import-html.md` states."
   },
   {
    "id": "C2-H-138",
@@ -2237,6 +2237,11 @@
    "text": "A definition that the writer cannot spell is in the text as the writer writes it, and the render reports the writer's loss entry (C2-W-117). An expansion that holds a line break is such a case: it is written with one space in place of each line break (C2-W-055), so the template still reads back as a run of definitions (C2-H-187)."
   },
   {
+   "id": "C2-H-226",
+   "document": "html.md",
+   "text": "With `roundtrip` on, each `frontmatter` child of the document writes one `<template data-carve-frontmatter>` at its place, inside the current heading section when sections are on. Its text is the complete Carve block as the writer spells it at that position (C2-W-052), from its attribute lines through the opener, value and closing delimiter. Only leading YAML without attributes has the bare opener. C2-H-179 governs escaping, indentation and the absence of a line ending after the closer. All attributes stay in the text, including an id, which remains a lookup key (C2-A-218). The template is data under every profile (C2-H-178). A block of an included file writes no template (C2-N-021). For a supplied block the writer cannot spell, the template holds the nearest spelling and the render reports the writer’s loss (C2-W-117, C2-W-124), as in C2-H-181. The recovery guarantee of C2-H-188 excludes both that writer loss and the loss of a literal carriage return in the template text (C2-H-195 row 1)."
+  },
+  {
    "id": "C2-H-215",
    "document": "html.md",
    "text": "With `roundtrip` on, each expanded snippet use carries `data-carve-snippet` with the value `N:MODE:$NAME`: `N` is the place of the use among the expanded uses of the render in the order the pass admits them, counted from 1 and written without a leading zero, `MODE` is `inline` or `block`, and `NAME` the snippet name. A block use carries it on its `<p>`. An inline use carries it on the one element its copy renders as, when the copy renders as one element and nothing else, the `<span>` of the definition's attributes included; otherwise its copy is enclosed in a `<span>` that carries only the snippet carriers. A note mark that C2-H-088 moves behind a link and out of the element of its use carries `data-carve-snippet-mark=\"N\"`, the `N` of the innermost expanded use whose copy holds its reference. A use whose definition stands in an included file, and the template that holds such a definition (C2-H-216), carry `data-carve-snippet-scope=\"include\"` on the same element. A use that was not expanded carries nothing and renders its text."
@@ -2254,7 +2259,7 @@
   {
    "id": "C2-H-182",
    "document": "html.md",
-   "text": "The HTML importer reads an HTML fragment and returns a tree. This section states what it does with the 25 reserved names of C2-H-115, how it rebuilds the definitions that have no carrier, and what does not survive. An element that carries none of them is read as `import-html.md` maps that element (C2-M-007). Where this section says that a carrier is ignored, the importer reads its element in the same way, as if the carrier were not there: the HTML is read as it stands."
+   "text": "The HTML importer reads an HTML fragment and returns a tree. This section states what it does with the 26 reserved names of C2-H-115, how it rebuilds the definitions that have no carrier, and what does not survive. An element that carries none of them is read as `import-html.md` maps that element (C2-M-007). Where this section says that a carrier is ignored, the importer reads its element in the same way, as if the carrier were not there: the HTML is read as it stands."
   },
   {
    "id": "C2-H-197",
@@ -2287,6 +2292,11 @@
    "text": "A `<template data-carve-abbreviations>` is read only at the top level of the flow: as a child of the fragment, or of a `<section>` that the importer reads as the section of a heading (C2-H-026). Its text is parsed with the Carve block reader as a document of its own, with no second grammar. When that document holds at least one block and every block is an `abbreviation_def`, those nodes are inserted, in their order, among the children of the document at the place of the template, with their attributes and without `pos` (C2-A-159). Otherwise the template gives no definition."
   },
   {
+   "id": "C2-H-227",
+   "document": "html.md",
+   "text": "The importer reads a `<template data-carve-frontmatter>` only at the flow positions of C2-H-187 and only when its contents are text alone. It parses that text as a separate document with the Carve block reader. When the document holds at least one block and every block is `frontmatter`, the importer inserts those nodes in order at the template's place, with their `format`, `value`, `attrs` and `lang` and without `pos` (C2-A-159). Otherwise the carrier is ignored (C2-M-009)."
+  },
+  {
    "id": "C2-H-191",
    "document": "html.md",
    "text": "A link definition renders nothing (C2-H-071) and has no carrier, as in 0.1. The importer rebuilds the definitions from the references whose `data-carve-ref` it reads. For each key it makes one `link_reference_definition` whose `href` is the `href` and whose `tooltip` is the `title` of the first `<a>` or `<img>` in document order that carries the key. The rebuilt definitions stand after the last block of the document, in the order in which their keys are first met, and the footnote definitions follow them (C2-H-194). A rebuilt definition takes its attributes and its language from the `data-carve-ref-attrs` of that first element (C2-H-225). Without that carrier it has none, and the attributes that a definition merged into its references (C2-H-141) are read as attributes of each reference."
@@ -2314,7 +2324,7 @@
   {
    "id": "C2-H-188",
    "document": "html.md",
-   "text": "Round trip is promised only for HTML that the renderer wrote with `roundtrip` on, with an empty `idPrefix` (C2-H-223), and that was not changed afterwards. For such HTML the importer recovers each fact that a carrier names. It does not recover what has no carrier: the sidecar facts of C2-H-119 and the facts that HTML and the carriers do not hold. Comments (C2-H-069) and frontmatter (C2-H-070) are examples of facts the render does not write."
+   "text": "Round trip is promised only for HTML that the renderer wrote with `roundtrip` on, with an empty `idPrefix` (C2-H-223), and that was not changed afterwards. For such HTML the importer recovers each fact that a carrier names. It does not recover what has no carrier: the sidecar facts of C2-H-119 and the facts that HTML and the carriers do not hold. A comment (C2-H-069) is one such fact."
   },
   {
    "id": "C2-H-195",
@@ -2429,7 +2439,7 @@
   {
    "id": "C2-H-172",
    "document": "html.md",
-   "text": "The bidirectional controls U+202A to U+202E and U+2066 to U+2069 are never written between tags: not in text, not in code, and not in text the renderer makes, as a title paragraph, a label paragraph, the text of a cross-reference (C2-H-096) and a degraded form (C2-H-165). They can make source read in another order than it runs. They stay in the tree and in the canonical form, and an attribute value keeps them; the scheme test removes them from its copy (C2-H-159, `probe_removes`). Raw content that is passed through unescaped is not filtered, and neither is the text of an abbreviation template (C2-H-179), which is data for a reader and not presentation."
+   "text": "The bidirectional controls U+202A to U+202E and U+2066 to U+2069 are never written between tags: not in text, not in code, and not in text the renderer makes, as a title paragraph, a label paragraph, the text of a cross-reference (C2-H-096) and a degraded form (C2-H-165). They can make source read in another order than it runs. They stay in the tree and in the canonical form, and an attribute value keeps them; the scheme test removes them from its copy (C2-H-159, `probe_removes`). Raw content that is passed through unescaped is not filtered, and neither is the text of an abbreviation or frontmatter template (C2-H-179, C2-H-226), which is data for a reader and not presentation."
   },
   {
    "id": "C2-H-163",
@@ -2909,7 +2919,7 @@
   {
    "id": "C2-M-066",
    "document": "import-html.md",
-   "text": "The importer reads the option `rawHtml` of C2-H-137, whose default is off. With it off, every comment, every element of the treatment `raw` and every `data-carve-raw` span (C2-H-186) is dropped with its content and attributes, and each is reported with one `import-element-dropped` entry whose `foreignType` is its tag name or `#comment` (C2-M-081). Such an import loses every comment, every script and style, every embedded object, media element, canvas, image map and form control of `elements`, every `<svg>`, `<noscript>` and `<template>` that is no abbreviation template (C2-H-187), and every `<input>` that is no task box. The tree then holds no raw node, so neither the written source nor a later render with any setting carries raw content of the input. With the option on, the raw nodes of C2-M-065 are kept and are not reported, since each holds its element whole. Whether raw HTML then reaches the output is decided where the tree is rendered: with `rawHtml` off, which is the default, a raw block renders as a code block and a raw span as its escaped text (C2-H-050, C2-H-051), and the profile `article` refuses both (C2-H-129). Raw content in the tree is data and not a grant (C2-H-189)."
+   "text": "The importer reads the option `rawHtml` of C2-H-137, whose default is off. With it off, every comment, every element of the treatment `raw` and every `data-carve-raw` span (C2-H-186) is dropped with its content and attributes, and each is reported with one `import-element-dropped` entry whose `foreignType` is its tag name or `#comment` (C2-M-081). Such an import loses every comment, every script and style, every embedded object, media element, canvas, image map and form control of `elements`, every `<svg>`, `<noscript>` and `<template>` that is no accepted carrier template (C2-H-187, C2-H-217, C2-H-227), and every `<input>` that is no task box. The tree then holds no raw node, so neither the written source nor a later render with any setting carries raw content of the input. With the option on, the raw nodes of C2-M-065 are kept and are not reported, since each holds its element whole. Whether raw HTML then reaches the output is decided where the tree is rendered: with `rawHtml` off, which is the default, a raw block renders as a code block and a raw span as its escaped text (C2-H-050, C2-H-051), and the profile `article` refuses both (C2-H-129). Raw content in the tree is data and not a grant (C2-H-189)."
   },
   {
    "id": "C2-M-067",
@@ -3049,7 +3059,7 @@
   {
    "id": "C2-M-099",
    "document": "import-html.md",
-   "text": "This document holds 104 clauses: 103 rules and 1 exception. It holds 69 examples: 46 verified and 23 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes, 25 loss rows and 7 adapter rows."
+   "text": "This document holds 104 clauses: 103 rules and 1 exception. It holds 69 examples: 46 verified and 23 unverified. `data/import-html.json` holds 118 element rows, 11 attribute rows, 10 conventions, 7 codes, 26 loss rows and 7 adapter rows."
   },
   {
    "id": "C2-N-001",
@@ -4349,7 +4359,7 @@
   {
    "id": "C2-B-105",
    "document": "syntax-blocks.md",
-   "text": "An attribute block glued to a div name, a code fence language or a raw fence format does not stop the block from opening, and `fence-opener-fallback` reports it with severity error."
+   "text": "An attribute block, or a run of glued ones, behind a raw fence format and glued to it does not stop the block from opening and is not applied, since a raw fence opener takes no attributes (C2-B-254), and `fence-opener-fallback` reports it with severity error."
   },
   {
    "id": "C2-B-106",
@@ -4424,12 +4434,12 @@
   {
    "id": "C2-B-117",
    "document": "syntax-blocks.md",
-   "text": "After the run, a code fence opener holds an optional language word, an optional quoted title and an optional label in brackets, in that order. A label in brackets, here and on a div opener (C2-B-119), is the text between `[` and the first `]` behind it (`bracket_label` in `data/line-shapes.json`), so it holds no `]`, and it holds no line break, since an opener is one line."
+   "text": "After the run, a code fence opener holds an optional language word, an optional quoted title, an optional label in brackets and optional attribute blocks (C2-B-254), in that order. A label in brackets, here and on a div opener (C2-B-119), is the text between `[` and the first `]` behind it (`bracket_label` in `data/line-shapes.json`), so it holds no `]`, and it holds no line break, since an opener is one line."
   },
   {
    "id": "C2-B-119",
    "document": "syntax-blocks.md",
-   "text": "After the run, a div opener holds an optional name or sigil, an optional quoted title and an optional label in brackets, in that order. A name stands glued to the run, as in `:::note`, or after one or more spaces, as in `::: note`, and both open the same div; the writer gives the spaced form (C2-W-039). A sigil stands after one or more spaces behind the run (C2-B-196). A title or a label may stand with no name before it, after one or more spaces behind the run as a sigil does: `::: \"T\"` opens a div with a title, and `:::[x]` is text. Behind those spaces a sigil starts a sigil div also when further words are glued to it, and C2-B-122 reports the words: `::: >a` opens a quote fence. When neither a name, a sigil, a title nor a label starts there, the line still opens an anonymous div, and C2-B-122 reports what follows the spaces: `::: *` and `::: {.x}` open a div with no name. Such a line never closes a div (C2-B-125)."
+   "text": "After the run, a div opener holds an optional name or sigil, an optional quoted title, an optional label in brackets and optional attribute blocks (C2-B-254), in that order. A name stands glued to the run, as in `:::note`, or after one or more spaces, as in `::: note`, and both open the same div; the writer gives the spaced form (C2-W-039). A sigil stands after one or more spaces behind the run (C2-B-196). A title, a label or the attribute blocks may stand with no name before them, after one or more spaces behind the run as a sigil does: `::: \"T\"` opens a div with a title, `::: {.x}` opens one with the class `x`, and `:::[x]` and `:::{.x}` are text. Behind those spaces a sigil starts a sigil div also when further words are glued to it, and C2-B-122 reports the words: `::: >a` opens a quote fence. When none of these parts starts there, the line still opens an anonymous div, and C2-B-122 reports what follows the spaces: `::: *` and `::: {_x}` open a div with no name. Such a line never closes a div (C2-B-125)."
   },
   {
    "id": "C2-B-120",
@@ -4444,12 +4454,22 @@
   {
    "id": "C2-B-122",
    "document": "syntax-blocks.md",
-   "text": "An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them. A raw fence (C2-B-116) and a sigil div (C2-B-196) take no title and no label: what follows the format or the sigil is further words in this sense, is not kept in the tree, and is reported. The 0.1 engine read such a line as text. A second space behind the backtick run leaves the opener with no language (the empty option of `code_fence_opener` in `data/line-shapes.json`), so what follows is further words: ```` ``` b ```` opens a code block with no language and `b` is reported."
+   "text": "An unquoted title or further words in the info string do not stop the block from opening, and `fence-title-syntax` reports them. A raw fence (C2-B-116) and a sigil div (C2-B-196) take no title, no label and no attributes: what follows the format or the sigil is further words in this sense, is not kept in the tree, and is reported. Where a valid attribute block is glued to the format, C2-B-105 reports that block and this clause reports nothing. The 0.1 engine read such a line as text. A second space behind the backtick run leaves the opener with no language (the empty option of `code_fence_opener` in `data/line-shapes.json`), so what follows is further words: ```` ``` b ```` opens a code block with no language and `b` is reported."
   },
   {
    "id": "C2-B-225",
    "document": "syntax-blocks.md",
-   "text": "A language word, a div name and a raw format name are each the longest run of their characters (refs `language_word`, `div_name` and `raw_format` in `data/line-shapes.json`). A raw format name starts with an ASCII letter and goes on with ASCII letters, digits, `_` and `-`. The first character behind the run that is not one of them ends the run; it is part of no name. Where it is not a space, a valid attribute block there is an attribute block (C2-B-105), and any other character, a brace block that is no valid attribute block included (C2-I-028 to C2-I-034), starts further words (C2-B-122). So `::: glossary>` opens the directive `glossary`, ```` ```js} ```` opens a code block with the language `js`, and ```` ```=html~ ```` opens a raw block with the format `html`, and `fence-title-syntax` reports `>`, `}` and `~`. Likewise `::: e{_a} y` opens the div `e`, and `fence-title-syntax`, not `fence-opener-fallback`, reports `{_a} y`."
+   "text": "A language word, a div name and a raw format name are each the longest run of their characters (refs `language_word`, `div_name` and `raw_format` in `data/line-shapes.json`). A raw format name starts with an ASCII letter and goes on with ASCII letters, digits, `_` and `-`. The first character behind the run that is not one of them ends the run; it is part of no name. Where it is not a space, the attribute blocks that end the opener may start there (C2-B-254), and on a raw fence a valid attribute block there is reported (C2-B-105). Any other character, a brace block that is no valid attribute block included (C2-I-028 to C2-I-034), starts further words (C2-B-122). So `::: glossary>` opens the directive `glossary`, ```` ```js} ```` opens a code block with the language `js`, and ```` ```=html~ ```` opens a raw block with the format `html`, and `fence-title-syntax` reports `>`, `}` and `~`. Likewise `::: e{_a} y` opens the div `e`, and `fence-title-syntax`, not `fence-opener-fallback`, reports `{_a} y`."
+  },
+  {
+   "id": "C2-B-254",
+   "document": "syntax-blocks.md",
+   "text": "The opener of a code fence, and of a div that is no sigil div (C2-B-196), may end with one attribute block or a run of glued ones (C2-B-093), each a valid attribute block (C2-I-028 to C2-I-034). The run is the last part of the opener, and only spaces and tabs may follow it. It stands glued to the part before it or after one or more spaces. With no part before it, it takes the place of the first part: behind one or more spaces on a div opener (C2-B-119), and glued to the run or behind exactly one space on a code fence opener (C2-B-122). Where a part of the opener could start, a brace that opens no such run starts further words (C2-B-122), and nothing behind it is applied: `::: note {.x} \"T\"` opens the admonition with neither class nor title, and `::: note {.x} {.y}` gives it no class, since the two blocks are not glued."
+  },
+  {
+   "id": "C2-B-255",
+   "document": "syntax-blocks.md",
+   "text": "The attribute blocks of an opener merge behind the attribute lines above it, as one more attribute line directly above the opener would (C2-B-102): the classes of the lines stand first, and where both give an id, a language or a key, the opener's value is kept (C2-B-104, C2-A-035). They are attributes of the block wherever a rule reads those of its attribute lines, so `::: figure {#f}` opens a figure group (C2-B-127) and ```` ```csv {table} ```` a delimited table (C2-B-180). They decide neither the name nor the language of the block: `::: {.warning}` opens a plain div with the class `warning` and no admonition, and ```` ``` {.python} ```` a code block with no language."
   },
   {
    "id": "C2-B-123",
@@ -4479,7 +4499,7 @@
   {
    "id": "C2-B-128",
    "document": "syntax-blocks.md",
-   "text": "The classes of a div stand in one order: the name of a plain div first, then the classes of its attribute line as written, then the class of a sigil opener, `line-block` or `hardbreaks`, last."
+   "text": "The classes of a div stand in one order: the name of a plain div first, then the classes of its attribute lines and of its opener (C2-B-255) as written, then the class of a sigil opener, `line-block` or `hardbreaks`, last."
   },
   {
    "id": "C2-B-130",
@@ -4864,7 +4884,7 @@
   {
    "id": "C2-B-211",
    "document": "syntax-blocks.md",
-   "text": "`aligns` is a list of entries separated by commas. The entry at position N sets the horizontal alignment of column N, and spaces around an entry are ignored. An entry is `left`, `right` or `center` and sets `align` of that `table_column`. The whole value is checked before any entry is applied: every entry, one past the last column included, must have this form, and an empty or malformed entry makes the whole value invalid, so that it sets no column. Entries past the last column set nothing. Fewer entries than columns are valid: the remaining columns stay unset, and `table-column-arity` reports it. `valigns` is the same list for the vertical axis: an entry is `top`, `middle` or `bottom` and sets `valign` of that `table_column`."
+   "text": "`aligns` is a list of entries separated by commas. The entry at position N sets the horizontal alignment of column N, and spaces around an entry are ignored. An entry is `left`, `right` or `center` and sets `align` of that `table_column`. The whole value is checked before any entry is applied: every entry, one past the last column included, must have this form, and an empty or malformed entry makes the whole value invalid, so that it sets no column. Entries past the last column set nothing. Fewer entries than columns are valid: the remaining columns stay unset, and the opt-in rule `table-column-arity` reports it. `valigns` is the same list for the vertical axis: an entry is `top`, `middle` or `bottom` and sets `valign` of that `table_column`."
   },
   {
    "id": "C2-B-212",
@@ -4879,7 +4899,7 @@
   {
    "id": "C2-B-213",
    "document": "syntax-blocks.md",
-   "text": "The alignment of a cell is resolved for each axis on its own. The cell's own mark for that axis (C2-B-182) wins. Then comes the mark for that axis of the last header cell in the head that starts in the cell's column and carries a mark for that axis, then the entry of that column in `aligns` for the horizontal axis and in `valigns` for the vertical axis. Otherwise the cell has no alignment on that axis. A mark on any other cell applies to that cell only, and a header cell that spans several columns gives its marks only to the column it starts in. Where a head mark and an `aligns` or `valigns` entry set the same axis of a column, `table-column-overlap` reports it."
+   "text": "The alignment of a cell is resolved for each axis on its own. The cell's own mark for that axis (C2-B-182) wins. Then comes the mark for that axis of the last header cell in the head that starts in the cell's column and carries a mark for that axis, then the entry of that column in `aligns` for the horizontal axis and in `valigns` for the vertical axis. Otherwise the cell has no alignment on that axis. A mark on any other cell applies to that cell only, and a header cell that spans several columns gives its marks only to the column it starts in. Where a head mark and an `aligns` or `valigns` entry set different values on the same axis of a column, `table-column-overlap` reports it."
   },
   {
    "id": "C2-B-214",
@@ -5904,7 +5924,7 @@
   {
    "id": "C2-W-016",
    "document": "writer.md",
-   "text": "A line after the first of a code span, a raw span, a literal-text span, a math span, a braced comment or an editorial comment is a line of its leaf. Where that line would open a block (C2-B-014 to C2-B-019), or would be a comment-only line because it starts with `%%` after its spaces and tabs (C2-B-137, C2-B-138), no spelling keeps the value, and the writer refuses it with `field-unspellable`. A lone CR as the last character of a line is refused the same way: the writer ends every line with LF, and a CR directly before an LF is part of the line ending and no content (C2-B-010), so `a` and a CR at the end of the input has no canonical spelling."
+   "text": "A line after the first of a code span, a raw span, a literal-text span, a math span, a braced comment or an editorial comment is a line of its leaf. Where that line would open a block (C2-B-014 to C2-B-019), or would be a comment-only line because it starts with `%%` after its spaces and tabs (C2-B-137, C2-B-138), no spelling keeps the value, and the writer refuses it with `field-unspellable`. A lone CR as the last character of a line is refused the same way: the writer ends every line with LF, and a CR directly before an LF is part of the line ending and no content (C2-B-010). A space between the two would keep the CR of a text value, but the writer writes no space at the end of a line (C2-W-022), so `a` and a CR at the end of the input has no canonical spelling."
   },
   {
    "id": "C2-W-112",
@@ -6079,7 +6099,7 @@
   {
    "id": "C2-W-047",
    "document": "writer.md",
-   "text": "The attributes of a block are written as one brace block on one line directly above the block, with no blank line between. Glued blocks and consecutive attribute lines of the source are merged into it (C2-B-093, C2-B-102). This is part of requirement W7."
+   "text": "The attributes of a block are written as one brace block on one line directly above the block, with no blank line between. Glued blocks, consecutive attribute lines and the attribute blocks of a fence opener in the source are merged into it (C2-B-093, C2-B-102, C2-B-255), so `carve fmt` moves the attributes of an opener to the line above. This is part of requirement W7."
   },
   {
    "id": "C2-W-048",
@@ -6294,7 +6314,7 @@
   {
    "id": "C2-W-085",
    "document": "writer.md",
-   "text": "The writer reads no other sidecar fact, except the `source` and the byte ranges that the authored-block fallback of C2-W-088 reads. The heading marker, the thematic break, the fence character and length, the frontmatter opener, the marker columns, the continuation style and the counts of blank lines are written in their canonical form whatever the sidecar records. The other facts of the sidecar are for editors and other tools (C2-L-046)."
+   "text": "The writer reads no other sidecar fact, except the `source` and the byte ranges that the authored-block fallback of C2-W-088 reads. The heading marker, the thematic break, the fence character and length, the frontmatter opener, the marker columns, the continuation style and the counts of blank lines are written in their canonical form whatever the sidecar records. The spacing of a fence opener (C2-W-040) and the padding of a table cell (C2-W-062) have no sidecar fact and are written in their canonical form too. The other facts of the sidecar are for editors and other tools (C2-L-046)."
   },
   {
    "id": "C2-W-086",
@@ -6364,7 +6384,7 @@
   {
    "id": "C2-W-097",
    "document": "writer.md",
-   "text": "A backslash in text is written as two when the next character is ASCII punctuation or a space, or when it ends the line (C2-I-010 to C2-I-012). In the alt text of an image a backslash is written as two when the next character is ASCII punctuation or when it ends the alt text, and a bracket that has no partner in the alt text takes a backslash (C2-I-074). At the start of each later line of alt text, a list marker with content takes the escape of a text list marker: the bullet or bare dot takes a backslash before it, and an ordered marker takes one before its delimiter, as `- a` becomes `\\- a` and `1. a` becomes `1\\. a`. A `[` directly followed by `^` opens a footnote label (C2-I-087) and would end the image text early, so the writer escapes the `]` directly after `[^`, and where a later `]` of the alt text has no partner it escapes the `]` that closes the `[^` pair instead, so that the `[` takes the later one: `[^]]` is written `![[^\\]]]()` and `[^}]{#]` is written `![[^}\\]\\{#]]()`. A code span and a braced comment in the alt text are read raw: their brackets take part in no pairing, and the opening run of one that has no closer in the alt text takes a backslash."
+   "text": "A backslash in text is written as two when the next character is ASCII punctuation or a space, or when it ends the line (C2-I-010 to C2-I-012). In the alt text of an image a backslash is written as two when the next character is ASCII punctuation or when it ends the alt text, and a bracket that has no partner in the alt text takes a backslash (C2-I-074). At the start of each later line of alt text, a list marker with content takes the escape of a text list marker: the bullet or bare dot takes a backslash before it, and an ordered marker takes one before its delimiter, as `- a` becomes `\\- a` and `1. a` becomes `1\\. a`. A later line of alt text that would open a table row, a thematic break or a fence takes a backslash before its first punctuation character (C2-W-090, C2-W-092). Include the closing bracket, target and following inline content when testing the last line, so a final `| q |` or `***` stays bare when the image ends the paragraph. A `[` directly followed by `^` opens a footnote label (C2-I-087) and would end the image text early, so the writer escapes the `]` directly after `[^`, and where a later `]` of the alt text has no partner it escapes the `]` that closes the `[^` pair instead, so that the `[` takes the later one: `[^]]` is written `![[^\\]]]()` and `[^}]{#]` is written `![[^}\\]\\{#]]()`. A code span and a braced comment in the alt text are read raw: their brackets take part in no pairing, and the opening run of one that has no closer in the alt text takes a backslash."
   },
   {
    "id": "C2-W-098",
@@ -6454,7 +6474,7 @@
   {
    "id": "C2-W-109",
    "document": "writer.md",
-   "text": "The option `rules` turns single rules on and off, and `platforms` selects the platform rules. A rule can be suppressed in the source by the control comments of 0.1 (C2-B-215, C2-B-216). A rule that is off by default is turned on by its id. There is no named group of rules, except the migration notices that the option `upgrade` turns on (C2-W-156)."
+   "text": "The option `rules` turns single rules on and off, and `platforms` selects the platform rules. A rule can be suppressed in the source by the control comments of 0.1 (C2-B-215, C2-B-216). A rule that is off by default is turned on by its id. The style profile is a rules map enabling `block-opener-overindented`, `fence-closer-indented`, `figure-group-single-panel`, `heading-marker-mixed`, `list-item-block-overindented`, `plus-attach`, `slash-emphasis-across-lines`, `table-column-arity`. The reserved `references-placement-in-container` is off and has no core trigger. There is no named group of rules, except the migration notices that the option `upgrade` turns on (C2-W-156)."
   },
   {
    "id": "C2-W-110",
@@ -6469,7 +6489,7 @@
   {
    "id": "C2-W-156",
    "document": "writer.md",
-   "text": "A rule whose row in `data/lint-rules.json` has the default `upgrade` is a migration notice: it reports text that is valid 0.2 only because 0.1 read the same text otherwise, or a spelling that 0.2 removed. A valid 0.2 document lints clean of them with the default options. Such a rule is off by default. It is on when the document declares a Carve version below 0.2, or when the lint option `upgrade` is true. A document declares its version with the key `carve` or `carve-version` of its line-1 frontmatter (C2-B-231); the version is below 0.2 when it is dot-separated decimal digits whose first part is 0 and whose second part, 0 when missing, is 0 or 1, so `0.1` and `0.1.13`. The option `rules` turns such a rule on or off by its id, and its setting wins over the declaration and over `upgrade`. `lint --fix` and the command `fix` keep this gate: a migration notice that has a fix rewrites only what it reports (C2-T-049). The migration notices are the `deprecated-` rules (C2-W-110), `comment-fence-closer-with-text`, `sigil-after-letter`, `blank-reference-label`, `tight-list-item-with-blank-line`, `thematic-break-spelling`, `continuation-reading-changed` and `code-span-padding-kept`. A rule that reports a likely mistake or an ambiguity in the 0.2 document itself is no migration notice and keeps its default, even where Markdown or 0.1 read the text otherwise: `setext-heading-underline`, `frontmatter-shaped-thematic-break`, the `markdown-` rules, `block-opener-overindented` and `list-item-block-overindented` are such rules. The `djot-` rules report text that Djot reads otherwise and have the default `off`: only `rules` turns them on, by id, never the declaration or `upgrade`, so `fix` does not rewrite 0.1 text by its Djot reading (`a_b_c` held an underline in 0.1)."
+   "text": "A rule whose row in `data/lint-rules.json` has the default `upgrade` is a migration notice: it reports text that is valid 0.2 only because 0.1 read the same text otherwise, or a spelling that 0.2 removed. A valid 0.2 document lints clean of them with the default options. Such a rule is off by default. It is on when the document declares a Carve version below 0.2, or when the lint option `upgrade` is true. A document declares its version with the key `carve` or `carve-version` of its line-1 frontmatter (C2-B-231); the version is below 0.2 when it is dot-separated decimal digits whose first part is 0 and whose second part, 0 when missing, is 0 or 1, so `0.1` and `0.1.13`. The option `rules` turns such a rule on or off by its id, and its setting wins over the declaration and over `upgrade`. `lint --fix` and the command `fix` keep this gate: a migration notice that has a fix rewrites only what it reports (C2-T-049). The migration notices are the `deprecated-` rules (C2-W-110), `comment-fence-closer-with-text`, `sigil-after-letter`, `blank-reference-label`, `tight-list-item-with-blank-line`, `thematic-break-spelling`, `continuation-reading-changed` and `code-span-padding-kept`. A rule that reports a likely mistake or an ambiguity in the 0.2 document itself is no migration notice and keeps its default, even where Markdown or 0.1 read the text otherwise: `setext-heading-underline`, `frontmatter-shaped-thematic-break` and the `markdown-` rules are such rules. The `djot-` rules report text that Djot reads otherwise and have the default `off`: only `rules` turns them on, by id, never the declaration or `upgrade`, so `fix` does not rewrite 0.1 text by its Djot reading (`a_b_c` held an underline in 0.1)."
   },
   {
    "id": "C2-W-113",
@@ -6514,7 +6534,7 @@
   {
    "id": "C2-W-142",
    "document": "writer.md",
-   "text": "A pattern of the test `matches` uses the part of regular expression syntax that JavaScript, PCRE and the Rust `regex` crate read alike: no lookaround and no backreference, named groups written `(?<name>...)`, and no flag but `i`. A pattern may name a code point as `\\u{H}`, with H hexadecimal, and may use the property classes `\\p{L}`, `\\p{N}`, `\\p{M}` and `\\p{Zs}`; a pattern that does reads code points, and an engine whose syntax spells them otherwise translates them. A named group gives offsets in the text it matched; the offset of that text in the source is `body_start` for `body` and `raw_body`, `start` for `text`, `opener_start` for `opener_text`, and the given offset for `text_from`."
+   "text": "A pattern of the test `matches` uses the part of regular expression syntax that JavaScript, PCRE and the Rust `regex` crate read alike: no lookaround and no backreference, named groups written `(?<name>...)`, and no flag but `i`. A pattern may name a code point as `\\u{H}`, with H hexadecimal, and may use the property classes `\\p{L}`, `\\p{N}`, `\\p{M}` and `\\p{Zs}`; a pattern that does reads code points, and an engine whose syntax spells them otherwise translates them. A named group gives offsets in the text it matched; the offset of that text in the source is `body_start` for `body` and `raw_body`, `start` for `text` and `template_text`, `opener_start` for `opener_text`, and the given offset for `text_from`."
   },
   {
    "id": "C2-W-147",
@@ -6524,7 +6544,7 @@
   {
    "id": "C2-W-148",
    "document": "writer.md",
-   "text": "An attribute record is one part of an attribute block (C2-I-029) that a node took: an id, a class, a language or a key. A block takes the blocks of its attribute lines (C2-B-090, C2-B-091), an item or a cell also the run of glued blocks that abuts its marker (C2-B-101, C2-B-171), with the alignment marks of a cell prefix none of its parts (C2-B-182), and an inline node the run of glued blocks at its end (C2-I-036). The records of a node stand in source order, and the node is their owner. Their fields are those of `attribute_fields`, the fields of the owner those of `attribute_owner_fields`. A data rule whose `over` is `attribute` runs over the attribute records whose owner has a type its `types` names, and over every attribute record when it names none, as C2-W-141 says for the other records; such a rule reports at most once per record. Since a later key replaces an earlier one of the same name (C2-I-039, C2-B-093, C2-B-102), a rule about the value a node keeps tests `last_key`, and its range is that part."
+   "text": "An attribute record is one part of an attribute block (C2-I-029) that a node took: an id, a class, a language or a key. A block takes the blocks of its attribute lines (C2-B-090, C2-B-091) and those of its fence opener (C2-B-254), an item or a cell also the run of glued blocks that abuts its marker (C2-B-101, C2-B-171), with the alignment marks of a cell prefix none of its parts (C2-B-182), and an inline node the run of glued blocks at its end (C2-I-036). The records of a node stand in source order, and the node is their owner. Their fields are those of `attribute_fields`, the fields of the owner those of `attribute_owner_fields`. A data rule whose `over` is `attribute` runs over the attribute records whose owner has a type its `types` names, and over every attribute record when it names none, as C2-W-141 says for the other records; such a rule reports at most once per record. Since a later key replaces an earlier one of the same name (C2-I-039, C2-B-093, C2-B-102), a rule about the value a node keeps tests `last_key`, and its range is that part."
   },
   {
    "id": "C2-W-149",
@@ -6549,12 +6569,12 @@
   {
    "id": "C2-W-162",
    "document": "writer.md",
-   "text": "`plus-attach` reports each effective plus form with severity hint and default on. Its fix range starts at the plus line, or at the marker line of a marker-line plus, and ends after the last region line. The replacement is the matching exact slice of `D'` (C2-B-252, C2-T-049). Plain `carve fix` selects it."
+   "text": "`plus-attach` reports each effective plus form with severity hint and default off. Its fix range starts at the plus line, or at the marker line of a marker-line plus, and ends after the last region line. The replacement is the matching exact slice of `D'` (C2-B-252, C2-T-049). Only an enabled rule supplies this fix. The formatter always writes the plus-free form."
   },
   {
    "id": "C2-W-163",
    "document": "writer.md",
-   "text": "`plus-refused` reports a plus refused by C2-B-242 or C2-B-244 in or directly after a list item or quote, with the reason. It has severity hint and default on. `deprecated-continuation-marker` remains an upgrade rule under C2-W-156 and reports only spellings whose 0.2 reading differs from 0.1. An effective plus form receives only `plus-attach`."
+   "text": "`plus-refused` reports a plus refused by C2-B-242 or C2-B-244 in or directly after a list item or quote, with the reason. It has severity hint and default on. `deprecated-continuation-marker` remains an upgrade rule under C2-W-156 and reports only spellings whose 0.2 reading differs from 0.1. An effective plus form receives only `plus-attach` when enabled."
   }
  ]
 }

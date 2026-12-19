@@ -371,27 +371,107 @@ fn include_sites(
     chains
 }
 
+// A `rules` value, read from a plain string only: serde's derived enum form
+// would also take `{"off": null}`, which the schema and the TypeScript server refuse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, rmcp::schemars::JsonSchema)]
+#[schemars(rename_all = "lowercase")]
+pub(crate) enum RuleSwitch {
+    On,
+    Off,
+}
+
+impl<'de> Deserialize<'de> for RuleSwitch {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        match String::deserialize(deserializer)?.as_str() {
+            "on" => Ok(Self::On),
+            "off" => Ok(Self::Off),
+            other => Err(serde::de::Error::invalid_value(
+                serde::de::Unexpected::Str(other),
+                &"\"on\" or \"off\"",
+            )),
+        }
+    }
+}
+
+impl From<RuleSwitch> for api::RuleSetting {
+    fn from(switch: RuleSwitch) -> Self {
+        match switch {
+            RuleSwitch::On => api::RuleSetting::On,
+            RuleSwitch::Off => api::RuleSetting::Off,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct CatalogRule {
+    id: String,
+    #[serde(default)]
+    channel: Option<String>,
+    status: String,
+    #[serde(default)]
+    default: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Catalog {
+    rules: Vec<CatalogRule>,
+}
+
+fn catalog() -> &'static Catalog {
+    static CATALOG: OnceLock<Catalog> = OnceLock::new();
+    CATALOG.get_or_init(|| {
+        serde_json::from_str(include_str!("../resources/lint-rules.json"))
+            .expect("bundled lint rules are valid JSON")
+    })
+}
+
 /// The bundled catalog's on/off defaults, so lint agrees with the
 /// `carve://lint-rules` resources even where the engine's own defaults differ.
 fn catalog_rule_settings() -> &'static HashMap<String, api::RuleSetting> {
     static SETTINGS: OnceLock<HashMap<String, api::RuleSetting>> = OnceLock::new();
     SETTINGS.get_or_init(|| {
-        let catalog: Value = serde_json::from_str(include_str!("../resources/lint-rules.json"))
-            .expect("bundled lint rules are valid JSON");
-        catalog["rules"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        catalog()
+            .rules
+            .iter()
             .filter_map(|rule| {
-                let setting = match rule["default"].as_str()? {
+                let setting = match rule.default.as_deref()? {
                     "on" => api::RuleSetting::On,
                     "off" => api::RuleSetting::Off,
                     _ => return None,
                 };
-                Some((rule["id"].as_str()?.to_owned(), setting))
+                Some((rule.id.clone(), setting))
             })
             .collect()
     })
+}
+
+/// Ids the `rules` input accepts: current lint-channel rules, as the
+/// TypeScript server accepts, so both refuse parse and render-loss ids alike.
+fn is_switchable_rule(id: &str) -> bool {
+    catalog().rules.iter().any(|rule| {
+        rule.id == id
+            && rule.channel.as_deref() == Some("lint")
+            && matches!(rule.status.as_str(), "kept" | "new" | "renamed")
+    })
+}
+
+fn lint_rule_settings(
+    rules: &BTreeMap<String, RuleSwitch>,
+) -> Result<HashMap<String, api::RuleSetting>, String> {
+    if let Some(unknown) = rules.keys().find(|id| !is_switchable_rule(id)) {
+        let shown: String = unknown.chars().take(100).collect();
+        return Err(format!(
+            "Unknown lint rule in rules: {}. Completing carve://lint-rules/{{ruleName}} lists the rule ids.",
+            serde_json::to_string(&shown).unwrap_or_default()
+        ));
+    }
+    let mut settings = catalog_rule_settings().clone();
+    settings.extend(
+        rules
+            .iter()
+            .map(|(id, switch)| (id.clone(), (*switch).into())),
+    );
+    Ok(settings)
 }
 
 pub(crate) fn lint_warnings(
@@ -399,10 +479,11 @@ pub(crate) fn lint_warnings(
     platforms: &[&str],
     scope: Option<(&Path, Option<&str>)>,
     upgrade: bool,
+    rules: &BTreeMap<String, RuleSwitch>,
 ) -> Result<Vec<Value>, String> {
     let mut options = api::LintOptions::default();
     options.upgrade = upgrade;
-    options.rules = catalog_rule_settings().clone();
+    options.rules = lint_rule_settings(rules)?;
     options.platforms = platforms
         .iter()
         .map(|platform| {

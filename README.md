@@ -8,6 +8,17 @@ MCP server for the Carve parser, linter, formatter, and renderers. The TypeScrip
 
 `carve_lint_summary` returns a compact, bounded text summary grouped by lint rule. Each group includes a clause, a one-line fix hint, and up to eight `line:column` locations. It reports when further rules are omitted.
 
+`carve_lint` takes a `rules` map that turns single lint rules on or off for one call. Style rules such as `heading-marker-mixed` and `plus-attach` are off by default, so a caller who wants them asks for them:
+
+```json
+{
+  "source": "= One\n\n## Two\n",
+  "rules": { "heading-marker-mixed": "on", "bare-html-tag": "off" }
+}
+```
+
+Each key is a lint rule id, as completed for the `carve://lint-rules/{ruleName}` resource, and each value is `on` or `off`. Unknown ids and parse or render-loss codes are refused with an error. Rules left out keep their catalog default.
+
 ## Install
 
 ```sh

@@ -2,7 +2,7 @@
   "tokenizer": "gpt-tokenizer 4.0.0 GPT-5/o200k",
   "profiles": {
     "review": {
-      "maximum": 3100,
+      "maximum": 3130,
       "workspace": false,
       "tools": [
         "carve_lint",
@@ -14,7 +14,7 @@
       ]
     },
     "convert": {
-      "maximum": 1950,
+      "maximum": 1970,
       "workspace": false,
       "tools": [
         "carve_lint",
@@ -43,7 +43,7 @@
       ]
     },
     "workspace": {
-      "maximum": 9150,
+      "maximum": 9170,
       "workspace": true,
       "tools": [
         "carve_lint",

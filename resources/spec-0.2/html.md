@@ -56,7 +56,7 @@ Example 1 (generated)
 
 **C2-H-009** The attributes of an element are written in one fixed order: the structural attributes of C2-H-010, then `id`, then `class`, then the language and the direction, then the keys in the order written, then the generated attributes that are not structural (`role`, `aria-label`, `aria-labelledby` and a generated `style`), then the render annotation of C2-H-016. A generated `style` merged with an authored `style` stands at the place of the authored `style` key, wherever the `align` key stands; without an authored `style`, the `style` of an `align` key stands at the place of the `align` key (C2-H-015, C2-H-032, C2-H-057). The language is written as the `lang` attribute (C2-A-037) and the direction as the `dir` attribute (C2-A-031). Where C2-H-015 or C2-H-057 merge an authored `style` with generated declarations, the value is the authored value without its trailing spaces and `;`, then `; ` when that value is not empty, then the generated declarations.
 
-**C2-H-010** A structural attribute is one the element derives from its own marker, destination or resolution: `type`, `start` and `data-delim` on `<ol>`; `data-task-state` on `<li>`; `href` and `title` on `<a>`; `src`, `alt` and `title` on `<img>`; `role` on a footnote reference; `title` on `<abbr>` and `datetime` on `<time>` (C2-H-075); `rowspan`, `colspan` and `scope` on a cell; and, with `roundtrip` on, the carriers of C2-H-112. They are written in the order this clause names them.
+**C2-H-010** A structural attribute is one the element derives from its own marker, destination or resolution: `type`, `start` and `data-delim` on `<ol>`; `data-task-state` on `<li>`; `href` and `title` on `<a>`; `src`, `alt` and `title` on `<img>`; the `title` from the info string on the `<pre>` of a code block, unless an authored `title` key wins (C2-H-048); `role` on a footnote reference; `title` on `<abbr>` and `datetime` on `<time>` (C2-H-075); `rowspan`, `colspan` and `scope` on a cell; and, with `roundtrip` on, the carriers of C2-H-112. They are written in the order this clause names them.
 
 **Exception C2-H-011** On a footnote reference the `id` stands before `href`, and on the `<li>` of a note before the carriers. On a mention or a tag the class stands first, and on the title paragraph of an admonition the class stands before the `id`. On a link `rel` stands directly behind `href` and `title`, before the carriers (C2-H-167).
 
@@ -919,7 +919,7 @@ Example 49 (unverified, `--roundtrip`)
 
 **C2-H-207** The function returns HTML as text, or nothing. Text is written in place of the default HTML, after the same indentation and otherwise as it is: it is trusted host HTML, which the URL filter (C2-H-161), the character replacement (C2-H-176) and the profile do not touch, and the host answers for its safety and, in static mode, for its being self-contained (C2-H-122). Nothing writes the default HTML. A value that is neither text nor nothing is refused with an option error that names `codeBlockRenderer`, and the render returns no output. An error the function throws is the host's own and leaves the call unchanged; it is no refusal of C2-T-006. The tree does not change, and no entry of the record reports a replaced block. Without the option every code block is written as C2-H-047 says.
 
-**C2-H-211** Line options are attributes, not syntax: the class `line-numbers` asks a host for a line-number gutter, `data-line-start` names the number of the first line, and `data-highlight` names the lines to highlight. The renderer gives them no meaning and writes them on `<pre>` as any other attribute of the block (C2-H-048), also where the block has a caption (C2-H-063); the writer and the HTML importer keep them as any other key. The info string takes none of them (C2-B-122).
+**C2-H-211** Line options are attributes, not syntax: the class `line-numbers` asks a host for a line-number gutter, `data-line-start` names the number of the first line, and `data-highlight` names the lines to highlight. The renderer gives them no meaning and writes them on `<pre>` as any other attribute of the block (C2-H-048), also where the block has a caption (C2-H-063); the writer and the HTML importer keep them as any other key. The fence opener takes them only in an attribute block (C2-B-254); bare words there, such as `showLineNumbers`, are further words (C2-B-122).
 
 **C2-H-212** For a host that reads them, `data-line-start` is a decimal number without a leading zero, at least 1; without it, or with any other value, the gutter starts at 1. `data-highlight` is a list of items separated by commas, without spaces, each a line number or a range `N-M` of such numbers with N not greater than M, the shape of a `lines` range (C2-B-205). The numbers count the lines of the block from 1, whatever `data-line-start` says. Items may overlap and stand in any order, a line past the last line of the block is not highlighted, and a value outside this shape highlights no line. The renderer and lint check neither value.
 
@@ -1244,7 +1244,7 @@ Example 38 (unverified)
 
 **C2-H-069** A comment renders nothing in every form: line, block and braced. The whitespace around a braced comment stays as written. A *comment line* of a paragraph or another leaf, a line that holds nothing but comments of any form and spaces, takes one of the two line breaks around it with it: the break behind it is not written, or the break before it when the content ends with the comment. The test is made in each list of inline children on its own, also in the children of an inline node such as a strong span: a line of that list is what stands between two of its breaks, and the end of the list counts as the end of the content. The tree keeps both breaks.
 
-**C2-H-070** Every frontmatter node, leading or later and whether keyed or unkeyed, renders nothing. Its attributes create no HTML element or id; an id on it is no link or cross-reference target (C2-A-218).
+**C2-H-070** With `roundtrip` off, the following rule applies. Every frontmatter node, leading or later and whether keyed or unkeyed, renders nothing. With `roundtrip` on, a document child writes a template (C2-H-226). Its attributes stay off the element and create no HTML id. An id on it is no link or cross-reference target (C2-A-218).
 
 **C2-H-071** A link definition and an abbreviation definition render nothing, except that with `roundtrip` on a run of abbreviation definitions writes a template (C2-H-178). A footnote definition renders only through the footnote section (C2-H-089).
 
@@ -1916,6 +1916,7 @@ A renderer that writes each block as soon as it is parsed needs the following st
 | `data-carve-raw` | `<span>` | a raw span and its format | stays |
 | `data-carve-escaped` | `<span>` | one escaped character | goes: `escaped_text` is not a node type (C2-A-041) |
 | `data-carve-abbreviations` | `<template>` | a run of abbreviation definitions, as Carve source (C2-H-179) | stays; the text is no longer one definition per line |
+| `data-carve-frontmatter` | `<template>` | a frontmatter block as Carve source (C2-H-226) | new in 0.2 |
 | `data-carve-col-widths` | `<table>` | the dash widths of a separator row | goes: the separator row is cut and `table.separatorWidths` is deleted |
 | `data-carve-label` | `<pre>` | the label of a code fence | stays |
 | `data-carve-tight` | `<ul>`, `<ol>` | the list is tight | stays; written on every tight list (C2-H-138) |
@@ -1933,7 +1934,7 @@ A renderer that writes each block as soon as it is parsed needs the following st
 
 Five carriers go: `data-char`, `data-carve-id-slot`, `data-carve-escaped`, `data-carve-col-widths` and `data-carve-substitution`.
 
-**C2-H-115** The reserved names are the 25 names of this table that stay, are new or stay reserved: 15 stay, 9 are new, and `data-carve-src` stays reserved. The set is a list, not a prefix: another `data-carve-` name is an ordinary authored attribute.
+**C2-H-115** The reserved names are the 26 names of this table that stay, are new or stay reserved: 15 stay, 10 are new, and `data-carve-src` stays reserved. The set is a list, not a prefix: another `data-carve-` name is an ordinary authored attribute.
 
 **C2-H-116** An authored attribute with a reserved name is dropped on every element, with `roundtrip` on or off, and reported as the render loss `carrier-attribute-dropped`. The attribute line of a definition inside an abbreviation template (C2-H-179) is text and not an attribute of an element: it keeps every key it holds, a reserved name included.
 
@@ -1959,7 +1960,7 @@ Reported: `carrier-attribute-dropped`.
 
 **C2-H-119** The quote form, the form of a hard-break block, the numbering form of an ordered list, continuation rows, the table form, the declared head count of a delimited table and the verbatim text of a reference are sidecar facts (C2-L-016 to C2-L-023, C2-L-057) and have no carrier. Source that is imported back from HTML is written with the defaults of C2-L-030 to C2-L-041.
 
-**C2-H-120** The HTML importer is part of 0.2.0. It reads the 24 carriers of C2-H-115, the abbreviation and snippet templates among them, and the reserved name `data-carve-src`, as the section "Import" states (CARVE-P10-017, CARVE-P10-021), and maps every other element and attribute as `import-html.md` states.
+**C2-H-120** The HTML importer is part of 0.2.0. It reads the 25 carriers of C2-H-115, the abbreviation, frontmatter and snippet templates among them, and the reserved name `data-carve-src`, as the section "Import" states (CARVE-P10-017, CARVE-P10-021), and maps every other element and attribute as `import-html.md` states.
 
 The 0.1 engine writes three of these carriers with the value `1`. The expected output has the bare names of C2-H-117.
 
@@ -2033,6 +2034,8 @@ Example 87 (unverified, `--roundtrip`)
 **C2-H-180** Every definition of the run is in the text, in tree order: one that no abbreviation uses and one whose key an earlier definition holds (C2-B-085) are written like every other one. The renderer neither drops nor merges a definition.
 
 **C2-H-181** A definition that the writer cannot spell is in the text as the writer writes it, and the render reports the writer's loss entry (C2-W-117). An expansion that holds a line break is such a case: it is written with one space in place of each line break (C2-W-055), so the template still reads back as a run of definitions (C2-H-187).
+
+**C2-H-226** With `roundtrip` on, each `frontmatter` child of the document writes one `<template data-carve-frontmatter>` at its place, inside the current heading section when sections are on. Its text is the complete Carve block as the writer spells it at that position (C2-W-052), from its attribute lines through the opener, value and closing delimiter. Only leading YAML without attributes has the bare opener. C2-H-179 governs escaping, indentation and the absence of a line ending after the closer. All attributes stay in the text, including an id, which remains a lookup key (C2-A-218). The template is data under every profile (C2-H-178). A block of an included file writes no template (C2-N-021). For a supplied block the writer cannot spell, the template holds the nearest spelling and the render reports the writer’s loss (C2-W-117, C2-W-124), as in C2-H-181. The recovery guarantee of C2-H-188 excludes both that writer loss and the loss of a literal carriage return in the template text (C2-H-195 row 1).
 
 With `roundtrip` on, a run of two definitions gives one template, and the blank line between them is the one the writer puts between two blocks.
 
@@ -2179,7 +2182,7 @@ Reported: `profile-construct-degraded`.
 
 ## Import
 
-**C2-H-182** The HTML importer reads an HTML fragment and returns a tree. This section states what it does with the 25 reserved names of C2-H-115, how it rebuilds the definitions that have no carrier, and what does not survive. An element that carries none of them is read as `import-html.md` maps that element (C2-M-007). Where this section says that a carrier is ignored, the importer reads its element in the same way, as if the carrier were not there: the HTML is read as it stands.
+**C2-H-182** The HTML importer reads an HTML fragment and returns a tree. This section states what it does with the 26 reserved names of C2-H-115, how it rebuilds the definitions that have no carrier, and what does not survive. An element that carries none of them is read as `import-html.md` maps that element (C2-M-007). Where this section says that a carrier is ignored, the importer reads its element in the same way, as if the carrier were not there: the HTML is read as it stands.
 
 **C2-H-197** A carrier sets only the facts its row of C2-H-186 names. How the importer reads an element that carries no carrier does not depend on carriers elsewhere in the document, except a carrier of an ancestor whose row names that reading, as `data-carve-line-block` does for the lines it holds. So `<p>a&nbsp;b</p>` imports to the same tree alone and beside `<ul data-carve-tight>`, and a render with `roundtrip` that holds no carrier imports as every other render does.
 
@@ -2208,6 +2211,7 @@ Reported: `profile-construct-degraded`.
 | `data-carve-inline-footnote` | a note `<li>` of the footnote section | the reference that points to the note is an `inline_footnote` whose `children` are the inline content of the note without its backlink | the `<li>` carries `data-carve-footnote-label`; the note holds more than one paragraph; no reference points to it |
 | `data-carve-raw` | `<span>` | a `raw_inline` whose `format` is the value and whose `value` is the text of the span; with the import option `rawHtml` off the span is dropped instead (C2-M-066) | the value is not a raw format name (C2-B-225); the span holds an element or carries another attribute |
 | `data-carve-abbreviations` | `<template>` at the top level of the flow (C2-H-187) | the `abbreviation_def` nodes of its text, at its place (C2-H-187) | it stands elsewhere; its template contents hold anything but text; its text gives a block that is no abbreviation definition |
+| `data-carve-frontmatter` | `<template>` at the top level of the flow (C2-H-187) | the `frontmatter` nodes of its text, at its place (C2-H-227) | it stands elsewhere, contains markup or gives an empty document or a block other than frontmatter |
 | `data-carve-label` | the `<pre>` of a code block | `code_block.groupLabel` is the value | the value holds a line break or a `]`, which the label of a fence opener cannot hold (C2-B-117), as in `data-carve-label="a]b"`; the `<pre>` holds anything but one `<code>` |
 | `data-carve-xref` | `<a>` | an `xref` whose `key` is the `href` without its leading `#`; the text of the element is generated and is not read (C2-H-096) | the `href` does not start with `#` or holds nothing behind it, or what follows is no cross-reference id (C2-I-096); the element carries `data-carve-ref`, `data-carve-autolink` or `data-carve-footnote-label` |
 | `data-carve-caption-number` | a `<span>` inside a `<figcaption>` or a `<caption>` | a `caption_number` node in place of the span; the digits it holds are not read | the span holds an element or carries another attribute |
@@ -2220,6 +2224,8 @@ Reported: `profile-construct-degraded`.
 | `data-carve-src` | any | none: the name is removed | never: no fact is read from it |
 
 **C2-H-187** A `<template data-carve-abbreviations>` is read only at the top level of the flow: as a child of the fragment, or of a `<section>` that the importer reads as the section of a heading (C2-H-026). Its text is parsed with the Carve block reader as a document of its own, with no second grammar. When that document holds at least one block and every block is an `abbreviation_def`, those nodes are inserted, in their order, among the children of the document at the place of the template, with their attributes and without `pos` (C2-A-159). Otherwise the template gives no definition.
+
+**C2-H-227** The importer reads a `<template data-carve-frontmatter>` only at the flow positions of C2-H-187 and only when its contents are text alone. It parses that text as a separate document with the Carve block reader. When the document holds at least one block and every block is `frontmatter`, the importer inserts those nodes in order at the template's place, with their `format`, `value`, `attrs` and `lang` and without `pos` (C2-A-159). Otherwise the carrier is ignored (C2-M-009).
 
 **C2-H-191** A link definition renders nothing (C2-H-071) and has no carrier, as in 0.1. The importer rebuilds the definitions from the references whose `data-carve-ref` it reads. For each key it makes one `link_reference_definition` whose `href` is the `href` and whose `tooltip` is the `title` of the first `<a>` or `<img>` in document order that carries the key. The rebuilt definitions stand after the last block of the document, in the order in which their keys are first met, and the footnote definitions follow them (C2-H-194). A rebuilt definition takes its attributes and its language from the `data-carve-ref-attrs` of that first element (C2-H-225). Without that carrier it has none, and the attributes that a definition merged into its references (C2-H-141) are read as attributes of each reference.
 
@@ -2299,13 +2305,13 @@ Middle.
 
 Importing this HTML gives the paragraphs `A[^n], B[^m] and ^[inline] C[^n].` and `Middle.`, then `[^n]: N.` and `[^m]: M.` in the order of the notes. The definition of `u` is gone, and so are the places of the two others.
 
-**C2-H-188** Round trip is promised only for HTML that the renderer wrote with `roundtrip` on, with an empty `idPrefix` (C2-H-223), and that was not changed afterwards. For such HTML the importer recovers each fact that a carrier names. It does not recover what has no carrier: the sidecar facts of C2-H-119 and the facts that HTML and the carriers do not hold. Comments (C2-H-069) and frontmatter (C2-H-070) are examples of facts the render does not write.
+**C2-H-188** Round trip is promised only for HTML that the renderer wrote with `roundtrip` on, with an empty `idPrefix` (C2-H-223), and that was not changed afterwards. For such HTML the importer recovers each fact that a carrier names. It does not recover what has no carrier: the sidecar facts of C2-H-119 and the facts that HTML and the carriers do not hold. A comment (C2-H-069) is one such fact.
 
 **C2-H-195** The facts of this table are known not to survive a render with `roundtrip` and an import, in addition to the sidecar facts of C2-H-119 and the definitions of C2-H-193 and C2-H-194. 0.2.0 adds no carrier for them. Each row gives a minimal input, in which `⏎` stands for a line break, and the source that the import gives back as the canonical writer spells it. Rendering that source again gives the same HTML, except for rows 1, 5, 6, 12, 15, 18, 22, 23 and 28.
 
 | Row | Fact | Input | Comes back as |
 |---|---|---|---|
-| 1 | a carriage return in a text, code or math value | `a`, U+000D, `b` | `a⏎b`: the HTML input stream turns the carriage return into a line feed (C2-H-183), which reads as a soft break |
+| 1 | a literal carriage return in a text, code or math value, in an HTML attribute value or in the text of a carrier template (C2-H-179, C2-H-216, C2-H-226) | `a`, U+000D, `b` | `a⏎b` in prose. The HTML parser turns the carriage return into a line feed without a diagnostic (C2-M-003). In an `href` such as `/u`, U+000D, `b`, the importer encodes that line feed and gives `/u%0Ab` without a diagnostic (C2-M-050). In a template the block reader receives the line feed, so a value can change, one block can become several or the importer can ignore the carrier (C2-H-187, C2-H-217, C2-H-227). |
 | 2 | the type of a raw block in the format `html` with `rawHtml` off | ```` ```=html⏎<b>x</b>⏎``` ```` | ```` ```html⏎<b>x</b>⏎``` ````: a code block, as it was written (C2-H-050) |
 | 3 | a `non_breaking_space` node | `a\ b` | `a`, U+00A0, `b`: the character in text. A literal U+00A0 writes the same `&nbsp;` (C2-H-002) and survives |
 | 4 | a `non_breaking_space` node that starts a line of a line block | `::: \|⏎\ a⏎:::` | `::: \|⏎ a⏎:::`: a leading space, which C2-H-043 writes as the same `&nbsp;` |
@@ -2457,7 +2463,7 @@ Hello
 
 :::
 
-**C2-H-172** The bidirectional controls U+202A to U+202E and U+2066 to U+2069 are never written between tags: not in text, not in code, and not in text the renderer makes, as a title paragraph, a label paragraph, the text of a cross-reference (C2-H-096) and a degraded form (C2-H-165). They can make source read in another order than it runs. They stay in the tree and in the canonical form, and an attribute value keeps them; the scheme test removes them from its copy (C2-H-159, `probe_removes`). Raw content that is passed through unescaped is not filtered, and neither is the text of an abbreviation template (C2-H-179), which is data for a reader and not presentation.
+**C2-H-172** The bidirectional controls U+202A to U+202E and U+2066 to U+2069 are never written between tags: not in text, not in code, and not in text the renderer makes, as a title paragraph, a label paragraph, the text of a cross-reference (C2-H-096) and a degraded form (C2-H-165). They can make source read in another order than it runs. They stay in the tree and in the canonical form, and an attribute value keeps them; the scheme test removes them from its copy (C2-H-159, `probe_removes`). Raw content that is passed through unescaped is not filtered, and neither is the text of an abbreviation or frontmatter template (C2-H-179, C2-H-226), which is data for a reader and not presentation.
 
 **C2-H-163** A profile decides for each node by its type and its axis, block or inline. A type on the deny list of its axis is outside the profile. Otherwise, when the axis has an allow list, a type is inside exactly when the list names it. Otherwise it is inside. An image paragraph, a code block, a quote or a math block that carries a caption is tested as its `<figure>` (C2-H-062), a type that no allow list names, so under an allow list it is outside and is degraded as a whole. No other rule excludes a type, an unknown one included. The four profiles are the rows of `profiles` in `data/url-policy.json`: `full` accepts everything, `article` everything but raw content, and `comment` and `minimal` the listed types. `comment` writes `rel="nofollow ugc"` on every link. Under `comment` a link or an autolink whose destination fails (C2-H-160) is written as its text with no `<a>`, as in 0.1: a link as the plain text of its children (C2-H-165), an autolink as its visible text. A container deeper than `max_nesting` container levels is outside the profile like a node of a refused type; C2-H-166 defines the count. An input longer than `max_length` UTF-8 bytes is refused before it is parsed: the render returns an error and no output.
 
@@ -2890,12 +2896,12 @@ A paged renderer or a print stylesheet starts a new page at that break, for exam
 | Cross-references and abbreviations | 5 | 1 | 1 | 1 |
 | Mentions, tags and symbols | 2 | 0 | 1 | 3 |
 | State beyond the current block | 10 | 0 | 0 | 0 |
-| Roundtrip carriers | 18 | 0 | 0 | 9 |
-| Import | 19 | 1 | 0 | 2 |
+| Roundtrip carriers | 19 | 0 | 0 | 9 |
+| Import | 20 | 1 | 0 | 2 |
 | Options | 30 | 0 | 3 | 11 |
 | The option list | 1 | 0 | 0 | 0 |
 | Further clauses | 4 | 0 | 0 | 3 |
 | Readable tree differences | 4 | 0 | 0 | 0 |
-| **Total** | **217** | **6** | **33** | **54** |
+| **Total** | **219** | **6** | **33** | **54** |
 
-The document has 217 clauses, 6 of them marked with the word "Exception", and 87 examples, 33 generated and 54 unverified. The clause count includes the exceptions. Clauses added after the first draft carry the next free number and stand at the end of their section, so the ids are not in document order everywhere. Freeze candidate 5 deleted C2-H-028, C2-H-059, Exception C2-H-084, C2-H-097, C2-H-118 and C2-H-135, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-H-023, whose rule other clauses state or give; its id is not reused.
+The document has 219 clauses, 6 of them marked with the word "Exception", and 87 examples, 33 generated and 54 unverified. The clause count includes the exceptions. Clauses added after the first draft carry the next free number and stand at the end of their section, so the ids are not in document order everywhere. Freeze candidate 5 deleted C2-H-028, C2-H-059, Exception C2-H-084, C2-H-097, C2-H-118 and C2-H-135, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-H-023, whose rule other clauses state or give; its id is not reused.
