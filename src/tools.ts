@@ -2,8 +2,9 @@ import { childEntries } from './ast-fields.js';
 import {
   CarveRenderError, assertTree, extensionOptions, formatSource, importHtml, lintDiagnostics, parseTree, renderHtml,
   importFormat, lineColumn, stringOffsetOfByte, upgradeSource, toWarning, treeJson, writeCarve, writeTarget,
-  type Diagnostic, type DocumentNode, type ExtensionName, type HeadingIds, type LintPlatform, type RegistryTarget, type Warning,
+  type Diagnostic, type DocumentNode, type ExtensionName, type HeadingIds, type LintPlatform, type LintRuleSettings, type RegistryTarget, type Warning,
 } from './engine.js';
+import { assertLintRuleIds } from './lint-rules.js';
 import type { CitationsOptions } from '@markup-carve/carve/extensions';
 import type { Profile } from '@markup-carve/carve';
 import { applyAstPatch, createAstPatch, POSITION_KEYS, sameAstExceptIds, SOURCE_DERIVED_KEYS,
@@ -87,11 +88,12 @@ export function validateSource(source: string): void {
   }
 }
 
-export function lint(source: string, platforms: LintPlatform[] = [], scope?: IncludeScope, upgrade = false) {
+export function lint(source: string, platforms: LintPlatform[] = [], scope?: IncludeScope, upgrade = false, rules: LintRuleSettings = {}) {
   validateSource(source);
+  assertLintRuleIds(rules);
   const warnings: Array<Warning | IncludedLintWarning> = scope
-    ? lintWithIncludes(source, scope, platforms, upgrade)
-    : lintDiagnostics(source, platforms, undefined, upgrade).map((diagnostic) => toWarning(diagnostic, source));
+    ? lintWithIncludes(source, scope, platforms, upgrade, rules)
+    : lintDiagnostics(source, platforms, undefined, upgrade, rules).map((diagnostic) => toWarning(diagnostic, source));
   return { valid: warnings.length === 0, warningCount: warnings.length, warnings };
 }
 

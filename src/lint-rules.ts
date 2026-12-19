@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-interface LintRule { id: string; severity: string; status: string; default: string; reports?: string; clauses?: string[]; messages?: Array<string | { text: string }> }
+interface LintRule { id: string; severity: string; channel?: string; status: string; default: string; reports?: string; clauses?: string[]; messages?: Array<string | { text: string }> }
 
 const catalog = JSON.parse(readFileSync(new URL('../resources/spec-0.2/lint-rules.json', import.meta.url), 'utf8')) as { rules: LintRule[] };
 const guidanceByRule = JSON.parse(readFileSync(new URL('../resources/lint-guidance.json', import.meta.url), 'utf8')) as Record<string, string>;
@@ -8,6 +8,14 @@ const rules = new Map(catalog.rules.filter((rule) => ['kept', 'new', 'renamed'].
 
 /** The 0.2 lint catalog (spec/0.2/data/lint-rules.json). */
 export const lintRuleNames = [...rules.keys()];
+
+/** Ids the `rules` lint option accepts: lint-channel rules, so both servers refuse parse and render-loss ids alike. */
+const switchableRules = new Set([...rules.values()].filter((rule) => rule.channel === 'lint').map((rule) => rule.id));
+
+export function assertLintRuleIds(settings: Readonly<Record<string, 'on' | 'off'>>): void {
+  const unknown = Object.keys(settings).find((id) => !switchableRules.has(id));
+  if (unknown !== undefined) throw new Error(`Unknown lint rule in rules: ${JSON.stringify(unknown.slice(0, 100))}. Use a lint rule id from carve://lint-rules.`);
+}
 
 function shortGuidance(message: string, rule: string): string {
   const verbs = /^(?:use|change|add|remove|link|check|give|write|close|escape|replace|rename|move|make|set|mark|wrap|enable|disable|open|delete|quote|separate|indent|correct|specify|choose)\b/i;
