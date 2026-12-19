@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-19
+
+Both MCP servers run the Carve 0.2.3 engines. Style lint rules such as `heading-marker-mixed` and `plus-attach` are now off by default, and `carve_lint` takes a `rules` map to turn them on.
+
+### Fixes
+
+- The native server reports a denied link destination at the URL instead of the whole link (#172).
+- `carve://lint-rules/{ruleName}` lists the style rules as off by default, matching what both servers lint (#174).
+
+### Improvements
+
+- `carve_lint` takes `rules`, such as `{"heading-marker-mixed": "on"}`, to turn single lint rules on or off for one call, in both servers (#175).
+- Both servers use the published carve-js and carve-rs 0.2.3 engines, with their diagnostic position, writer, import and frontmatter round-trip fixes, and serve the 0.2.3 specification, rule index and upgrade map (#172, #174).
+
+**Full Changelog**: https://github.com/markup-carve/carve-mcp/compare/0.2.2...0.2.3
+
 ## 0.2.2 - 2026-12-15
 
 Both MCP servers are built on Carve 0.2.2.
