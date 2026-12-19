@@ -4522,9 +4522,13 @@ mod tests {
     }
 
     #[test]
-    fn lint_leaves_style_checks_off_by_default() {
-        let mixed = "= One\n\n## Two\n";
-        assert_eq!(lint_values_with(mixed, &[], false), Vec::<Value>::new());
+    fn lint_follows_the_bundled_rule_catalog_defaults() {
+        // carve-lang 0.2.3 turns this rule off; the bundled catalog keeps it on.
+        let rules = lint_values_with("= One\n\n## Two\n", &[], false)
+            .iter()
+            .map(|warning| warning["rule"].as_str().unwrap_or_default().to_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(rules, ["heading-marker-mixed"]);
     }
 
     #[test]

@@ -5,9 +5,9 @@ use carve2::api;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 pub(crate) struct Included {
@@ -371,6 +371,29 @@ fn include_sites(
     chains
 }
 
+/// The bundled catalog's on/off defaults, so lint agrees with the
+/// `carve://lint-rules` resources even where the engine's own defaults differ.
+fn catalog_rule_settings() -> &'static HashMap<String, api::RuleSetting> {
+    static SETTINGS: OnceLock<HashMap<String, api::RuleSetting>> = OnceLock::new();
+    SETTINGS.get_or_init(|| {
+        let catalog: Value = serde_json::from_str(include_str!("../resources/lint-rules.json"))
+            .expect("bundled lint rules are valid JSON");
+        catalog["rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|rule| {
+                let setting = match rule["default"].as_str()? {
+                    "on" => api::RuleSetting::On,
+                    "off" => api::RuleSetting::Off,
+                    _ => return None,
+                };
+                Some((rule["id"].as_str()?.to_owned(), setting))
+            })
+            .collect()
+    })
+}
+
 pub(crate) fn lint_warnings(
     source: &str,
     platforms: &[&str],
@@ -379,6 +402,7 @@ pub(crate) fn lint_warnings(
 ) -> Result<Vec<Value>, String> {
     let mut options = api::LintOptions::default();
     options.upgrade = upgrade;
+    options.rules = catalog_rule_settings().clone();
     options.platforms = platforms
         .iter()
         .map(|platform| {
