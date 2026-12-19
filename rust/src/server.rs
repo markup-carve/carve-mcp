@@ -16,8 +16,11 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use std::collections::BTreeMap;
+
 use crate::{
     blocks::{BlockScope, get_blocks, sha256_text},
+    engine2::RuleSwitch,
     resources,
     splice::{EditFailure, ReplaceRequest, replace_source},
     workspace::Workspace,
@@ -1401,6 +1404,9 @@ struct LintInput {
     #[serde(default)]
     upgrade: bool,
     #[serde(default)]
+    #[schemars(description = "Rule id: on/off; style rules default off")]
+    rules: BTreeMap<String, RuleSwitch>,
+    #[serde(default)]
     #[schemars(
         range(min = 0, max = 9007199254740991_u64),
         description = "Configured root for includes; omitted, they stay literal."
@@ -1709,7 +1715,7 @@ fn lint_values_with(source: &str, platforms: &[LintPlatform], upgrade: bool) -> 
             LintPlatform::Github => "github",
         })
         .collect();
-    crate::engine2::lint_warnings(source, &names, None, upgrade)
+    crate::engine2::lint_warnings(source, &names, None, upgrade, &BTreeMap::new())
         .expect("the host supplies only valid lint options")
 }
 
@@ -2655,6 +2661,7 @@ impl CarveServer {
             source: input.source,
             platforms: vec![],
             upgrade: false,
+            rules: BTreeMap::new(),
             include_root_index: input.include_root_index,
             source_path: input.source_path,
         };
@@ -2695,7 +2702,13 @@ impl CarveServer {
             (None, None)
         };
         let scope = root.as_deref().map(|root| (root, path.as_deref()));
-        crate::engine2::lint_warnings(&input.source, &platforms, scope, input.upgrade)
+        crate::engine2::lint_warnings(
+            &input.source,
+            &platforms,
+            scope,
+            input.upgrade,
+            &input.rules,
+        )
     }
 
     #[tool(
@@ -3014,11 +3027,16 @@ impl CarveServer {
             if !seen.insert(name) {
                 continue;
             }
-            let warnings =
-                match crate::engine2::lint_warnings(&input.source, &platforms, None, false) {
-                    Ok(warnings) => warnings,
-                    Err(error) => return Self::error(error),
-                };
+            let warnings = match crate::engine2::lint_warnings(
+                &input.source,
+                &platforms,
+                None,
+                false,
+                &BTreeMap::new(),
+            ) {
+                Ok(warnings) => warnings,
+                Err(error) => return Self::error(error),
+            };
             let rendered = match crate::engine2::render_source(&input.source, render_target) {
                 Ok(rendered) => rendered,
                 Err(error) => return Self::error(error),
@@ -4529,6 +4547,44 @@ mod tests {
             .map(|warning| warning["rule"].as_str().unwrap_or_default().to_owned())
             .collect::<Vec<_>>();
         assert!(rules.is_empty(), "{rules:?}");
+    }
+
+    #[test]
+    fn lint_rules_switch_single_rules_for_one_call() {
+        let server = CarveServer::new();
+        let rules = |input: Value| {
+            structured(&server.lint(call(input)))["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|warning| warning["rule"].as_str().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let mixed = "= One\n\n## Two\n";
+        assert!(rules(json!({"source": mixed})).is_empty());
+        assert_eq!(
+            rules(json!({"source": mixed, "rules": {"heading-marker-mixed": "on"}})),
+            ["heading-marker-mixed"]
+        );
+        assert!(rules(json!({"source": mixed})).is_empty());
+        assert!(
+            rules(json!({"source": "<b>raw</b>\n", "rules": {"bare-html-tag": "off"}})).is_empty()
+        );
+        for id in ["no-such-rule", "unclosed-container-fence"] {
+            let refused = server.lint(call(json!({"source": "a\n", "rules": {id: "on"}})));
+            assert_eq!(refused.is_error, Some(true));
+            assert!(
+                format!("{refused:?}").contains("Unknown lint rule in rules")
+                    && format!("{refused:?}").contains(id),
+                "{refused:?}"
+            );
+        }
+        for setting in [json!("yes"), json!({"off": null})] {
+            let malformed = serde_json::from_value::<LintInput>(
+                json!({"source": "a\n", "rules": {"bare-html-tag": setting}}),
+            );
+            assert!(malformed.is_err());
+        }
     }
 
     #[test]

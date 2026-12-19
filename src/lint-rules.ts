@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-interface LintRule { id: string; severity: string; status: string; default: string; reports?: string; clauses?: string[]; messages?: Array<string | { text: string }> }
+interface LintRule { id: string; severity: string; channel?: string; status: string; default: string; reports?: string; clauses?: string[]; messages?: Array<string | { text: string }> }
 
 const catalog = JSON.parse(readFileSync(new URL('../resources/spec-0.2/lint-rules.json', import.meta.url), 'utf8')) as { rules: LintRule[] };
 const guidanceByRule = JSON.parse(readFileSync(new URL('../resources/lint-guidance.json', import.meta.url), 'utf8')) as Record<string, string>;
@@ -8,6 +8,33 @@ const rules = new Map(catalog.rules.filter((rule) => ['kept', 'new', 'renamed'].
 
 /** The 0.2 lint catalog (spec/0.2/data/lint-rules.json). */
 export const lintRuleNames = [...rules.keys()];
+
+/** Ids the `rules` lint option accepts: lint-channel rules, so both servers refuse parse and render-loss ids alike. */
+const switchableRules = new Set([...rules.values()].filter((rule) => rule.channel === 'lint').map((rule) => rule.id));
+
+/** Code point order, as Rust's BTreeMap orders keys; the default sort compares UTF-16 units. */
+function compareCodePoints(left: string, right: string): number {
+  for (let index = 0; index < left.length && index < right.length;) {
+    const difference = left.codePointAt(index)! - right.codePointAt(index)!;
+    if (difference !== 0) return difference;
+    index += left.codePointAt(index)! > 0xffff ? 2 : 1;
+  }
+  return left.length - right.length;
+}
+
+function firstCodePoints(text: string, count: number): string {
+  let end = 0;
+  for (let taken = 0; taken < count && end < text.length; taken++) end += text.codePointAt(end)! > 0xffff ? 2 : 1;
+  return text.slice(0, end);
+}
+
+export function assertLintRuleIds(settings: Readonly<Record<string, 'on' | 'off'>>): void {
+  let unknown: string | undefined;
+  for (const id of Object.keys(settings)) {
+    if (!switchableRules.has(id) && (unknown === undefined || compareCodePoints(id, unknown) < 0)) unknown = id;
+  }
+  if (unknown !== undefined) throw new Error(`Unknown lint rule in rules: ${JSON.stringify(firstCodePoints(unknown, 100))}. Completing carve://lint-rules/{ruleName} lists the rule ids.`);
+}
 
 function shortGuidance(message: string, rule: string): string {
   const verbs = /^(?:use|change|add|remove|link|check|give|write|close|escape|replace|rename|move|make|set|mark|wrap|enable|disable|open|delete|quote|separate|indent|correct|specify|choose)\b/i;

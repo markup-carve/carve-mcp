@@ -19,6 +19,7 @@ import {
   type ExtensionRenderer,
   type HeadingIds,
   type IncludeConfig,
+  type LintOptions,
   type RenderOptions,
 } from '@markup-carve/carve';
 import { autolink, citations, imgFence, semanticSpan, tabs, wikilinks, type CitationsOptions, type ExtensionBundle } from '@markup-carve/carve/extensions';
@@ -74,8 +75,12 @@ export function toWarning(diagnostic: Diagnostic, text: string | undefined): War
   };
 }
 
-export function lintDiagnostics(source: string, platforms: readonly LintPlatform[], includes?: IncludeConfig, upgrade = false): Diagnostic[] {
-  return lintV2(source, { platforms, ...(includes ? { includes } : {}), ...(upgrade ? { upgrade } : {}) });
+/** Per-call lint rule switches by rule id, as the engine's `rules` lint option. */
+export type LintRuleSettings = Readonly<Record<string, 'on' | 'off'>>;
+
+export function lintDiagnostics(source: string, platforms: readonly LintPlatform[], includes?: IncludeConfig, upgrade = false, rules: LintRuleSettings = {}): Diagnostic[] {
+  const switched = Object.keys(rules).length > 0 ? { rules: rules as LintOptions['rules'] } : {};
+  return lintV2(source, { platforms, ...switched, ...(includes ? { includes } : {}), ...(upgrade ? { upgrade } : {}) });
 }
 
 export type ExtensionName = 'tabs' | 'autolink' | 'semantic-spans' | 'wikilinks' | 'citations' | 'imgFence';

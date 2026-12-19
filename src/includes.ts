@@ -3,7 +3,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileSystemResolver } from '@markup-carve/carve/node';
 import type { ExtensionDefinition, IncludeConfig, IncludeResolver } from '@markup-carve/carve';
 import { includeDependencies } from '@markup-carve/carve';
-import { lintDiagnostics, lineColumn, parseTreeWithDiagnostics, stringOffsetOfByte, toWarning, type Diagnostic, type DocumentNode, type LintPlatform, type Warning } from './engine.js';
+import { lintDiagnostics, lineColumn, parseTreeWithDiagnostics, stringOffsetOfByte, toWarning, type Diagnostic, type DocumentNode, type LintPlatform, type LintRuleSettings, type Warning } from './engine.js';
 import { documentPathRefusal, hiddenPathRefusal, type Workspace } from './workspace.js';
 
 export interface IncludeRequest { includeRootIndex?: number; sourcePath?: string }
@@ -183,11 +183,11 @@ export function directiveSpan(text: string, line: number, column: number): { sta
  * A finding inside an included file carries that file's root-relative `file`;
  * its positions are in that file.
  */
-export function lintWithIncludes(source: string, scope: IncludeScope, platforms: readonly LintPlatform[], upgrade = false): IncludedLintWarning[] {
+export function lintWithIncludes(source: string, scope: IncludeScope, platforms: readonly LintPlatform[], upgrade = false, rules: LintRuleSettings = {}): IncludedLintWarning[] {
   const includes = includeConfig(scope);
   const read = textReader(scope, source);
   const parsed = parseTreeWithDiagnostics(source, { includes });
-  const linted = lintDiagnostics(source, platforms, includes, upgrade);
+  const linted = lintDiagnostics(source, platforms, includes, upgrade, rules);
   // lint already reports some include findings itself; add only the parse findings it lacks.
   const key = (entry: Diagnostic) => `${entry.code}\0${entry.file ?? ''}\0${entry.range?.startOffset ?? ''}\0${entry.range?.endOffset ?? ''}`;
   const seen = new Set(linted.map(key));

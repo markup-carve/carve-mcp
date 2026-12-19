@@ -24,6 +24,11 @@ import { toolEnabled, type ToolProfile } from './tool-profile.js';
 const { version: packageVersion } = createRequire(import.meta.url)('../package.json') as { version: string };
 
 const sourceSchema = z.string().describe('Carve source');
+// z.record drops an own `__proto__` key, which would turn an unknown id into an empty map.
+const lintRulesSchema = z.preprocess((raw, ctx) => {
+  if (raw !== null && typeof raw === 'object' && Object.hasOwn(raw, '__proto__')) ctx.addIssue({ code: 'custom', message: 'Unknown lint rule in rules: "__proto__".' });
+  return raw;
+}, z.record(z.string(), z.enum(['on', 'off']))).optional().describe('Rule id: on/off; style rules default off');
 const ALIGN_TABLES_DESCRIPTION = 'Pad table cells so columns align.';
 const sourceEditOutput = z.object({ start: z.number().int().min(0).describe('Inclusive UTF-8 byte offset'), end: z.number().int().min(0).describe('Exclusive UTF-8 byte offset'), replacement: z.string(),
   kind: z.enum(['formatting', 'syntax-migration', 'quick-fix', 'refactor']), code: z.string().min(1) }).strict();
@@ -448,11 +453,11 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
   if (toolEnabled(toolProfile, 'carve_lint')) server.registerTool('carve_lint', {
     title: 'Lint Carve',
     description: 'Find Carve lint issues.',
-    inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), upgrade: z.boolean().default(false), ...includeSettings }),
+    inputSchema: z.object({ source: sourceSchema, platforms: z.array(z.enum(KNOWN_LINT_PLATFORMS)).default([]), upgrade: z.boolean().default(false), rules: lintRulesSchema, ...includeSettings }),
     outputSchema: lintOutput,
     annotations: readOnly,
-  }, safe('carve_lint', observe, ({ source: document, platforms, upgrade, includeRootIndex, sourcePath }) => {
-    const output = lint(document, platforms, includeScope(workspace, { includeRootIndex, sourcePath }), upgrade);
+  }, safe('carve_lint', observe, ({ source: document, platforms, upgrade, rules, includeRootIndex, sourcePath }) => {
+    const output = lint(document, platforms, includeScope(workspace, { includeRootIndex, sourcePath }), upgrade, rules);
     return { ...output, warnings: output.warnings.map((warning) => ({ ...warning, resourceUri: `carve://lint-rules/${warning.rule}` })) };
   }));
 
