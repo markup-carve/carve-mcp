@@ -12,10 +12,20 @@ export const lintRuleNames = [...rules.keys()];
 /** Ids the `rules` lint option accepts: lint-channel rules, so both servers refuse parse and render-loss ids alike. */
 const switchableRules = new Set([...rules.values()].filter((rule) => rule.channel === 'lint').map((rule) => rule.id));
 
+function compareCodePoints(left: readonly string[], right: readonly string[]): number {
+  for (let index = 0; index < Math.min(left.length, right.length); index++) {
+    const difference = left[index]!.codePointAt(0)! - right[index]!.codePointAt(0)!;
+    if (difference !== 0) return difference;
+  }
+  return left.length - right.length;
+}
+
 export function assertLintRuleIds(settings: Readonly<Record<string, 'on' | 'off'>>): void {
-  // Sorted, as the Rust server's map, so both name the same id first.
-  const unknown = Object.keys(settings).sort().find((id) => !switchableRules.has(id));
-  if (unknown !== undefined) throw new Error(`Unknown lint rule in rules: ${JSON.stringify(unknown.slice(0, 100))}. Completing carve://lint-rules/{ruleName} lists the rule ids.`);
+  // Code point order and count, as the Rust server's BTreeMap and chars(), so both name the same id alike.
+  const unknown = Object.keys(settings).map((id) => Array.from(id))
+    .sort((left, right) => compareCodePoints(left, right))
+    .find((id) => !switchableRules.has(id.join('')));
+  if (unknown !== undefined) throw new Error(`Unknown lint rule in rules: ${JSON.stringify(unknown.slice(0, 100).join(''))}. Completing carve://lint-rules/{ruleName} lists the rule ids.`);
 }
 
 function shortGuidance(message: string, rule: string): string {
