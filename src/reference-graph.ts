@@ -18,14 +18,21 @@ function location(path: string, node: Record<string, unknown>): Location {
 
 function linkTarget(from: string, href: string): { path: string; id?: string } | null {
   if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(href)) return null;
-  const [rawPath, id] = href.split('#', 2);
+  const [encodedPath, encodedId] = href.split('#', 2);
+  let rawPath: string;
+  let id: string | undefined;
+  try {
+    rawPath = decodeURIComponent(encodedPath!.split('?', 1)[0]!);
+    id = encodedId === undefined ? undefined : decodeURIComponent(encodedId);
+  } catch { return null; }
   if (!rawPath) return { path: from, id };
   const path = posix.normalize(posix.join(dirname(from).replaceAll('\\', '/'), rawPath));
   if (path === '..' || path.startsWith('../')) return null;
   return { path, id };
 }
 
-function collect(path: string, ast: unknown): { definitions: Definition[]; references: Reference[] } {
+function collect(path: string, ast: unknown): { definitions: Definition[]; references: Reference[]; anchors: string[] } {
+  const anchors: string[] = [];
   const definitions: Definition[] = [];
   const references: Reference[] = [];
   const walk = (value: unknown): void => {
@@ -35,11 +42,13 @@ function collect(path: string, ast: unknown): { definitions: Definition[]; refer
     const at = location(path, node);
     const attrs = (node.attrs ?? {}) as Record<string, unknown>;
     const headingId = typeof attrs.id === 'string' ? attrs.id : typeof node.generatedId === 'string' ? node.generatedId : undefined;
+    if (headingId !== undefined) anchors.push(headingId);
     if (node.type === 'heading' && headingId !== undefined) definitions.push({ ...at, kind: 'heading', id: headingId });
     if (node.type === 'footnote' && typeof node.key === 'string') definitions.push({ ...at, kind: 'footnote', id: node.key });
     if (node.type === 'abbreviation_def' && typeof node.key === 'string') definitions.push({ ...at, kind: 'abbreviation', id: node.key });
     if (node.type === 'xref' && node.namespace === 'heading' && typeof node.key === 'string') references.push({ ...at, kind: 'heading', id: node.key, targetPath: path, targetId: node.key });
     if (node.type === 'footnote_ref' && typeof node.key === 'string') references.push({ ...at, kind: 'footnote', id: node.key, targetPath: path, targetId: node.key });
+    if (node.type === 'abbreviation' && typeof node.key === 'string') references.push({ ...at, kind: 'abbreviation', id: node.key, targetPath: path, targetId: node.key });
     if ((node.type === 'link' || node.type === 'image') && typeof (node.href ?? node.src) === 'string') {
       const href = String(node.href ?? node.src);
       const target = linkTarget(path, href);
@@ -48,7 +57,7 @@ function collect(path: string, ast: unknown): { definitions: Definition[]; refer
     for (const [, child] of childEntries(node)) walk(child);
   };
   walk(ast);
-  return { definitions, references };
+  return { definitions, references, anchors };
 }
 
 export async function buildReferenceGraph(workspace: Workspace, rootIndex: number, options: { maxDepth?: number; limit?: number } = {}) {
@@ -57,6 +66,7 @@ export async function buildReferenceGraph(workspace: Workspace, rootIndex: numbe
   const references: Reference[] = [];
   const errors: Array<{ path: string; message: string }> = [];
   const parsedPaths = new Set<string>();
+  const anchors = new Set<string>();
   let totalBytes = 0;
   let sizeTruncated = false;
   for (const path of listed.files.filter((file) => CARVE_EXTENSIONS.has(extname(file).toLowerCase()))) {
@@ -68,6 +78,7 @@ export async function buildReferenceGraph(workspace: Workspace, rootIndex: numbe
       parsedPaths.add(path);
       definitions.push(...found.definitions);
       references.push(...found.references);
+      for (const id of found.anchors) anchors.add(`${path}\0${id}`);
     } catch (error) {
       errors.push({ path, message: error instanceof Error ? error.message : String(error) });
     }
@@ -78,13 +89,18 @@ export async function buildReferenceGraph(workspace: Workspace, rootIndex: numbe
   const key = (kind: string, path: string, id: string) => `${kind}\0${path}\0${id}`;
   const definitionKeys = new Set(definitions.map((item) => key(item.kind, item.path, item.id)));
   const listedFiles = new Set(listed.files);
+  const unscanned = new Set<string>();
+  for (const { kind, targetPath } of references) {
+    if (kind === 'link' && !listedFiles.has(targetPath) && !unscanned.has(targetPath)
+      && await workspace.hasDocument(rootIndex, targetPath)) unscanned.add(targetPath);
+  }
   const edges = references.map((reference) => {
-    const localKind = reference.kind === 'heading' || reference.kind === 'footnote';
-    const resolved = localKind ? definitionKeys.has(key(reference.kind, reference.targetPath, reference.targetId ?? reference.id))
+    const localKind = reference.kind === 'heading' || reference.kind === 'footnote' || reference.kind === 'abbreviation';
+    const resolved = localKind ? (reference.kind === 'heading' && anchors.has(`${reference.targetPath}\0${reference.targetId ?? reference.id}`)) || definitionKeys.has(key(reference.kind, reference.targetPath, reference.targetId ?? reference.id))
       : reference.kind === 'link' ? /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(reference.id)
-        || (listedFiles.has(reference.targetPath) && (!reference.targetId
+        || (unscanned.has(reference.targetPath) ? (reference.targetId ? null : true) : listedFiles.has(reference.targetPath) && (!reference.targetId
           || (!CARVE_EXTENSIONS.has(extname(reference.targetPath).toLowerCase()) || !parsedPaths.has(reference.targetPath)
-            ? null : definitionKeys.has(key('heading', reference.targetPath, reference.targetId)))))
+            ? null : anchors.has(`${reference.targetPath}\0${reference.targetId}`))))
       : /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(reference.id) ? true : null;
     return { ...reference, resolved };
   });

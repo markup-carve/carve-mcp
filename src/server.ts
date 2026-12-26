@@ -1,9 +1,9 @@
-import { McpServer, ResourceNotFoundError, ResourceTemplate } from '@modelcontextprotocol/server';
+import { McpServer, ResourceNotFoundError, ResourceTemplate, UriTemplate } from '@modelcontextprotocol/server';
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import { CarveRenderError, ENGINE_VERSION as LIB_VERSION, LINT_PLATFORMS as KNOWN_LINT_PLATFORMS } from './engine.js';
 import * as z from 'zod/v4';
-import { applyReversibleStructuredAstPatch, applyStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, format as formatCarve, lint, MAX_AST_PATCH_OPERATIONS, MAX_SEMANTIC_EDIT_STEPS, MAX_SOURCE_BYTES, migrate, parse, parseForTool, planSemanticAstEdit, render, selectAstNodes, upgrade, type SemanticAstEdit, type SemanticAstEditStep } from './tools.js';
+import { applyReversibleStructuredAstPatch, applyStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, format as formatCarve, lint, MAX_AST_PATCH_OPERATIONS, MAX_SEMANTIC_EDIT_STEPS, MAX_SOURCE_BYTES, migrate, parse, parseForTool, planSemanticAstEdit, render, selectAstNodes, StrictLossError, upgrade, type SemanticAstEdit, type SemanticAstEditStep } from './tools.js';
 import { authoringGuide, ruleIds, ruleIndexMarkdown, ruleMarkdown, specDocument, specDocumentNames, specIndexMarkdown, upgradeEntryIds, upgradeEntryMarkdown, upgradeMapMarkdown } from './resources.js';
 import { lintRuleMarkdown, lintRuleNames, lintSummary } from './lint-rules.js';
 import { prepareWorkspace, type Workspace, type WorkspaceOptions } from './workspace.js';
@@ -159,6 +159,15 @@ function failure(message: string, details: Record<string, unknown> = {}) {
   return { content: [{ type: 'text' as const, text: message }], structuredContent: { error: message, ...details }, isError: true };
 }
 
+/** A rule id such as `a11y/image-alt` holds a slash, which a simple template expression does not match. */
+class LintRuleTemplate extends UriTemplate {
+  override match(uri: string) {
+    const name = /^carve:\/\/lint-rules\/([^?#]+)$/.exec(uri)?.[1];
+    if (name === undefined) return null;
+    try { return { ruleName: decodeURIComponent(name) }; } catch { return null; }
+  }
+}
+
 function observeSafely(observe: ToolObserver | undefined, event: Parameters<ToolObserver>[0]): void {
   try { observe?.(event); } catch { /* Observability must never change tool behavior. */ }
 }
@@ -175,9 +184,10 @@ function safe<T extends unknown[]>(tool: string, observe: ToolObserver | undefin
       observeSafely(observe, { tool, status: 'error', durationMs: Math.round(performance.now() - started) });
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof SourceEditRefusal) return failure(message, error.details);
-      if (error instanceof CarveRenderError) {
+      if (error instanceof CarveRenderError || error instanceof StrictLossError) {
         const losses = error.diagnostics.filter((entry) => entry.channel === 'render-loss');
-        return failure(message, { losses, totalLosses: losses.length, truncated: false });
+        const suppressed = error instanceof StrictLossError ? error.suppressed : 0;
+        return failure(message, { losses, totalLosses: losses.length + suppressed, truncated: suppressed > 0 });
       }
       return failure(message);
     }
@@ -264,7 +274,8 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
       const document = await documentSource({ rootIndex, path });
       const checkedPath = posix.normalize(path.replaceAll('\\', '/'));
       if (dryRun === false && !expectedSha256) throw new Error('expectedSha256 is required when dryRun is false.');
-      const { output, result } = replaceSource(document.source, selector, text, { scope, expectedSha256, sha256: document.sha256 });
+      const { output, result } = replaceSource(document.source, selector, text, { scope, expectedSha256, sha256: document.sha256,
+        includes: includeScope(workspace, { includeRootIndex: rootIndex, sourcePath: checkedPath }) });
       const options = { maxDepth: workspace.review.maxDepth ?? 10, limit: workspace.review.limit ?? 500,
         platforms: workspace.review.platforms ?? [], checkLinks: true, checkAnchors: true, strict: true };
       const before = await reviewWorkspace(workspace, rootIndex, options);
@@ -436,7 +447,7 @@ export async function createServer(workspaceOptions?: WorkspaceOptions, observe?
     return { contents: [{ uri: uri.href, mimeType: 'text/markdown', text }] };
   });
 
-  server.registerResource('carve-lint-rule', new ResourceTemplate('carve://lint-rules/{ruleName}', {
+  server.registerResource('carve-lint-rule', new ResourceTemplate(new LintRuleTemplate('carve://lint-rules/{ruleName}'), {
     list: undefined,
     complete: { ruleName: (value) => lintRuleNames.filter((name) => name.startsWith(value.toLowerCase())) },
   }), {

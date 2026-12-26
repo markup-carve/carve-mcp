@@ -1,4 +1,5 @@
 import { nodeRange, position, resolveSourceBlocks, sha256Text, SourceOffsets, withoutAttributeLines, type BlockScope } from './blocks.js';
+import type { IncludeScope } from './includes.js';
 import { astIdentity, astNodes, lint, MAX_SOURCE_BYTES, parse, validateSource, validateStructuredPayload, type AstSelector } from './tools.js';
 
 // A refusal leaves the document unchanged and tells the caller why in fields
@@ -9,8 +10,8 @@ export class SourceEditRefusal extends Error {
 
 type LintFinding = { line: number; column: number; rule: string; message: string; start: number; end: number; resourceUri: string };
 
-function lintFindings(source: string): LintFinding[] {
-  return lint(source).warnings.map(({ line, column, rule, message, start, end }) => (
+function lintFindings(source: string, includes?: IncludeScope): LintFinding[] {
+  return lint(source, [], includes).warnings.filter(({ file }) => file === undefined).map(({ line, column, rule, message, start, end }) => (
     { line, column, rule, message, start, end, resourceUri: `carve://lint-rules/${rule}` }));
 }
 
@@ -106,7 +107,21 @@ function assertSurroundingsUnchanged(before: unknown, after: unknown, target: st
   }
 }
 
-export interface ReplaceSourceOptions { scope?: BlockScope; expectedSha256?: string; sha256?: string; includeSource?: boolean }
+// Columns have no source position, so the check below cannot see a cell that realigns its whole column.
+function assertTableColumnsUnchanged(before: unknown, after: unknown, target: string): void {
+  const columns = (tree: unknown) => new Map(astNodes(tree as never)
+    .filter(({ path, node }) => node.type === 'table' && target.startsWith(`${path}/`))
+    .map(({ path, node }) => [path, JSON.stringify(node.columns ?? null)]));
+  const kept = columns(after);
+  for (const [path, value] of columns(before)) {
+    if (kept.has(path) && kept.get(path) !== value) {
+      throw new SourceEditRefusal('The replacement changes how the rest of the document parses: it realigns a whole table column.',
+        { reason: 'surroundings-changed', nodeType: 'table' });
+    }
+  }
+}
+
+export interface ReplaceSourceOptions { scope?: BlockScope; expectedSha256?: string; sha256?: string; includeSource?: boolean; includes?: IncludeScope }
 
 export function replaceSource(source: string, selector: AstSelector, text: string, options: ReplaceSourceOptions = {}) {
   validateSource(source);
@@ -136,11 +151,12 @@ export function replaceSource(source: string, selector: AstSelector, text: strin
     throw new SourceEditRefusal(`The replacement no longer parses as the selected ${type}.`,
       { reason: 'node-kind-changed', expected: type, actual: replaced && replacedStart === range.start ? String(replaced.type) : null });
   }
+  assertTableColumnsUnchanged(ast, after, path);
   const trailingSpace = text.length - text.replace(/[ \t\r\n]+$/u, '').length;
   assertSurroundingsUnchanged(ast, after, path, range.start, range.end, textBytes - (range.end - range.start), trailingSpace);
 
   const unitStart = offsets.unit(range.start);
-  const findings = compareFindings(lintFindings(source), lintFindings(result), unitStart, offsets.unit(range.end), unitStart + text.length);
+  const findings = compareFindings(lintFindings(source, options.includes), lintFindings(result, options.includes), unitStart, offsets.unit(range.end), unitStart + text.length);
   if (findings.introduced.length > 0) {
     const listed = findings.introduced.map(({ rule, line }) => `${rule} (line ${line})`).join(', ');
     throw new SourceEditRefusal(`The replacement introduces lint findings: ${listed}.`, { reason: 'new-lint-findings', introduced: findings.introduced });

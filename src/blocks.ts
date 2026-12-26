@@ -51,6 +51,16 @@ export interface SourceRange { start: number; end: number; startLine: number; en
 // A section runs from its heading to the last node before the next heading of
 // the same or a higher level in the same container. Trailing blank lines and a
 // following heading's attribute line stay outside it.
+/** Where the first positioned child starts: a brace line at or after it is content, not attributes. */
+function firstChildOffset(node: Record<string, unknown>): number {
+  const children = Array.isArray(node.children) ? node.children as Array<Record<string, unknown>> : [];
+  for (const child of children) {
+    const pos = position(child);
+    if (pos) return pos.startOffset;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
 /**
  * A 0.2 block position starts at its attribute lines; the block's own source
  * starts after them, so a replacement keeps the attributes.
@@ -59,11 +69,13 @@ export function withoutAttributeLines(pos: Position, node: Record<string, unknow
   if (!node.attrs) return pos;
   let start = pos.startOffset;
   let line = pos.startLine;
+  const content = firstChildOffset(node);
   for (;;) {
     const rest = offsets.source.slice(offsets.unit(start), offsets.unit(pos.endOffset));
     const match = /^[ \t]*\{[^\n]*\}[ \t]*\r?\n/.exec(rest);
-    if (!match || match[0].length >= rest.length) return { ...pos, startOffset: start, startLine: line };
-    start += Buffer.byteLength(match[0], 'utf8');
+    const next = match ? start + Buffer.byteLength(match[0], 'utf8') : start;
+    if (!match || match[0].length >= rest.length || next > content) return { ...pos, startOffset: start, startLine: line };
+    start = next;
     line += 1;
   }
 }
