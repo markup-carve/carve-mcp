@@ -1,6 +1,31 @@
-import { parseToolProfile, type ToolProfile } from './tool-profile.js';
+import { parseToolProfile, TOOL_PROFILES, type ToolProfile } from './tool-profile.js';
 
 export interface CliOptions { roots: string[]; allowWrite: boolean; http: boolean; host: string; port: number; toolProfile: ToolProfile; config?: string }
+
+export const HELP = `carve-mcp - MCP server for Carve
+
+Usage: carve-mcp [--config FILE] [--root PATH ...] [--allow-write] [--tool-profile PROFILE]
+                 [--http [--host HOST] [--port PORT]]
+       carve-mcp [--help | --version]
+
+Options:
+  --config FILE           Read roots and review settings from a JSON file
+  --root PATH             Allow file access below this absolute path; repeatable
+  --allow-write           Allow writes below the roots; needs a configured root
+  --tool-profile PROFILE  ${TOOL_PROFILES.join(', ')} (default: all)
+  --http                  Serve Streamable HTTP instead of standard input and output
+  --host HOST             HTTP host (default: 127.0.0.1)
+  --port PORT             HTTP port, 0 to 65535 (default: 3000)
+  -h, --help              Show this help
+  -V, --version           Show the version`;
+
+/** The text for a lone help or version flag. Like the native server, neither combines with other arguments. */
+export function informationalOutput(args: string[], version: string): string | undefined {
+  if (args.length !== 1) return undefined;
+  if (args[0] === '-h' || args[0] === '--help') return HELP;
+  if (args[0] === '-V' || args[0] === '--version') return `carve-mcp ${version}`;
+  return undefined;
+}
 
 export function parseArgs(args: string[]): CliOptions {
   const roots: string[] = [];

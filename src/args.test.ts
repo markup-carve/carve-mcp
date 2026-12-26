@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseArgs } from './args.js';
+import { HELP, informationalOutput, parseArgs } from './args.js';
 
 describe('workspace CLI', () => {
   it('parses roots and defaults', () => expect(parseArgs(['--root=/tmp/project', '--allow-write'])).toEqual({
@@ -13,5 +13,19 @@ describe('workspace CLI', () => {
     expect(() => parseArgs(['--root', 'relative'])).toThrow(/absolute/);
     expect(() => parseArgs(['--config='])).toThrow(/requires/);
     expect(() => parseArgs(['--tool-profile', 'unknown'])).toThrow(/review, convert, structure, workspace, all/);
+  });
+});
+
+describe('help and version', () => {
+  it.each(['-h', '--help'])('answers %s with the usage text', (flag) => expect(informationalOutput([flag], '1.2.3')).toBe(HELP));
+  it.each(['-V', '--version'])('answers %s with the version', (flag) => expect(informationalOutput([flag], '1.2.3')).toBe('carve-mcp 1.2.3'));
+  it('leaves every other argument list to parseArgs', () => {
+    expect(informationalOutput([], '1.2.3')).toBeUndefined();
+    expect(informationalOutput(['--http'], '1.2.3')).toBeUndefined();
+    expect(informationalOutput(['--help', '--http'], '1.2.3')).toBeUndefined();
+    expect(() => parseArgs(['--help', '--http'])).toThrow(/Unknown argument: --help/);
+  });
+  it('names every option parseArgs accepts', () => {
+    for (const option of ['--config', '--root', '--allow-write', '--tool-profile', '--http', '--host', '--port']) expect(HELP).toContain(option);
   });
 });

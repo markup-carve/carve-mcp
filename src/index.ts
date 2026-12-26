@@ -1,10 +1,18 @@
 #!/usr/bin/env node
+import { createRequire } from 'node:module';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { parseErrorFilter } from './stdio.js';
 import { createServer } from './server.js';
-import { parseArgs } from './args.js';
+import { informationalOutput, parseArgs } from './args.js';
 import { createHttpServer } from './http.js';
 import { loadProjectConfiguration } from './config.js';
+
+const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
+const information = informationalOutput(process.argv.slice(2), version);
+if (information !== undefined) {
+  console.log(information);
+  process.exit(0);
+}
 
 let parsed: ReturnType<typeof parseArgs>;
 let project: Awaited<ReturnType<typeof loadProjectConfiguration>> = {};
