@@ -41,6 +41,8 @@ struct Snapshot {
     kept: usize,
     #[cfg(test)]
     opened: usize,
+    #[cfg(test)]
+    fillers: usize,
     /// The path below the root behind each id that is not that path itself.
     paths: HashMap<String, PathBuf>,
     /// The texts handed to the engine, by id.
@@ -119,8 +121,14 @@ impl IncludeScope {
     }
 
     fn config(&self) -> Result<api::Includes, String> {
+        self.config_for(true)
+    }
+
+    /// Without `causes` the findings of the expansion do not tell a file that is
+    /// too large from one that cannot be read.
+    fn config_for(&self, causes: bool) -> Result<api::Includes, String> {
         let root = std::fs::canonicalize(&self.root).map_err(|error| error.to_string())?;
-        let mut includes = api::Includes::new(include_resolver(root, self.clone()));
+        let mut includes = api::Includes::new(include_resolver(root, self.clone(), causes));
         includes.file.clone_from(&self.source_path);
         Ok(includes)
     }
@@ -137,6 +145,11 @@ impl IncludeScope {
     #[cfg(test)]
     pub(crate) fn opened_files(&self) -> usize {
         self.snapshot().opened
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fillers(&self) -> usize {
+        self.snapshot().fillers
     }
 
     /// The text an include of this call read from `file`.
@@ -313,7 +326,8 @@ pub(crate) fn render_document(
     }
     // Rendered from source, not from the included tree: only then does the
     // engine say where a loss is.
-    options.includes = scope.map(IncludeScope::config).transpose()?;
+    // The report has the causes, and the findings of this expansion are dropped.
+    options.includes = scope.map(|scope| scope.config_for(false)).transpose()?;
     let mut rendered = host
         .render_with_diagnostics(source, &options)
         .map_err(|error| render_failure(&error, maximum))?;
@@ -339,7 +353,7 @@ pub(crate) fn render_document(
     ))
 }
 
-fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
+fn include_resolver(root: PathBuf, scope: IncludeScope, causes: bool) -> api::Resolver {
     Arc::new(move |request: &api::Request<'_>| {
         use api::Cause;
         if Path::new(request.path).is_absolute() {
@@ -382,8 +396,13 @@ fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
                 Ok(api::IncludeAnswer::new(bytes.to_vec(), id))
             }
             Err(Refusal::Cause(cause)) => Err(cause),
+            Err(Refusal::TooLarge) if !causes => Err(Cause::Unreadable),
             // Filler for the engine to refuse by its size.
             Err(Refusal::TooLarge) => {
+                #[cfg(test)]
+                {
+                    snapshot.fillers += 1;
+                }
                 Ok(api::IncludeAnswer::new(vec![b' '; INCLUDE_BYTES + 1], id))
             }
             // The engine reports the cycle before it looks at the text.

@@ -973,6 +973,28 @@ fn files_past_the_snapshot_are_refused_by_size_in_every_tool() {
 }
 
 #[test]
+fn an_html_render_builds_the_text_of_an_oversized_file_once_per_include() {
+    let (root, server) = project(&[], false);
+    std::fs::write(root.join("huge.txt"), "a ".repeat(4_500_000)).unwrap();
+    let scope = server.include_scope(Some(0), None).unwrap().unwrap();
+    let source = "{{ huge.txt }}\n\n".repeat(3);
+    let settings = RenderSettings::default();
+    let (value, report) =
+        crate::engine2::render_document(&source, "html", &settings, Some(&scope), None).unwrap();
+    assert_eq!(scope.fillers(), 3);
+    assert_eq!(
+        list(&report.unwrap()["warnings"], "rule"),
+        ["include-budget"; 3]
+    );
+    let losses = &value["diagnostics"];
+    assert_eq!(list(losses, "code"), ["include-unresolved"; 3]);
+    assert_eq!(
+        list(losses, "path"),
+        ["/children/0", "/children/1", "/children/2"]
+    );
+}
+
+#[test]
 fn a_binary_file_is_opened_once_for_all_its_includes() {
     let (root, server) = project(&[], false);
     std::fs::write(root.join("binary.txt"), vec![0; 8_000_000]).unwrap();
