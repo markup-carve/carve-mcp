@@ -864,3 +864,45 @@ fn one_call_reads_each_include_once() {
     std::fs::write(root.join("late.crv"), "Late\n").unwrap();
     assert_eq!(render(), first);
 }
+
+#[test]
+fn an_include_finding_names_the_occurrence_that_failed() {
+    let files = [("a.crv", "{{ b.crv }}\n"), ("b.crv", "{{ a.crv }}\n")];
+    let (_, server) = project(&files, false);
+    let source = "{{ a.crv }}\n\n{{ b.crv }}\n";
+    let paths = [
+        "/children/0/children/0/children/0",
+        "/children/1/children/0/children/0",
+    ];
+    let input = json!({"source": source, "target": "html", "includeRootIndex": 0});
+    let rendered = ok(server.render(call(input)));
+    assert_eq!(list(&rendered["losses"], "path"), paths);
+    for source_path in [None, Some("main.crv")] {
+        let mut input = json!({"source": source, "includeRootIndex": 0});
+        if let Some(path) = source_path {
+            input["sourcePath"] = json!(path);
+        }
+        let linted = ok(server.lint(call(input)));
+        assert_eq!(list(&linted["warnings"], "path"), paths);
+        assert_eq!(linted["warnings"][1]["includedBy"][0]["start"], 13);
+    }
+}
+
+#[test]
+fn an_oversized_include_is_refused_by_size_and_not_kept() {
+    let (root, server) = project(&[], false);
+    let mut source = String::new();
+    for index in 0..6 {
+        let name = format!("part{index}.txt");
+        std::fs::write(root.join(&name), "a ".repeat(3_500_000)).unwrap();
+        source.push_str(&format!("{{{{ {name} @lines:9-9 }}}}\n\n"));
+    }
+    std::fs::write(root.join("huge.txt"), "a".repeat(9_000_000)).unwrap();
+    let input = json!({"source": "{{ huge.txt }}\n", "includeRootIndex": 0});
+    let warning = ok(server.parse(call(input)))["includes"]["warnings"][0].clone();
+    assert_eq!(warning["rule"], "include-budget");
+
+    let scope = server.include_scope(Some(0), None).unwrap().unwrap();
+    crate::engine2::parse_included(&source, &scope, &RenderSettings::default()).unwrap();
+    assert!(scope.kept_bytes() <= 33_554_432, "{}", scope.kept_bytes());
+}

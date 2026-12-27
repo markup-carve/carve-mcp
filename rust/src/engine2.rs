@@ -7,16 +7,52 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
+    io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock, PoisonError},
 };
+
+/// The most included text one expansion takes (C2-N-065).
+const INCLUDE_BYTES: usize = 8_388_608;
+
+/// The most text the includes of one call may keep in memory.
+const SNAPSHOT_BYTES: usize = 4 * INCLUDE_BYTES;
 
 /// What the includes of one call read. A call expands its includes more than
 /// once; each expansion must see the same files, and the same missing ones.
 #[derive(Debug, Default)]
 struct Snapshot {
-    answers: HashMap<(PathBuf, bool), Result<api::IncludeAnswer, api::Cause>>,
-    contents: HashMap<String, Vec<u8>>,
+    /// The file id behind a path, as a code include or not.
+    answers: HashMap<(PathBuf, bool), Result<String, api::Cause>>,
+    /// Files read from disk; `None` for one too large to include.
+    contents: HashMap<String, Option<Vec<u8>>>,
+    kept: usize,
+}
+
+impl Snapshot {
+    fn read(&mut self, id: &str, path: &Path) -> Result<(), api::Cause> {
+        if self.contents.contains_key(id) {
+            return Ok(());
+        }
+        let room = INCLUDE_BYTES.min(SNAPSHOT_BYTES - self.kept);
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| file.take(room as u64 + 1).read_to_end(&mut bytes))
+            .map_err(|_| api::Cause::Unreadable)?;
+        let bytes = (bytes.len() <= room).then_some(bytes);
+        self.kept += bytes.as_ref().map_or(0, Vec::len);
+        self.contents.insert(id.to_owned(), bytes);
+        Ok(())
+    }
+
+    /// A file that was not kept answers with text past the engine's limit, so
+    /// the engine reports its size.
+    fn text(&self, id: &str) -> Vec<u8> {
+        match self.contents.get(id) {
+            Some(Some(bytes)) => bytes.clone(),
+            _ => vec![b' '; INCLUDE_BYTES + 1],
+        }
+    }
 }
 
 /// The files a call may include, and the document that includes them.
@@ -51,12 +87,22 @@ impl IncludeScope {
         Ok(includes)
     }
 
+    #[cfg(test)]
+    pub(crate) fn kept_bytes(&self) -> usize {
+        let snapshot = self.snapshot.lock().unwrap();
+        snapshot.contents.values().flatten().map(Vec::len).sum()
+    }
+
     /// The text an include of this call read from `file`.
     fn text(&self, file: &str) -> String {
+        if let Some(content) = self.replacements.get(file) {
+            return content.clone();
+        }
         let snapshot = self.snapshot.lock().unwrap_or_else(PoisonError::into_inner);
         snapshot
             .contents
             .get(file)
+            .and_then(Option::as_ref)
             .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
             .unwrap_or_default()
     }
@@ -266,21 +312,32 @@ fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
             .snapshot
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let Snapshot { answers, contents } = &mut *snapshot;
-        answers
-            .entry((lexical.clone(), code))
-            .or_insert_with(|| read_include(&root, &lexical, code, &scope, contents))
-            .clone()
+        let key = (lexical, code);
+        let answer = match snapshot.answers.get(&key) {
+            Some(answer) => answer.clone(),
+            None => {
+                let answer = find_include(&root, &key.0, code, &scope, &mut snapshot);
+                snapshot.answers.insert(key, answer.clone());
+                answer
+            }
+        };
+        let id = answer?;
+        let text = scope
+            .replacements
+            .get(&id)
+            .map_or_else(|| snapshot.text(&id), |text| text.clone().into_bytes());
+        Ok(api::IncludeAnswer::new(text, id))
     })
 }
 
-fn read_include(
+/// The id of the file a path leads to, whose contents the snapshot then has.
+fn find_include(
     root: &Path,
     lexical: &Path,
     code: bool,
     scope: &IncludeScope,
-    contents: &mut HashMap<String, Vec<u8>>,
-) -> Result<api::IncludeAnswer, api::Cause> {
+    snapshot: &mut Snapshot,
+) -> Result<String, api::Cause> {
     use api::Cause;
     // Refused before the file is looked up, so the answer does not say whether it exists.
     let refused = |path: &Path| {
@@ -293,7 +350,7 @@ fn read_include(
     let requested = root.join(lexical);
     let canonical = std::fs::canonicalize(&requested).map_err(|_| Cause::NotFound)?;
     let resolved = canonical
-        .strip_prefix(&root)
+        .strip_prefix(root)
         .map_err(|_| Cause::OutsideRoot)?;
     let lexical_id = lexical
         .to_string_lossy()
@@ -314,15 +371,10 @@ fn read_include(
     if !std::fs::metadata(&canonical).is_ok_and(|metadata| metadata.is_file()) {
         return Err(Cause::Unreadable);
     }
-    if let Some(content) = scope.replacements.get(&id) {
-        contents.insert(id.clone(), content.clone().into_bytes());
-    } else if !contents.contains_key(&id) {
-        contents.insert(
-            id.clone(),
-            std::fs::read(&canonical).map_err(|_| Cause::Unreadable)?,
-        );
+    if !scope.replacements.contains_key(&id) {
+        snapshot.read(&id, &canonical)?;
     }
-    Ok(api::IncludeAnswer::new(contents[&id].clone(), id))
+    Ok(id)
 }
 
 pub(crate) fn parse_included(
@@ -367,6 +419,18 @@ struct Directive {
     file: Option<String>,
     range: api::ByteRange,
     included_by: Vec<api::IncludedBy>,
+    expanded: bool,
+}
+
+impl Directive {
+    /// Whether `chain` leads here. The top-level document may be unnamed.
+    fn is_reached_by(&self, chain: &[api::IncludedBy]) -> bool {
+        self.included_by.len() == chain.len()
+            && self.included_by.iter().zip(chain).all(|(own, other)| {
+                own.range == other.range
+                    && (own.file == other.file || own.file.is_none() || other.file.is_none())
+            })
+    }
 }
 
 fn directives(tree: &Value) -> Vec<Directive> {
@@ -393,13 +457,16 @@ fn directives(tree: &Value) -> Vec<Directive> {
             file: pos["file"].as_str().map(str::to_owned),
             range: api::ByteRange::new(offset("startOffset"), offset("endOffset")),
             included_by,
+            expanded: node.contains_key("children"),
         });
     }
     found
 }
 
 /// Gives include findings the tree path of the directive they are about. A
-/// file included twice has the same directive twice, reported in tree order.
+/// file included twice has the same directive twice. The inclusion chain tells
+/// them apart, but the engine gives every loss the first chain; losses come in
+/// the tree order of the unexpanded directives instead.
 fn add_include_paths(entries: &mut [api::Entry], tree: &api::Tree) -> Result<(), String> {
     let wants_path = |entry: &api::Entry| is_include_finding(entry) && entry.path.is_none();
     if !entries.iter().any(wants_path) {
@@ -421,12 +488,22 @@ fn add_include_paths(entries: &mut [api::Entry], tree: &api::Tree) -> Result<(),
         let Some(directives) = places.get(&key) else {
             continue;
         };
-        let times = seen.entry((entry.code.to_string(), key)).or_insert(0);
-        if let Some(directive) = directives.get(*times).or_else(|| directives.last()) {
+        let directive = if entry.channel.as_str() == "render-loss" {
+            let times = seen.entry(key).or_insert(0);
+            *times += 1;
+            directives
+                .iter()
+                .filter(|directive| !directive.expanded)
+                .nth(*times - 1)
+        } else {
+            directives
+                .iter()
+                .find(|directive| directive.is_reached_by(&entry.included_by))
+        };
+        if let Some(directive) = directive {
             entry.path = Some(directive.path.clone());
             entry.included_by.clone_from(&directive.included_by);
         }
-        *times += 1;
     }
     Ok(())
 }
