@@ -108,6 +108,23 @@ pub(crate) struct IncludeScope {
     snapshot: Arc<Mutex<Snapshot>>,
 }
 
+impl Snapshot {
+    /// The path below the root that an id stands for.
+    fn path<'a>(&'a self, id: &'a str) -> &'a Path {
+        self.paths.get(id).map_or(Path::new(id), PathBuf::as_path)
+    }
+
+    /// The id of the path below the root that `path` in the file `from` leads to.
+    fn target(&self, from: Option<&str>, path: &str) -> Option<String> {
+        let base = from
+            .map(|from| self.path(from))
+            .and_then(Path::parent)
+            .unwrap_or(Path::new(""));
+        let joined = crate::workspace::rooted_normalize(&base.join(path))?;
+        Some(crate::workspace::relative_string(&joined))
+    }
+}
+
 impl IncludeScope {
     pub(crate) fn new(root_index: usize, root: PathBuf, source_path: Option<String>) -> Self {
         Self {
@@ -162,16 +179,6 @@ impl IncludeScope {
             .get(file)
             .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
             .unwrap_or_default()
-    }
-
-    /// The path below the root that `path` in the file `from` stands for.
-    fn target(&self, from: Option<&str>, path: &str) -> Option<String> {
-        let base = from
-            .or(self.source_path.as_deref())
-            .and_then(|from| Path::new(from).parent())
-            .unwrap_or(Path::new(""));
-        let joined = crate::workspace::rooted_normalize(&base.join(path))?;
-        Some(crate::workspace::relative_string(&joined))
     }
 }
 
@@ -363,12 +370,7 @@ fn include_resolver(root: PathBuf, scope: IncludeScope, causes: bool) -> api::Re
         let mut snapshot = scope.snapshot();
         let base = request
             .from
-            .map(|from| {
-                snapshot
-                    .paths
-                    .get(from)
-                    .map_or(Path::new(from), |path| path)
-            })
+            .map(|from| snapshot.path(from))
             .and_then(Path::parent)
             .unwrap_or(Path::new(""));
         let lexical = crate::workspace::rooted_normalize(&base.join(request.path))
@@ -383,7 +385,7 @@ fn include_resolver(root: PathBuf, scope: IncludeScope, causes: bool) -> api::Re
             }
         }?;
         if let Ok(path) = canonical.strip_prefix(&root)
-            && path.to_str().is_none()
+            && path.to_str() != Some(&id)
         {
             snapshot.paths.insert(id.clone(), path.to_owned());
         }
@@ -607,8 +609,9 @@ fn name_size_refusals(
     let refused: BTreeSet<_> = directives(&tree)
         .into_iter()
         .filter(|directive| {
-            scope
-                .target(directive.file.as_deref(), &directive.target)
+            let from = directive.file.as_deref().or(scope.source_path.as_deref());
+            snapshot
+                .target(from, &directive.target)
                 .is_some_and(|target| snapshot.without_room.contains(&target))
         })
         .map(|directive| (directive.file, directive.range.start_offset))
@@ -639,10 +642,10 @@ fn dependencies(tree: &api::Tree, scope: &IncludeScope) -> Vec<Value> {
     let mut rows: Vec<Value> = Vec::new();
     for dependency in api::include_dependencies(tree) {
         let read = dependency.file.is_some();
-        let Some(path) = dependency
-            .file
-            .or_else(|| scope.target(dependency.from.as_deref(), &dependency.path))
-        else {
+        let Some(path) = dependency.file.or_else(|| {
+            let from = dependency.from.as_deref().or(scope.source_path.as_deref());
+            scope.snapshot().target(from, &dependency.path)
+        }) else {
             continue;
         };
         match rows.iter_mut().find(|row| row["path"] == path) {

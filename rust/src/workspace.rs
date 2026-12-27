@@ -65,7 +65,8 @@ fn include_project_warning(path: &str, line: u64, column: u64, message: String) 
 }
 
 /// A path as text. Bytes that are not UTF-8 are written as `\xFF`, so two names
-/// that differ only there stay apart.
+/// that differ only there stay apart. A name that spells such an escape itself
+/// has its backslash written as `\x5C`.
 pub(crate) fn relative_string(path: &Path) -> String {
     let mut text = String::new();
     for part in path.components() {
@@ -73,13 +74,24 @@ pub(crate) fn relative_string(path: &Path) -> String {
             text.push('/');
         }
         for chunk in part.as_os_str().as_encoded_bytes().utf8_chunks() {
-            text.push_str(chunk.valid());
+            let mut pieces = chunk.valid().split('\\');
+            text.push_str(pieces.next().unwrap_or_default());
+            for piece in pieces {
+                text.push_str(if spells_byte(piece) { "\\x5C" } else { "\\" });
+                text.push_str(piece);
+            }
             for byte in chunk.invalid() {
                 text.push_str(&format!("\\x{byte:02X}"));
             }
         }
     }
     text
+}
+
+/// Whether text after a backslash reads as the `xFF` of an escaped byte.
+fn spells_byte(text: &str) -> bool {
+    matches!(text.as_bytes(), [b'x', high, low, ..]
+        if [high, low].iter().all(|digit| matches!(digit, b'0'..=b'9' | b'A'..=b'F')))
 }
 
 /// Why a root-relative path is not a workspace document, or `None` when it is.
@@ -883,19 +895,14 @@ struct DocumentLink {
     column: usize,
 }
 
-/// The links of a document: from the parsed tree of a Carve file, by their
-/// spelling in any other format, which this server has no positioned parser for.
-/// Markdown files give their reference links too.
+/// The links of a document: from the parsed tree of a Carve or Markdown file, by
+/// their spelling in any other format, which this server has no positioned parser for.
 fn document_links(path: &str, source: &str) -> Result<Vec<DocumentLink>, String> {
+    if is_markdown(path) {
+        return Ok(markdown_links(source));
+    }
     if folds_anchors(path) {
-        let mut links = spelled_links(source);
-        let extension = Path::new(path).extension().and_then(|value| value.to_str());
-        if extension
-            .is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "md" | "markdown"))
-        {
-            links.extend(markdown_reference_links(source));
-        }
-        return Ok(links);
+        return Ok(spelled_links(source));
     }
     let tree = crate::engine2::parse(source, true)?;
     let lines = Lines::new(source);
@@ -912,10 +919,7 @@ fn document_links(path: &str, source: &str) -> Result<Vec<DocumentLink>, String>
             let destination = source
                 .get(start..end)
                 .filter(|_| !node.contains_key("key"))
-                .and_then(|text| {
-                    let marker = text.find("](")? + 2;
-                    Some(start + marker + text[marker..].find(&raw)?)
-                });
+                .and_then(|text| Some(start + destination_at(text, &raw)?));
             let (line, column) = destination.map_or_else(
                 || {
                     (
@@ -953,106 +957,61 @@ fn spelled_links(source: &str) -> Vec<DocumentLink> {
         .collect()
 }
 
-/// CommonMark allows 999 characters; this bounds the bytes they take.
-const MAX_MARKDOWN_LABEL: usize = 4 * 999;
-
-/// Markdown compares labels without case and with white space collapsed.
-fn markdown_label(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+/// Where the destination stands in the source of an inline link.
+fn destination_at(link: &str, raw: &str) -> Option<usize> {
+    let marker = link.find("](")? + 2;
+    Some(marker + link[marker..].find(raw)?)
 }
 
-/// The links of a Markdown file that name a definition: `[text][label]`,
-/// `[label][]` and `[label]`. Each stands where its text opens.
-fn markdown_reference_links(source: &str) -> Vec<DocumentLink> {
-    let definition = Regex::new(
-        r#"(?m)^(?: {0,3}>)* {0,3}\[((?:\\.|[^\\\[\]])+)\]:[ \t]*(?:\r?\n[ \t]*)?(?:<([^<>\r\n]*)>|([^\s<]\S*))(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*\r?$"#,
-    )
-    .unwrap();
-    let reference = Regex::new(r"^\[((?:\\.|[^\\\[\]])*)\]").unwrap();
-    let escape = Regex::new(r"\\([[:punct:]])").unwrap();
-    let mut skipped = opaque_ranges(source);
-    skipped.sort_unstable();
-    let mut code = skipped.clone().into_iter().peekable();
-    let mut destinations = BTreeMap::new();
-    for found in definition.captures_iter(source) {
-        let whole = found.get(0).expect("the whole match");
-        while code.next_if(|(_, end)| *end <= whole.start()).is_some() {}
-        if found[1].starts_with('^') || code.peek().is_some_and(|(at, _)| *at <= whole.start()) {
-            continue;
-        }
-        let destination = found
-            .get(2)
-            .or(found.get(3))
-            .map_or("", |text| text.as_str());
-        destinations
-            .entry(markdown_label(&found[1]))
-            .or_insert_with(|| escape.replace_all(destination, "$1").into_owned());
-        skipped.push((whole.start(), whole.end()));
-    }
-    if destinations.is_empty() {
-        return Vec::new();
-    }
-    skipped.sort_unstable();
-    let mut skipped = skipped.into_iter().peekable();
+fn is_markdown(path: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "md" | "markdown"))
+}
+
+/// The links of a GFM document, reference links with the destination of their
+/// definition. An inline link stands at its destination, any other where it opens.
+fn markdown_links(source: &str) -> Vec<DocumentLink> {
+    use comrak::nodes::NodeValue;
+    let mut options = comrak::Options::default();
+    options.extension.autolink = true;
+    options.extension.footnotes = true;
+    options.extension.strikethrough = true;
+    options.extension.table = true;
+    options.extension.tasklist = true;
+    let arena = comrak::Arena::new();
     let lines = Lines::new(source);
-    let bytes = source.as_bytes();
-    let mut links = Vec::new();
-    // Where each open bracket stands, and whether it opens an image.
-    let mut open: Vec<(usize, bool)> = Vec::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        while skipped.next_if(|(_, end)| *end <= at).is_some() {}
-        if let Some((_, end)) = skipped.next_if(|(start, _)| *start <= at) {
-            at = end;
-            continue;
-        }
-        match bytes[at] {
-            b'\\' => at += 1,
-            b'[' => open.push((at, at > 0 && bytes[at - 1] == b'!')),
-            b'\n'
-                if source[at + 1..]
-                    .trim_start_matches([' ', '\t', '\r'])
-                    .starts_with('\n') =>
-            {
-                open.clear();
-            }
-            b']' => {
-                let Some((start, image)) = open.pop() else {
-                    at += 1;
-                    continue;
-                };
-                let rest = &source[at + 1..];
-                let inline = rest.starts_with('(');
-                let named = reference.captures(rest).filter(|_| !inline);
-                let label = match &named {
-                    Some(named) if !named[1].trim().is_empty() => &named[1],
-                    _ => &source[start + 1..at],
-                };
-                let destination = Some(label)
-                    .filter(|label| !inline && label.len() <= MAX_MARKDOWN_LABEL)
-                    .and_then(|label| destinations.get(&markdown_label(label)));
-                if !image && (inline || destination.is_some()) {
-                    // A link holds no other link.
-                    open.clear();
-                }
-                if let Some(raw) = destination.filter(|_| !image) {
-                    let (line, column) = lines.at(start);
-                    links.push(DocumentLink {
-                        raw: raw.clone(),
-                        line,
-                        column,
-                    });
-                }
-                at += named.map_or(0, |named| named[0].len());
-            }
-            _ => {}
-        }
-        at += 1;
-    }
-    links
+    comrak::parse_document(&arena, source, &options)
+        .descendants()
+        .filter_map(|node| {
+            let node = node.data.borrow();
+            let NodeValue::Link(link) = &node.value else {
+                return None;
+            };
+            let (first, last) = (node.sourcepos.start, node.sourcepos.end);
+            let start = lines.offset(first.line, first.column);
+            let end = lines.offset(last.line, last.column + 1);
+            let destination = source
+                .get(start..end)
+                .filter(|_| link.reference.is_none())
+                .and_then(|text| destination_at(text, &link.url));
+            let (line, column) = lines.at(start + destination.unwrap_or(0));
+            Some(DocumentLink {
+                raw: link.url.clone(),
+                line,
+                column,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+pub(crate) fn markdown_link_bytes(source: &str) -> usize {
+    markdown_links(source)
+        .iter()
+        .map(|link| link.raw.len())
+        .sum()
 }
 
 /// Line and UTF-16 column by byte offset, without a new scan per lookup.
@@ -1076,6 +1035,12 @@ impl Lines {
         }
         units.push(unit);
         Self { starts, units }
+    }
+
+    /// The byte offset of a one-based line and byte column.
+    fn offset(&self, line: usize, column: usize) -> usize {
+        let start = self.starts.get(line.saturating_sub(1)).copied();
+        (start.unwrap_or(0) + column.saturating_sub(1)).min(self.units.len() - 1)
     }
 
     fn at(&self, offset: usize) -> (usize, usize) {

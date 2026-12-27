@@ -1095,6 +1095,26 @@ fn files_whose_names_are_not_utf_8_stay_apart() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_that_spells_an_escaped_byte_is_another_file() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, os::unix::fs::symlink};
+    let (root, server) = project(&[("a\\xFF.crv", "Spelled\n"), ("b\\x.crv", "")], false);
+    let byte = OsStr::from_bytes(b"a\xff.crv");
+    std::fs::write(root.join(byte), "Byte\n\n{{ spelled.crv }}\n").unwrap();
+    symlink(byte, root.join("byte.crv")).unwrap();
+    symlink("a\\xFF.crv", root.join("spelled.crv")).unwrap();
+    let rendered = ok(server.render(call(
+        json!({"source": "{{ byte.crv }}\n", "sourcePath": "main.crv", "target": "html", "includeRootIndex": 0}),
+    )));
+    assert_eq!(rendered["value"], "<p>Byte</p>\n<p>Spelled</p>");
+    let listed = server.workspace.as_ref().unwrap().list(0, 10, 500).unwrap();
+    assert_eq!(
+        listed["files"],
+        json!(["a\\x5CxFF.crv", "a\\xFF.crv", "b\\x.crv"])
+    );
+}
+
 #[test]
 fn a_review_checks_markdown_reference_links() {
     let source = "# Guide
@@ -1143,4 +1163,35 @@ gone]: <also gone.md>
             ("missing.md", 5, 10),
         ]
     );
+}
+
+#[test]
+fn a_review_reads_markdown_as_markdown() {
+    for (source, targets) in [
+        ("    [ref]\n\n<!-- [ref] -->\n\n[ref]: gone.md\n", vec![]),
+        ("See [ref]\n[ref]: gone.md\n", vec![]),
+        ("- [ref]: gone.md\n\n[ref]\n", vec!["gone.md"]),
+        ("[here](ok.md \"[ref]\")\n\n[ref]: gone.md\n", vec![]),
+        ("[ref]\n\n[ref]: a&amp;b.md\n", vec!["a&b.md"]),
+        ("[SS]\n\n[\u{df}]: gone.md\n", vec!["gone.md"]),
+        ("\\![ref]\n\n[ref]: gone.md\n", vec!["gone.md"]),
+    ] {
+        let (_, server) = project(&[("guide.md", source), ("ok.md", "")], false);
+        let value = review(&server, json!({"rootIndex": 0}));
+        assert_eq!(
+            list(&value["projectWarnings"], "target"),
+            targets,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn a_shared_destination_is_not_copied_for_every_reference() {
+    let source = format!(
+        "{}\n\n[r]: https://example.com/{}\n",
+        "[r] ".repeat(100_000),
+        "x".repeat(100_000)
+    );
+    assert!(crate::workspace::markdown_link_bytes(&source) <= 2 * source.len());
 }

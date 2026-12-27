@@ -110,6 +110,7 @@ version = "0.2.3"
 dependencies = [
  "atomic-write-file",
  "carve-lang",
+ "comrak",
  "hmac",
  "regex",
  "rmcp",
