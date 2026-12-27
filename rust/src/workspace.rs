@@ -77,7 +77,11 @@ pub(crate) fn relative_string(path: &Path) -> String {
             let mut pieces = chunk.valid().split('\\');
             text.push_str(pieces.next().unwrap_or_default());
             for piece in pieces {
-                text.push_str(if spells_byte(piece) { "\\x5C" } else { "\\" });
+                text.push_str(if spelled_byte(piece).is_some() {
+                    "\\x5C"
+                } else {
+                    "\\"
+                });
                 text.push_str(piece);
             }
             for byte in chunk.invalid() {
@@ -88,10 +92,41 @@ pub(crate) fn relative_string(path: &Path) -> String {
     text
 }
 
-/// Whether text after a backslash reads as the `xFF` of an escaped byte.
-fn spells_byte(text: &str) -> bool {
-    matches!(text.as_bytes(), [b'x', high, low, ..]
-        if [high, low].iter().all(|digit| matches!(digit, b'0'..=b'9' | b'A'..=b'F')))
+/// The byte that text after a backslash spells as `xFF`.
+fn spelled_byte(text: &str) -> Option<u8> {
+    let digits = text.strip_prefix('x')?.get(..2)?;
+    let hex = |digit: u8| matches!(digit, b'0'..=b'9' | b'A'..=b'F');
+    digits
+        .bytes()
+        .all(hex)
+        .then(|| u8::from_str_radix(digits, 16).ok())?
+}
+
+/// The path that `relative_string` wrote as `text`.
+#[cfg(unix)]
+pub(crate) fn relative_path(text: &str) -> PathBuf {
+    use std::os::unix::ffi::OsStringExt;
+    let mut pieces = text.split('\\');
+    let mut bytes = pieces.next().unwrap_or_default().as_bytes().to_vec();
+    for piece in pieces {
+        // No other byte is ever escaped, so none can spell a separator or a dot.
+        match spelled_byte(piece).filter(|byte| *byte == b'\\' || !byte.is_ascii()) {
+            Some(byte) => {
+                bytes.push(byte);
+                bytes.extend_from_slice(&piece.as_bytes()[3..]);
+            }
+            None => {
+                bytes.push(b'\\');
+                bytes.extend_from_slice(piece.as_bytes());
+            }
+        }
+    }
+    std::ffi::OsString::from_vec(bytes).into()
+}
+
+#[cfg(not(unix))]
+pub(crate) fn relative_path(text: &str) -> PathBuf {
+    text.into()
 }
 
 /// Why a root-relative path is not a workspace document, or `None` when it is.
@@ -178,7 +213,7 @@ impl Workspace {
         let root = self.roots.get(root_index).ok_or_else(|| {
             format!("Unknown root index {root_index}. Configure a root when starting carve-mcp.")
         })?;
-        let relative = Path::new(path);
+        let relative = relative_path(path);
         if relative.is_absolute()
             || relative.components().any(|part| {
                 matches!(
@@ -189,7 +224,7 @@ impl Workspace {
         {
             return Err("Workspace path escapes the configured root.".into());
         }
-        if let Some(refusal) = document_path_refusal(relative) {
+        if let Some(refusal) = document_path_refusal(&relative) {
             return Err(refusal.into());
         }
         Ok((root, root.0.join(relative)))
@@ -218,8 +253,12 @@ impl Workspace {
                 if value.is_empty() {
                     return Err("sourcePath must not be empty.".to_owned());
                 }
-                let value = value.replace('\\', "/");
-                let path = Path::new(&value);
+                let path = relative_path(value);
+                // A name with escaped bytes comes from a listing, not from Windows.
+                let path = match path.to_str() {
+                    Some(text) if text == value => PathBuf::from(value.replace('\\', "/")),
+                    _ => path,
+                };
                 if path.is_absolute()
                     || path.components().any(|part| {
                         matches!(
@@ -230,7 +269,7 @@ impl Workspace {
                 {
                     return Err("sourcePath must stay inside the configured root.".to_owned());
                 }
-                Ok(relative_string(path))
+                Ok(relative_string(&path))
             })
             .transpose()?;
         Ok(IncludeScope::new(root_index, root.0.clone(), source_path))
@@ -970,48 +1009,130 @@ fn is_markdown(path: &str) -> bool {
         .is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "md" | "markdown"))
 }
 
-/// The links of a GFM document, reference links with the destination of their
-/// definition. An inline link stands at its destination, any other where it opens.
-fn markdown_links(source: &str) -> Vec<DocumentLink> {
-    use comrak::nodes::NodeValue;
+/// How much text the destinations of reference links may take in one file.
+const MAX_REFERENCED_BYTES: usize = 4 << 20;
+
+fn markdown_options() -> comrak::Options<'static> {
     let mut options = comrak::Options::default();
     options.extension.autolink = true;
     options.extension.footnotes = true;
     options.extension.strikethrough = true;
     options.extension.table = true;
     options.extension.tasklist = true;
+    options.parse.leave_footnote_definitions = true;
+    options
+}
+
+/// The destination of each label, and the source with other labels in place.
+/// comrak drops references past 100 KB of destinations; it asks for the ones it
+/// has no definition for instead.
+fn markdown_definitions(source: &str, lines: &Lines) -> (BTreeMap<String, String>, String) {
+    let mut options = markdown_options();
+    options.parse.leave_link_reference_definitions = true;
     let arena = comrak::Arena::new();
+    let mut destinations = BTreeMap::new();
+    let mut hidden = source.as_bytes().to_vec();
+    for node in comrak::parse_document(&arena, source, &options).descendants() {
+        let node = node.data.borrow();
+        let comrak::nodes::NodeValue::LinkReferenceDefinition(definition) = &node.value else {
+            continue;
+        };
+        destinations
+            .entry(definition.normalized_label.clone())
+            .or_insert_with(|| definition.url.clone());
+        let start = lines.offset(node.sourcepos.start.line, node.sourcepos.start.column);
+        if hidden.get(start) != Some(&b'[') {
+            continue;
+        }
+        let mut escaped = false;
+        for byte in &mut hidden[start + 1..] {
+            if *byte == b']' && !escaped {
+                break;
+            }
+            escaped = *byte == b'\\' && !escaped;
+            if !byte.is_ascii_whitespace() {
+                *byte = 1;
+            }
+        }
+    }
+    let hidden = String::from_utf8(hidden).unwrap_or_else(|_| source.to_owned());
+    (destinations, hidden)
+}
+
+/// The links of a GFM document, reference links with the destination of their
+/// definition. An inline link stands at its destination, any other where it opens.
+fn markdown_links(source: &str) -> Vec<DocumentLink> {
+    use comrak::{arena_tree::NodeEdge, nodes::NodeValue};
     let lines = Lines::new(source);
-    comrak::parse_document(&arena, source, &options)
-        .descendants()
-        .filter_map(|node| {
-            let node = node.data.borrow();
-            let NodeValue::Link(link) = &node.value else {
-                return None;
-            };
-            let (first, last) = (node.sourcepos.start, node.sourcepos.end);
-            let start = lines.offset(first.line, first.column);
-            let end = lines.offset(last.line, last.column + 1);
+    let markdown_lines = Lines::of_markdown(source);
+    let (destinations, hidden) = markdown_definitions(source, &markdown_lines);
+    let destinations = Arc::new(destinations);
+    let known = destinations.clone();
+    let mut options = markdown_options();
+    options.parse.broken_link_callback = Some(Arc::new(
+        move |link: comrak::options::BrokenLinkReference| {
+            known
+                .contains_key(link.normalized)
+                .then(|| comrak::ResolvedReference::new("", ""))
+        },
+    ));
+    let arena = comrak::Arena::new();
+    let mut links = Vec::new();
+    let mut images = 0;
+    let mut referenced = 0;
+    let mut reported = BTreeSet::new();
+    for edge in comrak::parse_document(&arena, &hidden, &options).traverse() {
+        let node = match edge {
+            NodeEdge::Start(node) => node,
+            NodeEdge::End(node) => {
+                images -= usize::from(matches!(node.data.borrow().value, NodeValue::Image(_)));
+                continue;
+            }
+        };
+        let node = node.data.borrow();
+        let link = match &node.value {
+            // The text of an image holds no links.
+            NodeValue::Image(_) => {
+                images += 1;
+                continue;
+            }
+            NodeValue::Link(link) if images == 0 => link,
+            _ => continue,
+        };
+        let (first, last) = (node.sourcepos.start, node.sourcepos.end);
+        let start = markdown_lines.offset(first.line, first.column);
+        let definition = link
+            .reference
+            .as_ref()
+            .and_then(|label| destinations.get_key_value(label));
+        let (raw, at) = if let Some((label, raw)) = definition {
+            referenced += raw.len();
+            // Past the limit a definition is still reported once.
+            if !reported.insert(label) && referenced > MAX_REFERENCED_BYTES {
+                continue;
+            }
+            (raw, start)
+        } else {
+            let end = markdown_lines.offset(last.line, last.column + 1);
             let destination = source
                 .get(start..end)
-                .filter(|_| link.reference.is_none())
                 .and_then(|text| destination_at(text, &link.url));
-            let (line, column) = lines.at(start + destination.unwrap_or(0));
-            Some(DocumentLink {
-                raw: link.url.clone(),
-                line,
-                column,
-            })
-        })
-        .collect()
+            (&link.url, start + destination.unwrap_or(0))
+        };
+        let (line, column) = lines.at(at);
+        links.push(DocumentLink {
+            raw: raw.clone(),
+            line,
+            column,
+        });
+    }
+    links
 }
 
 #[cfg(test)]
-pub(crate) fn markdown_link_bytes(source: &str) -> usize {
-    markdown_links(source)
-        .iter()
-        .map(|link| link.raw.len())
-        .sum()
+pub(crate) fn markdown_targets(source: &str) -> Vec<String> {
+    let links = markdown_links(source);
+    links.into_iter().map(|link| link.raw).collect()
 }
 
 /// Line and UTF-16 column by byte offset, without a new scan per lookup.
@@ -1035,6 +1156,19 @@ impl Lines {
         }
         units.push(unit);
         Self { starts, units }
+    }
+
+    /// Lines as Markdown counts them: a carriage return alone ends one too.
+    fn of_markdown(source: &str) -> Self {
+        let bytes = source.as_bytes();
+        let ends = |at: &usize| {
+            bytes[*at] == b'\n' || bytes[*at] == b'\r' && bytes.get(at + 1) != Some(&b'\n')
+        };
+        let starts = std::iter::once(0).chain((0..bytes.len()).filter(ends).map(|at| at + 1));
+        Self {
+            starts: starts.collect(),
+            ..Self::new(source)
+        }
     }
 
     /// The byte offset of a one-based line and byte column.

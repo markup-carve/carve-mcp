@@ -1175,6 +1175,17 @@ fn a_review_reads_markdown_as_markdown() {
         ("[ref]\n\n[ref]: a&amp;b.md\n", vec!["a&b.md"]),
         ("[SS]\n\n[\u{df}]: gone.md\n", vec!["gone.md"]),
         ("\\![ref]\n\n[ref]: gone.md\n", vec!["gone.md"]),
+        ("![see [docs](gone.md)](ok.md)\n", vec![]),
+        ("Text\n\n[^1]: see [a](gone.md)\n", vec!["gone.md"]),
+        (
+            "x[^1]\n\n[^1]: one\n\n[^1]: [a](gone.md)\n",
+            vec!["gone.md"],
+        ),
+        ("[r]\n\n[r]: gone.md\n[r]: later.md\n", vec!["gone.md"]),
+        (
+            "> [a\n> \\]b][]\n>\n> [a \\]b]:\n>   gone.md\n",
+            vec!["gone.md"],
+        ),
     ] {
         let (_, server) = project(&[("guide.md", source), ("ok.md", "")], false);
         let value = review(&server, json!({"rootIndex": 0}));
@@ -1187,11 +1198,61 @@ fn a_review_reads_markdown_as_markdown() {
 }
 
 #[test]
-fn a_shared_destination_is_not_copied_for_every_reference() {
+fn many_references_neither_hide_a_broken_link_nor_copy_without_bound() {
     let source = format!(
-        "{}\n\n[r]: https://example.com/{}\n",
+        "{}\n\nSee [guide].\n\n[r]: https://example.com/{}\n[guide]: gone.md\n",
         "[r] ".repeat(100_000),
         "x".repeat(100_000)
     );
-    assert!(crate::workspace::markdown_link_bytes(&source) <= 2 * source.len());
+    let targets = crate::workspace::markdown_targets(&source);
+    assert!(targets.iter().map(String::len).sum::<usize>() < 5 << 20);
+    assert!(targets.len() > 2);
+    assert_eq!(targets.last().unwrap(), "gone.md");
+}
+
+#[test]
+fn a_lone_carriage_return_does_not_move_a_link() {
+    let source = "one\rtwo\rthree\n\nplain\r\n\r\nx\ry [a](gone.md)\n\n[r]\n\n[r]: lost.md\n";
+    let (_, server) = project(&[("guide.md", source)], false);
+    let value = review(&server, json!({"rootIndex": 0}));
+    let lines: Vec<_> = value["projectWarnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["target"].as_str().unwrap(),
+                row["line"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(lines, [("gone.md", 5), ("lost.md", 7)]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_listed_name_reads_the_file_it_lists() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let (root, server) = project(&[("a\\xFF.md", "[a](spelled.md)\n")], false);
+    std::fs::write(root.join(OsStr::from_bytes(b"a\xff.md")), "[a](byte.md)\n").unwrap();
+    let value = review(&server, json!({"rootIndex": 0}));
+    let found: Vec<_> = value["projectWarnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["path"].as_str().unwrap(),
+                row["target"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [("a\\x5CxFF.md", "spelled.md"), ("a\\xFF.md", "byte.md")]
+    );
+    let workspace = server.workspace.as_ref().unwrap();
+    for path in ["\\x2E\\x2E/a.md", "\\x2Fetc.md", "a\\x00.md"] {
+        assert!(workspace.read(0, path).is_err(), "{path} is readable");
+    }
 }

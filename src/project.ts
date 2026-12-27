@@ -99,7 +99,9 @@ function markdownWalk(source: string, visit: (node: MarkdownNode, definitions: M
   const definitions = new Map<string, string>();
   const walk = (node: MarkdownNode, collect: boolean): void => {
     if (collect && node.type === 'definition' && node.identifier && node.url) {
-      definitions.set(node.identifier.toLowerCase(), node.url);
+      const label = node.identifier.toLowerCase();
+      // The first definition of a label wins.
+      if (!definitions.has(label)) definitions.set(label, node.url);
     }
     if (!collect) visit(node, definitions);
     for (const child of node.children ?? []) walk(child, collect);

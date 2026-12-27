@@ -43,8 +43,6 @@ struct Snapshot {
     opened: usize,
     #[cfg(test)]
     fillers: usize,
-    /// The path below the root behind each id that is not that path itself.
-    paths: HashMap<String, PathBuf>,
     /// The texts handed to the engine, by id.
     texts: HashMap<String, Arc<[u8]>>,
     /// The targets the snapshot had no room for. The engine has no such cause
@@ -108,23 +106,6 @@ pub(crate) struct IncludeScope {
     snapshot: Arc<Mutex<Snapshot>>,
 }
 
-impl Snapshot {
-    /// The path below the root that an id stands for.
-    fn path<'a>(&'a self, id: &'a str) -> &'a Path {
-        self.paths.get(id).map_or(Path::new(id), PathBuf::as_path)
-    }
-
-    /// The id of the path below the root that `path` in the file `from` leads to.
-    fn target(&self, from: Option<&str>, path: &str) -> Option<String> {
-        let base = from
-            .map(|from| self.path(from))
-            .and_then(Path::parent)
-            .unwrap_or(Path::new(""));
-        let joined = crate::workspace::rooted_normalize(&base.join(path))?;
-        Some(crate::workspace::relative_string(&joined))
-    }
-}
-
 impl IncludeScope {
     pub(crate) fn new(root_index: usize, root: PathBuf, source_path: Option<String>) -> Self {
         Self {
@@ -180,6 +161,16 @@ impl IncludeScope {
             .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
             .unwrap_or_default()
     }
+}
+
+/// The id of the path below the root that `path` in the file `from` leads to.
+fn include_target(from: Option<&str>, path: &str) -> Option<String> {
+    let mut base = from
+        .map(crate::workspace::relative_path)
+        .unwrap_or_default();
+    base.pop();
+    let joined = crate::workspace::rooted_normalize(&base.join(path))?;
+    Some(crate::workspace::relative_string(&joined))
 }
 
 /// The texts that diagnostics count their ranges in: the source of the call,
@@ -368,11 +359,11 @@ fn include_resolver(root: PathBuf, scope: IncludeScope, causes: bool) -> api::Re
         }
         let code = request.options.code.is_some();
         let mut snapshot = scope.snapshot();
-        let base = request
+        let mut base = request
             .from
-            .map(|from| snapshot.path(from))
-            .and_then(Path::parent)
-            .unwrap_or(Path::new(""));
+            .map(crate::workspace::relative_path)
+            .unwrap_or_default();
+        base.pop();
         let lexical = crate::workspace::rooted_normalize(&base.join(request.path))
             .ok_or(Cause::OutsideRoot)?;
         let key = (lexical, code);
@@ -384,11 +375,6 @@ fn include_resolver(root: PathBuf, scope: IncludeScope, causes: bool) -> api::Re
                 answer
             }
         }?;
-        if let Ok(path) = canonical.strip_prefix(&root)
-            && path.to_str() != Some(&id)
-        {
-            snapshot.paths.insert(id.clone(), path.to_owned());
-        }
         if let Some(text) = scope.replacements.get(&id) {
             return Ok(api::IncludeAnswer::new(text.clone().into_bytes(), id));
         }
@@ -610,8 +596,7 @@ fn name_size_refusals(
         .into_iter()
         .filter(|directive| {
             let from = directive.file.as_deref().or(scope.source_path.as_deref());
-            snapshot
-                .target(from, &directive.target)
+            include_target(from, &directive.target)
                 .is_some_and(|target| snapshot.without_room.contains(&target))
         })
         .map(|directive| (directive.file, directive.range.start_offset))
@@ -644,7 +629,7 @@ fn dependencies(tree: &api::Tree, scope: &IncludeScope) -> Vec<Value> {
         let read = dependency.file.is_some();
         let Some(path) = dependency.file.or_else(|| {
             let from = dependency.from.as_deref().or(scope.source_path.as_deref());
-            scope.snapshot().target(from, &dependency.path)
+            include_target(from, &dependency.path)
         }) else {
             continue;
         };
