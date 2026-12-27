@@ -1,7 +1,7 @@
 import { McpServer, ResourceNotFoundError, ResourceTemplate, UriTemplate } from '@modelcontextprotocol/server';
 import { createRequire } from 'node:module';
 import { posix } from 'node:path';
-import { CarveRenderError, ENGINE_VERSION as LIB_VERSION, LINT_PLATFORMS as KNOWN_LINT_PLATFORMS } from './engine.js';
+import { ENGINE_VERSION as LIB_VERSION, LINT_PLATFORMS as KNOWN_LINT_PLATFORMS } from './engine.js';
 import * as z from 'zod/v4';
 import { applyReversibleStructuredAstPatch, applyStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, format as formatCarve, lint, MAX_AST_PATCH_OPERATIONS, MAX_SEMANTIC_EDIT_STEPS, MAX_SOURCE_BYTES, migrate, parse, parseForTool, planSemanticAstEdit, render, selectAstNodes, StrictLossError, upgrade, type SemanticAstEdit, type SemanticAstEditStep } from './tools.js';
 import { authoringGuide, ruleIds, ruleIndexMarkdown, ruleMarkdown, specDocument, specDocumentNames, specIndexMarkdown, upgradeEntryIds, upgradeEntryMarkdown, upgradeMapMarkdown } from './resources.js';
@@ -184,11 +184,7 @@ function safe<T extends unknown[]>(tool: string, observe: ToolObserver | undefin
       observeSafely(observe, { tool, status: 'error', durationMs: Math.round(performance.now() - started) });
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof SourceEditRefusal) return failure(message, error.details);
-      if (error instanceof CarveRenderError || error instanceof StrictLossError) {
-        const losses = error.diagnostics.filter((entry) => entry.channel === 'render-loss');
-        const suppressed = error instanceof StrictLossError ? error.suppressed : 0;
-        return failure(message, { losses, totalLosses: losses.length + suppressed, truncated: suppressed > 0 });
-      }
+      if (error instanceof StrictLossError) return failure(message, { ...error.report });
       return failure(message);
     }
   };

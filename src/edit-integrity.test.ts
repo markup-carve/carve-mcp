@@ -15,7 +15,7 @@ import { createServer } from './server.js';
 import { replaceSource } from './splice.js';
 import {
   applyReversibleStructuredAstPatch, createReversibleStructuredAstPatch, createStructuredAstPatch, lint, parse, parseForTool,
-  planSemanticAstEdit, render, selectAstNodes,
+  planSemanticAstEdit, render, selectAstNodes, StrictLossError,
 } from './tools.js';
 import { prepareWorkspace } from './workspace.js';
 
@@ -212,6 +212,43 @@ describe('workspaces', () => {
     const { workspace } = await project({ 'a.crv': '', 'B.crv': '', 'é.crv': '', 'z.crv': '' });
     expect((await workspace.list(0)).files).toEqual(['B.crv', 'a.crv', 'z.crv', 'é.crv']);
   });
+});
+
+describe('review of a document with includes', () => {
+  it('sees a duplicate id the edit brings in from another file', async () => {
+    const { root } = await project({ 'a.crv': '{#same}\nA.\n\nB.\n', 'part.crv': '{#same}\nP.\n' });
+    const scope = { rootIndex: 0, root, sourcePath: 'a.crv' };
+    expect(() => replaceSource('{#same}\nA.\n\nB.\n', { kind: 'ast-path', value: '/children/1' }, 'B.\n\n{{ part.crv }}', { includes: scope }))
+      .toThrow(/duplicate-id \(part\.crv line/);
+  });
+
+  it('keeps a finding the included file does not report itself', async () => {
+    const { workspace } = await project({ 'a.crv': '{{ part.txt }}\n', 'part.txt': '![](x.png)\n' });
+    const review = await reviewWorkspace(workspace, 0, { strict: true, checkLinks: false });
+    expect(review.files.flatMap(({ warnings }) => warnings.map(({ rule }) => rule))).toEqual(['a11y/image-alt']);
+  });
+});
+
+describe('reference kinds', () => {
+  it('resolves a heading reference against headings only, and refuses an encoded absolute path', async () => {
+    const { workspace } = await project({ 'a.crv': '{#note}\nA.\n\n</#note> [a](%2Fa.crv)\n' });
+    const graph = await buildReferenceGraph(workspace, 0);
+    expect(graph.brokenReferences.map(({ id }) => id)).toEqual(['note', '%2Fa.crv']);
+  });
+});
+
+describe('loss counts', () => {
+  const links = (count: number) => '[x](javascript:a) '.repeat(count);
+  it('counts and lists only render losses in a strict failure', () => {
+    const source = `${'{#d}\nP.\n\n'.repeat(110)}${links(1)}\n`;
+    const failure = (() => { try { render(source, 'html', { strictLosses: true }); } catch (error) { return error as StrictLossError; } return undefined; })();
+    expect(failure?.report).toMatchObject({ totalLosses: 1, truncated: false, losses: [{ code: 'destination-denied' }] });
+    expect(() => render(links(5), 'html', { strictLosses: true, maxRenderLosses: 1 })).toThrow(expect.objectContaining({ report: expect.objectContaining({ totalLosses: 5, truncated: true }) }));
+  });
+});
+
+it('still diagnoses a document too large to take a closer', () => {
+  expect(diagnoseAndFix(`::: note\n\n${'a'.repeat(999_990)}`).fixes).toMatchObject([{ applicability: 'writer-review' }]);
 });
 
 describe('shutdown', () => {

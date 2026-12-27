@@ -75,29 +75,39 @@ const DEFAULT_RENDER_LOSSES = 100;
 /** Above any count a source of the allowed size can produce, so the engine keeps every loss for the total. */
 const ENGINE_LOSS_CAP = 1_000_000;
 
-/** Strict losses refused the render; the engine returns them as diagnostics beside an empty HTML output. */
+/** The render losses a call reports, with the exact total. */
+type LossReport = Pick<RenderResult, 'losses' | 'totalLosses' | 'truncated'>;
+
+/** Strict losses refused the render. */
 export class StrictLossError extends Error {
-  constructor(readonly diagnostics: Diagnostic[], readonly suppressed: number) {
-    super('The render lost content and strictLosses is on; no output was produced.');
-  }
+  constructor(message: string, readonly report: LossReport) { super(message); }
 }
 
 /**
- * Split the engine diagnostics into the render losses this server reports.
+ * The render losses this server reports, out of all engine diagnostics.
  *
  * The URL policy always blanks a denied scheme (#78); `sanitizeUrls: false`
  * only stops that denial being reported.
  */
-function renderResult(value: string, diagnostics: Diagnostic[], suppressed: number, settings: RenderSettings): RenderResult {
-  if (settings.strictLosses && diagnostics.some((entry) => entry.channel === 'render-loss' && entry.severity === 'error')) {
-    throw new StrictLossError(diagnostics.slice(0, DEFAULT_RENDER_LOSSES), Math.max(0, diagnostics.length - DEFAULT_RENDER_LOSSES) + suppressed);
-  }
+function lossReport(diagnostics: readonly Diagnostic[], settings: RenderSettings): LossReport {
   const all = diagnostics.filter((entry) => entry.channel === 'render-loss'
     && (settings.sanitizeUrls !== false || entry.code !== 'destination-denied'));
   const losses = all.slice(0, settings.maxRenderLosses ?? DEFAULT_RENDER_LOSSES);
-  let room = Math.max(losses.length, DEFAULT_RENDER_LOSSES);
-  return { value, losses, totalLosses: all.length + suppressed, truncated: losses.length < all.length || suppressed > 0,
-    diagnostics: diagnostics.filter((entry) => entry.channel !== 'render-loss' || room-- > 0) };
+  return { losses, totalLosses: all.length, truncated: losses.length < all.length };
+}
+
+/** A refused render names every loss, or `sanitizeUrls: false` would hide the reason. */
+function strictReport(diagnostics: readonly Diagnostic[], settings: RenderSettings): LossReport {
+  return lossReport(diagnostics, { ...settings, sanitizeUrls: true });
+}
+
+function renderResult(value: string, diagnostics: Diagnostic[], settings: RenderSettings): RenderResult {
+  if (settings.strictLosses && diagnostics.some((entry) => entry.channel === 'render-loss' && entry.severity === 'error')) {
+    throw new StrictLossError('The render lost content and strictLosses is on; no output was produced.', strictReport(diagnostics, settings));
+  }
+  const report = lossReport(diagnostics, settings);
+  let room = Math.max(report.losses.length, DEFAULT_RENDER_LOSSES);
+  return { value, ...report, diagnostics: diagnostics.filter((entry) => entry.channel !== 'render-loss' || room-- > 0) };
 }
 
 export function validateSource(source: string): void {
@@ -143,7 +153,7 @@ export function format(source: string, options: { alignTables?: boolean } = {}):
   validateSource(source);
   assertWriterDepth(parseTree(source, { positions: false }));
   const formatted = formatSource(source, options.alignTables === true);
-  return renderResult(formatted.source, formatted.diagnostics, 0, {});
+  return renderResult(formatted.source, formatted.diagnostics, {});
 }
 
 export function render(source: string, target: RenderTarget, settings: RenderSettings = {}, scope?: IncludeScope): RenderResult & { includes?: IncludeReport } {
@@ -161,17 +171,23 @@ export function render(source: string, target: RenderTarget, settings: RenderSet
   const includes = expanded ? { includes: expanded.includes } : {};
   if (target === 'html') {
     const html = renderHtml(expanded?.doc ?? source, options);
-    return { ...renderResult(html.html, html.diagnostics, html.suppressedDiagnostics, settings), ...includes };
+    return { ...renderResult(html.html, html.diagnostics, settings), ...includes };
   }
   const tree = expanded?.doc ?? parseTree(source, { extensions: options.extensions });
-  const written = writeTarget(target, tree, {
-    strictLosses: options.strictLosses,
-    maxLosses: ENGINE_LOSS_CAP,
-    ...(settings.smartTypography !== undefined ? { smartTypography: settings.smartTypography } : {}),
-    ...(settings.profile !== undefined ? { profile: settings.profile } : {}),
-    ...(settings.headingShift !== undefined ? { headingShift: settings.headingShift } : {}),
-  });
-  return { ...renderResult(written.output, written.diagnostics, 0, settings), ...includes };
+  let written;
+  try {
+    written = writeTarget(target, tree, {
+      strictLosses: options.strictLosses,
+      maxLosses: ENGINE_LOSS_CAP,
+      ...(settings.smartTypography !== undefined ? { smartTypography: settings.smartTypography } : {}),
+      ...(settings.profile !== undefined ? { profile: settings.profile } : {}),
+      ...(settings.headingShift !== undefined ? { headingShift: settings.headingShift } : {}),
+    });
+  } catch (error) {
+    if (error instanceof CarveRenderError) throw new StrictLossError(error.message, strictReport(error.diagnostics, settings));
+    throw error;
+  }
+  return { ...renderResult(written.output, written.diagnostics, settings), ...includes };
 }
 
 export function parse(source: string, scope?: IncludeScope): AstJsonDocument & { includes?: IncludeReport } {

@@ -27,7 +27,7 @@ function linkTarget(from: string, href: string): { path: string; id?: string } |
   } catch { return null; }
   if (!rawPath) return { path: from, id };
   const path = posix.normalize(posix.join(dirname(from).replaceAll('\\', '/'), rawPath));
-  if (path === '..' || path.startsWith('../')) return null;
+  if (path === '..' || path.startsWith('../') || rawPath.startsWith('/')) return null;
   return { path, id };
 }
 
@@ -96,7 +96,7 @@ export async function buildReferenceGraph(workspace: Workspace, rootIndex: numbe
   }
   const edges = references.map((reference) => {
     const localKind = reference.kind === 'heading' || reference.kind === 'footnote' || reference.kind === 'abbreviation';
-    const resolved = localKind ? (reference.kind === 'heading' && anchors.has(`${reference.targetPath}\0${reference.targetId ?? reference.id}`)) || definitionKeys.has(key(reference.kind, reference.targetPath, reference.targetId ?? reference.id))
+    const resolved = localKind ? definitionKeys.has(key(reference.kind, reference.targetPath, reference.targetId ?? reference.id))
       : reference.kind === 'link' ? /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(reference.id)
         || (unscanned.has(reference.targetPath) ? (reference.targetId ? null : true) : listedFiles.has(reference.targetPath) && (!reference.targetId
           || (!CARVE_EXTENSIONS.has(extname(reference.targetPath).toLowerCase()) || !parsedPaths.has(reference.targetPath)

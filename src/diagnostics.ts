@@ -1,5 +1,5 @@
 import type { LintPlatform } from './engine.js';
-import { lint } from './tools.js';
+import { lint, MAX_SOURCE_BYTES } from './tools.js';
 import { createSourcePatch } from './source-patch.js';
 
 type Warning = ReturnType<typeof lint>['warnings'][number];
@@ -15,6 +15,7 @@ function automaticEdit(source: string, warning: Warning, unclosedCount: number) 
     if (!marker) return null;
     const prefix = source.endsWith('\n') ? '' : '\n';
     const replacement = `${prefix}${marker}\n`;
+    if (Buffer.byteLength(source + replacement) > MAX_SOURCE_BYTES) return null;
     // Inside an unclosed code fence the closer would be code text and fix nothing.
     if (lint(source + replacement).warnings.some(({ rule }) => rule === warning.rule)) return null;
     return { start: Buffer.byteLength(source), end: Buffer.byteLength(source), replacement, kind: 'quick-fix' as const, code: warning.rule };

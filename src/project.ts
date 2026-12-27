@@ -267,13 +267,17 @@ export async function reviewWorkspace(
   const files = [];
   const ruleCounts = new Map<string, number>();
   let warningCount = 0;
+  const linted: Array<{ path: string; warnings: ReturnType<typeof lint>['warnings'] }> = [];
   for (const [path, source] of sources) {
     if (!CARVE_EXTENSIONS.has(extname(path).toLowerCase())) continue;
     const scope = expandedAnchors.has(path) ? includeScopeOf(path) : undefined;
-    const result = lint(source, options.platforms ?? [], scope);
-    // An included file reports its own findings, and the include check above has these already.
-    const warnings = result.warnings.filter((warning) => !scope || (warning.file === undefined
-      && !includeWarningKeys.has(includeKey(path, warning)))).map((warning: LintWarning) => ({
+    linted.push({ path, warnings: lint(source, options.platforms ?? [], scope).warnings });
+  }
+  const ownFindings = new Set(linted.flatMap(({ path, warnings }) => warnings.filter(({ file }) => file === undefined).map((warning) => includeKey(path, warning))));
+  for (const { path, warnings: found } of linted) {
+    // A finding inside an included file is listed here only when that file does not report it itself.
+    const warnings = found.filter((warning) => !includeWarningKeys.has(includeKey(path, warning))
+      && (warning.file === undefined || !ownFindings.has(includeKey(path, warning)))).map((warning: LintWarning) => ({
       ...warning, resourceUri: `carve://lint-rules/${warning.rule}`,
     }));
     for (const warning of warnings) ruleCounts.set(warning.rule, (ruleCounts.get(warning.rule) ?? 0) + 1);

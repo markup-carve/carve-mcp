@@ -8,11 +8,11 @@ export class SourceEditRefusal extends Error {
   constructor(message: string, readonly details: Record<string, unknown>) { super(message); }
 }
 
-type LintFinding = { line: number; column: number; rule: string; message: string; start: number; end: number; resourceUri: string };
+type LintFinding = { line: number; column: number; rule: string; message: string; start: number; end: number; resourceUri: string; file?: string };
 
 function lintFindings(source: string, includes?: IncludeScope): LintFinding[] {
-  return lint(source, [], includes).warnings.filter(({ file }) => file === undefined).map(({ line, column, rule, message, start, end }) => (
-    { line, column, rule, message, start, end, resourceUri: `carve://lint-rules/${rule}` }));
+  return lint(source, [], includes).warnings.map(({ line, column, rule, message, start, end, file }) => (
+    { line, column, rule, message, start, end, resourceUri: `carve://lint-rules/${rule}`, ...(file === undefined ? {} : { file }) }));
 }
 
 function fnv1a64(bytes: Uint8Array): string {
@@ -32,7 +32,9 @@ function splicePatch(source: string, start: number, end: number, replacement: st
 function compareFindings(before: LintFinding[], after: LintFinding[], start: number, oldEnd: number, newEnd: number) {
   const delta = newEnd - oldEnd;
   const key = (finding: LintFinding, inside: boolean, shift: number) => inside ? `in:${finding.rule}` : `out:${finding.rule}:${finding.start + shift}:${finding.end + shift}`;
-  const place = (finding: LintFinding, end: number, shift: number) => (finding.end <= start ? key(finding, false, 0)
+  // A finding in an included file keeps its own offsets, whatever moved in this one.
+  const place = (finding: LintFinding, end: number, shift: number) => (finding.file !== undefined ? `file:${finding.file}:${finding.rule}:${finding.start}:${finding.end}`
+    : finding.end <= start ? key(finding, false, 0)
     : finding.start >= end ? key(finding, false, shift) : key(finding, true, 0));
   const pending = new Map<string, LintFinding[]>();
   for (const finding of before) {
@@ -158,7 +160,7 @@ export function replaceSource(source: string, selector: AstSelector, text: strin
   const unitStart = offsets.unit(range.start);
   const findings = compareFindings(lintFindings(source, options.includes), lintFindings(result, options.includes), unitStart, offsets.unit(range.end), unitStart + text.length);
   if (findings.introduced.length > 0) {
-    const listed = findings.introduced.map(({ rule, line }) => `${rule} (line ${line})`).join(', ');
+    const listed = findings.introduced.map(({ rule, line, file }) => `${rule} (${file === undefined ? '' : `${file} `}line ${line})`).join(', ');
     throw new SourceEditRefusal(`The replacement introduces lint findings: ${listed}.`, { reason: 'new-lint-findings', introduced: findings.introduced });
   }
 
