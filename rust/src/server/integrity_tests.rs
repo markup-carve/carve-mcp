@@ -1012,6 +1012,67 @@ fn an_include_reads_a_file_whose_name_is_not_utf_8() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn files_whose_names_are_not_utf_8_stay_apart() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, os::unix::fs::symlink};
+    let files = [
+        ("bad\u{fffd}/next.crv", "Wrong\n"),
+        ("part\u{fffd}.crv", "Real\n"),
+    ];
+    let (root, server) = project(&files, false);
+    let directory = OsStr::from_bytes(b"bad\xff");
+    std::fs::create_dir(root.join(directory)).unwrap();
+    std::fs::write(root.join(directory).join("a.crv"), "A\n\n{{ next.crv }}\n").unwrap();
+    std::fs::write(
+        root.join(directory).join("next.crv"),
+        "Next\n\n{{ gone.crv }}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(OsStr::from_bytes(b"part\xff.crv")),
+        "One\n\n{{ two.crv }}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join(OsStr::from_bytes(b"part\xfe.crv")), "Two\n").unwrap();
+    symlink(directory, root.join("linked")).unwrap();
+    symlink(OsStr::from_bytes(b"part\xff.crv"), root.join("one.crv")).unwrap();
+    symlink(OsStr::from_bytes(b"part\xfe.crv"), root.join("two.crv")).unwrap();
+    let render = |source: &str, path: &str| {
+        ok(server.render(call(
+            json!({"source": source, "sourcePath": path, "target": "html", "includeRootIndex": 0}),
+        )))
+    };
+    let nested = render("{{ linked/a.crv }}\n", "main.crv");
+    assert_eq!(
+        nested["value"],
+        "<p>A</p>\n<p>Next</p>\n<p>{{ gone.crv }}</p>"
+    );
+    assert_eq!(
+        nested["includes"]["dependencies"],
+        json!([
+            {"path": "bad\\xFF/a.crv", "resolved": true},
+            {"path": "bad\\xFF/next.crv", "resolved": true},
+            {"path": "bad\\xFF/gone.crv", "resolved": false},
+        ])
+    );
+    // One name must not look like a cycle to the other.
+    let apart = render("{{ one.crv }}\n", "part\u{fffd}.crv");
+    assert_eq!(apart["value"], "<p>One</p>\n<p>Two</p>");
+    let listed = server.workspace.as_ref().unwrap().list(0, 10, 500).unwrap();
+    assert_eq!(
+        listed["files"],
+        json!([
+            "bad\\xFF/a.crv",
+            "bad\\xFF/next.crv",
+            "bad\u{fffd}/next.crv",
+            "part\\xFE.crv",
+            "part\\xFF.crv",
+            "part\u{fffd}.crv",
+        ])
+    );
+}
+
 #[test]
 fn a_review_checks_markdown_reference_links() {
     let source = "# Guide

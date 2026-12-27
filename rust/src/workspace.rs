@@ -64,11 +64,22 @@ fn include_project_warning(path: &str, line: u64, column: u64, message: String) 
         "message":message,"path":path,"line":line,"column":column})
 }
 
+/// A path as text. Bytes that are not UTF-8 are written as `\xFF`, so two names
+/// that differ only there stay apart.
 pub(crate) fn relative_string(path: &Path) -> String {
-    path.components()
-        .map(|part| part.as_os_str().to_string_lossy())
-        .collect::<Vec<_>>()
-        .join("/")
+    let mut text = String::new();
+    for part in path.components() {
+        if !text.is_empty() {
+            text.push('/');
+        }
+        for chunk in part.as_os_str().as_encoded_bytes().utf8_chunks() {
+            text.push_str(chunk.valid());
+            for byte in chunk.invalid() {
+                text.push_str(&format!("\\x{byte:02X}"));
+            }
+        }
+    }
+    text
 }
 
 /// Why a root-relative path is not a workspace document, or `None` when it is.
@@ -275,7 +286,7 @@ impl Workspace {
             // directory where its files stand in the sorted full paths.
             entries.sort_by_cached_key(|entry| {
                 let directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
-                let name = entry.file_name().to_string_lossy().into_owned();
+                let name = relative_string(Path::new(&entry.file_name()));
                 if directory { name + "/" } else { name }
             });
             for entry in entries {

@@ -41,6 +41,8 @@ struct Snapshot {
     kept: usize,
     #[cfg(test)]
     opened: usize,
+    /// The path below the root behind each id that is not that path itself.
+    paths: HashMap<String, PathBuf>,
     /// The texts handed to the engine, by id.
     texts: HashMap<String, Arc<[u8]>>,
     /// The targets the snapshot had no room for. The engine has no such cause
@@ -343,14 +345,20 @@ fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
         if Path::new(request.path).is_absolute() {
             return Err(Cause::OutsideRoot);
         }
+        let code = request.options.code.is_some();
+        let mut snapshot = scope.snapshot();
         let base = request
             .from
-            .and_then(|from| Path::new(from).parent())
+            .map(|from| {
+                snapshot
+                    .paths
+                    .get(from)
+                    .map_or(Path::new(from), |path| path)
+            })
+            .and_then(Path::parent)
             .unwrap_or(Path::new(""));
         let lexical = crate::workspace::rooted_normalize(&base.join(request.path))
             .ok_or(Cause::OutsideRoot)?;
-        let code = request.options.code.is_some();
-        let mut snapshot = scope.snapshot();
         let key = (lexical, code);
         let (id, canonical) = match snapshot.found.get(&key) {
             Some(answer) => answer.clone(),
@@ -360,6 +368,11 @@ fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
                 answer
             }
         }?;
+        if let Ok(path) = canonical.strip_prefix(&root)
+            && path.to_str().is_none()
+        {
+            snapshot.paths.insert(id.clone(), path.to_owned());
+        }
         if let Some(text) = scope.replacements.get(&id) {
             return Ok(api::IncludeAnswer::new(text.clone().into_bytes(), id));
         }
@@ -407,12 +420,8 @@ fn find_include(
     let resolved = canonical
         .strip_prefix(root)
         .map_err(|_| Cause::OutsideRoot)?;
-    let lexical_id = lexical
-        .to_string_lossy()
-        .replace(std::path::MAIN_SEPARATOR, "/");
-    let id = resolved
-        .to_string_lossy()
-        .replace(std::path::MAIN_SEPARATOR, "/");
+    let lexical_id = crate::workspace::relative_string(lexical);
+    let id = crate::workspace::relative_string(resolved);
     if scope
         .allowed
         .as_ref()
