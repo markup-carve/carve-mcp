@@ -894,11 +894,16 @@ fn an_oversized_include_is_refused_by_size_or_as_non_text() {
     std::fs::write(root.join("huge.txt"), "é".repeat(4_500_000)).unwrap();
     std::fs::write(root.join("binary.txt"), vec![0; 9_000_000]).unwrap();
     let input = json!({"source": "{{ huge.txt }}\n\n{{ binary.txt }}\n", "includeRootIndex": 0});
-    let warnings = ok(server.parse(call(input)))["includes"]["warnings"].clone();
+    let parsed = ok(server.parse(call(input)));
     assert_eq!(
-        list(&warnings, "rule"),
+        list(&parsed["includes"]["warnings"], "rule"),
         ["include-budget", "include-non-text"]
     );
+    assert_eq!(parsed["children"][0]["file"], "huge.txt");
+    let input =
+        json!({"source": "{{ huge.txt }}\n", "sourcePath": "huge.txt", "includeRootIndex": 0});
+    let warnings = ok(server.parse(call(input)))["includes"]["warnings"].clone();
+    assert_eq!(list(&warnings, "rule"), ["include-cycle"]);
 }
 
 /// Includes of 4 MB and `large` times 7 MB, of which an expansion takes the first.
@@ -951,8 +956,11 @@ fn files_past_the_snapshot_are_refused_by_size_in_every_tool() {
             "Include \"late.txt\" was not expanded: the included texts reach the size cap of 33554432 bytes."
         );
     }
+    let own = json!({"source": source, "sourcePath": "late.txt", "includeRootIndex": 0});
+    let warnings = ok(server.parse(call(own)))["includes"]["warnings"].clone();
+    assert_eq!(warnings[5]["rule"], "include-cycle");
     let last = parsed["dependencies"].as_array().unwrap().last().unwrap();
-    assert_eq!(*last, json!({"path": "late.txt", "resolved": true}));
+    assert_eq!(*last, json!({"path": "late.txt", "resolved": false}));
 
     let scope = server.include_scope(Some(0), None).unwrap().unwrap();
     let render = || {
@@ -991,6 +999,12 @@ fn an_include_reads_a_file_whose_name_is_not_utf_8() {
     let name = std::ffi::OsStr::from_bytes(b"part\xff.crv");
     std::fs::write(root.join(name), "Linked\n").unwrap();
     std::os::unix::fs::symlink(name, root.join("link.crv")).unwrap();
-    let input = json!({"source": "{{ link.crv }}\n", "target": "html", "includeRootIndex": 0});
-    assert_eq!(ok(server.render(call(input)))["value"], "<p>Linked</p>");
+    let source = "{{ link.crv }}\n\n{{ part\u{fffd}.crv }}\n";
+    let input = json!({"source": source, "target": "html", "includeRootIndex": 0});
+    let rendered = ok(server.render(call(input)));
+    assert_eq!(rendered["value"], "<p>Linked</p>\n<p>Other</p>");
+    assert_eq!(
+        list(&rendered["includes"]["dependencies"], "path"),
+        ["link.crv", "part\u{fffd}.crv"]
+    );
 }

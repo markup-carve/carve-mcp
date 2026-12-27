@@ -24,8 +24,10 @@ const SNAPSHOT_BYTES: usize = 4 * INCLUDE_BYTES;
 #[derive(Debug, Clone, Copy)]
 enum Refusal {
     Cause(api::Cause),
-    /// The text would exceed this many bytes.
-    Size(usize),
+    /// No expansion takes a text of this size.
+    TooLarge,
+    /// The snapshot is full.
+    NoRoom,
 }
 
 /// What the includes of one call read. A call expands its includes more than
@@ -41,9 +43,9 @@ struct Snapshot {
     opened: usize,
     /// The texts handed to the engine, by id.
     texts: HashMap<String, Arc<[u8]>>,
-    /// The id and limit of each target refused by size. The engine has no such
-    /// cause for a resolver, so it calls these unreadable.
-    oversized: HashMap<String, (String, usize)>,
+    /// The targets the snapshot had no room for. The engine has no such cause
+    /// for a resolver, so it calls these unreadable.
+    without_room: BTreeSet<String>,
 }
 
 impl Snapshot {
@@ -70,10 +72,10 @@ impl Snapshot {
             return Err(Refusal::Cause(api::Cause::NonText));
         }
         if cut_off {
-            return Err(Refusal::Size(INCLUDE_BYTES));
+            return Err(Refusal::TooLarge);
         }
         if self.kept + bytes.len() > SNAPSHOT_BYTES {
-            return Err(Refusal::Size(SNAPSHOT_BYTES));
+            return Err(Refusal::NoRoom);
         }
         self.kept += bytes.len();
         Ok(bytes.into())
@@ -367,9 +369,17 @@ fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
                 Ok(api::IncludeAnswer::new(bytes.to_vec(), id))
             }
             Err(Refusal::Cause(cause)) => Err(cause),
-            Err(Refusal::Size(limit)) => {
+            // Filler for the engine to refuse by its size.
+            Err(Refusal::TooLarge) => {
+                Ok(api::IncludeAnswer::new(vec![b' '; INCLUDE_BYTES + 1], id))
+            }
+            // The engine reports the cycle before it looks at the text.
+            Err(Refusal::NoRoom) if scope.source_path.as_ref() == Some(&id) => {
+                Ok(api::IncludeAnswer::new(Vec::new(), id))
+            }
+            Err(Refusal::NoRoom) => {
                 let target = crate::workspace::relative_string(&key.0);
-                snapshot.oversized.insert(target, (id, limit));
+                snapshot.without_room.insert(target);
                 Err(Cause::Unreadable)
             }
         }
@@ -400,9 +410,11 @@ fn find_include(
     let lexical_id = lexical
         .to_string_lossy()
         .replace(std::path::MAIN_SEPARATOR, "/");
-    let id = resolved
-        .to_string_lossy()
-        .replace(std::path::MAIN_SEPARATOR, "/");
+    // A name that is not UTF-8 could collide with another once written out.
+    let id = resolved.to_str().map_or_else(
+        || lexical_id.clone(),
+        |id| id.replace(std::path::MAIN_SEPARATOR, "/"),
+    );
     if scope
         .allowed
         .as_ref()
@@ -554,34 +566,39 @@ fn add_include_paths(entries: &mut [api::Entry], tree: &api::Tree) -> Result<(),
     Ok(())
 }
 
-/// Reports the includes this server refused by size as such, not as unreadable.
+/// Reports the includes the snapshot had no room for as refused by size.
 fn name_size_refusals(
     entries: &mut [api::Entry],
     tree: &api::Tree,
     scope: &IncludeScope,
 ) -> Result<(), String> {
     let snapshot = scope.snapshot();
-    if snapshot.oversized.is_empty() {
+    if snapshot.without_room.is_empty() {
         return Ok(());
     }
     let tree =
         crate::server::json_value(&api::encode_tree(tree)).map_err(|error| error.to_string())?;
-    let mut limits = HashMap::new();
-    for directive in directives(&tree) {
-        let target = scope.target(directive.file.as_deref(), &directive.target);
-        if let Some((_, limit)) = target.and_then(|target| snapshot.oversized.get(&target)) {
-            limits.insert((directive.file, directive.range.start_offset), *limit);
-        }
-    }
+    let refused: BTreeSet<_> = directives(&tree)
+        .into_iter()
+        .filter(|directive| {
+            scope
+                .target(directive.file.as_deref(), &directive.target)
+                .is_some_and(|target| snapshot.without_room.contains(&target))
+        })
+        .map(|directive| (directive.file, directive.range.start_offset))
+        .collect();
     for entry in entries {
         let start = entry.range.map_or(0, |range| range.start_offset);
-        let limit = limits.get(&(entry.file.clone(), start));
-        if let Some(limit) = limit.filter(|_| entry.code.as_str() == "include-unreadable") {
-            entry.code = "include-budget".into();
-            entry.message = entry.message.replace(
-                "the file cannot be read.",
-                &format!("the included texts reach the size cap of {limit} bytes."),
+        if entry.code.as_str() != "include-unreadable"
+            || !refused.contains(&(entry.file.clone(), start))
+        {
+            continue;
+        }
+        if let Some(message) = entry.message.strip_suffix("the file cannot be read.") {
+            entry.message = format!(
+                "{message}the included texts reach the size cap of {SNAPSHOT_BYTES} bytes."
             );
+            entry.code = "include-budget".into();
         }
     }
     Ok(())
@@ -593,17 +610,13 @@ fn is_include_finding(entry: &api::Entry) -> bool {
 
 /// One row per file an include names, `resolved` when any directive read it.
 fn dependencies(tree: &api::Tree, scope: &IncludeScope) -> Vec<Value> {
-    let snapshot = scope.snapshot();
     let mut rows: Vec<Value> = Vec::new();
     for dependency in api::include_dependencies(tree) {
-        // A file refused by its size was read, by the engine's rule too.
-        let Some((path, read)) = dependency.file.map(|file| (file, true)).or_else(|| {
-            let target = scope.target(dependency.from.as_deref(), &dependency.path)?;
-            Some(match snapshot.oversized.get(&target) {
-                Some((id, _)) => (id.clone(), true),
-                None => (target, false),
-            })
-        }) else {
+        let read = dependency.file.is_some();
+        let Some(path) = dependency
+            .file
+            .or_else(|| scope.target(dependency.from.as_deref(), &dependency.path))
+        else {
             continue;
         };
         match rows.iter_mut().find(|row| row["path"] == path) {
