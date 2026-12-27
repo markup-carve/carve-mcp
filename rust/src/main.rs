@@ -7,6 +7,7 @@ mod ast_patch2;
 mod blocks;
 mod config;
 mod engine2;
+mod failure;
 mod lint_summary;
 mod reference_graph;
 mod resources;
@@ -14,6 +15,7 @@ mod reviewed_edit;
 mod server;
 mod splice;
 mod transport;
+mod tree_walk;
 mod upgrade;
 mod workspace;
 

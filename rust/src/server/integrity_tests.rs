@@ -1,0 +1,759 @@
+//! Each test fails on the behavior it was written against: source edits, losses,
+//! links and includes that did not do what the tool answered.
+use super::*;
+use crate::workspace::ReviewConfiguration;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn call<T: serde::de::DeserializeOwned>(input: Value) -> Parameters<T> {
+    Parameters(serde_json::from_value(input).unwrap())
+}
+
+fn ok(result: CallToolResult) -> Value {
+    let value = result.structured_content.unwrap_or_default();
+    assert_ne!(result.is_error, Some(true), "{value}");
+    value
+}
+
+fn refused(result: CallToolResult) -> Value {
+    let value = result.structured_content.unwrap_or_default();
+    assert_eq!(result.is_error, Some(true), "{value}");
+    value
+}
+
+fn project(files: &[(&str, &str)], write: bool) -> (PathBuf, CarveServer) {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "carve-mcp-integrity-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    for (path, content) in files {
+        let target = root.join(path);
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(target, content).unwrap();
+    }
+    let workspace = Workspace::new(
+        std::slice::from_ref(&root),
+        write,
+        ReviewConfiguration::default(),
+    )
+    .unwrap();
+    (root, CarveServer::with_workspace(Some(workspace)))
+}
+
+fn replace(source: &str, selector: Value, text: &str) -> CallToolResult {
+    CarveServer::default().replace_source(call(json!({
+        "source": source, "selector": selector, "text": text, "includeSource": true})))
+}
+
+fn plan(source: &str, selector: Value, edit: Value) -> CallToolResult {
+    CarveServer::default().plan_ast_edit(call(
+        json!({"source": source, "selector": selector, "edit": edit}),
+    ))
+}
+
+fn patched(source: &str, plan: &Value) -> String {
+    let edit = &plan["sourcePatch"]["edits"][0];
+    let at = |key: &str| edit[key].as_u64().unwrap() as usize;
+    let mut result = source.to_owned();
+    result.replace_range(
+        at("start")..at("end"),
+        edit["replacement"].as_str().unwrap(),
+    );
+    result
+}
+
+fn render(arguments: Value) -> CallToolResult {
+    CarveServer::default().render(call(arguments))
+}
+
+fn list<'a>(value: &'a Value, key: &str) -> Vec<&'a str> {
+    let rows = value.as_array().unwrap();
+    rows.iter().map(|row| row[key].as_str().unwrap()).collect()
+}
+
+fn review(server: &CarveServer, arguments: Value) -> Value {
+    ok(server.review_workspace(call(arguments)))
+}
+
+#[test]
+fn a_replacement_keeps_the_attribute_lines_of_its_block() {
+    let by_id = |id: &str| json!({"kind": "id", "value": id});
+    for (source, id, text, start, result) in [
+        ("{#x}\nHello\n", "x", "New", 5, "{#x}\nNew\n"),
+        (
+            "{#cafe}\r\n= Café\r\n",
+            "cafe",
+            "= Tea",
+            9,
+            "{#cafe}\r\n= Tea\r\n",
+        ),
+        (
+            "\u{feff}{#x}\nHello\n",
+            "x",
+            "New",
+            8,
+            "\u{feff}{#x}\nNew\n",
+        ),
+    ] {
+        let value = ok(replace(source, by_id(id), text));
+        assert_eq!(value["source"], result);
+        assert_eq!(value["start"], start);
+    }
+    let blocks = ok(CarveServer::default().get_block(call(json!({
+        "source": "{#x}\n{*Hi*}\nHello", "selector": by_id("x")}))));
+    let block = &blocks["blocks"][0];
+    assert_eq!((&block["start"], &block["end"]), (&json!(5), &json!(17)));
+    assert_eq!(block["source"], "{*Hi*}\nHello");
+}
+
+#[test]
+fn a_replacement_counts_its_shift_in_bytes() {
+    let first = json!({"kind": "ast-path", "value": "/children/0"});
+    assert_eq!(ok(replace("a\n\nX", first, "😀"))["source"], "😀\n\nX");
+}
+
+#[test]
+fn a_cell_replacement_cannot_realign_the_column() {
+    let cell = json!({"kind": "ast-path", "value": "/children/0/children/0/children/0/children/0"});
+    let source = "|= A |= B |\n| 1 | 2 |\n";
+    let failure = refused(replace(source, cell.clone(), "={>} A "));
+    assert_eq!(failure["reason"], "surroundings-changed");
+    assert_eq!(
+        ok(replace(source, cell, "= Z "))["source"],
+        "|= Z |= B |\n| 1 | 2 |\n"
+    );
+}
+
+#[test]
+fn a_retitled_heading_keeps_its_id_only_where_it_would_change() {
+    let heading = json!({"kind": "node-type", "value": "heading"});
+    let retitle = |source: &str, text: &str| {
+        let value = ok(plan(
+            source,
+            heading.clone(),
+            json!({"kind": "replace-text", "text": text}),
+        ));
+        assert!(
+            value["notices"]
+                .to_string()
+                .contains("Preserved heading ID")
+        );
+        patched(source, &value)
+    };
+    let edited = retitle("= A`code`B\n\n[go](#AcodeB)\n", "A  B");
+    assert!(edited.contains("{#AcodeB}"), "{edited}");
+    assert!(lint_scoped(&edited, &[], None, false).unwrap().is_empty());
+    assert_eq!(retitle("= A *b*\n", "A b"), "= A b\n");
+}
+
+#[test]
+fn no_operation_removes_a_definition_still_in_use() {
+    let node = json!({"type": "paragraph", "children": [{"type": "text", "value": "Changed"}]});
+    let failure = refused(plan(
+        "Hi[^a]\n\n[^a]: Note\n",
+        json!({"kind": "footnote-label", "value": "a"}),
+        json!({"kind": "replace-node", "node": node}),
+    ));
+    assert_eq!(
+        failure["error"],
+        "Cannot delete footnote “a” while references remain."
+    );
+    let failure = refused(plan(
+        "See [l][].\n\n[l]: /u\n",
+        json!({"kind": "node-type", "value": "link_reference_definition"}),
+        json!({"kind": "delete-node"}),
+    ));
+    assert_eq!(
+        failure["error"],
+        "Cannot delete link definition “l” while references remain."
+    );
+}
+
+#[test]
+fn a_reversible_patch_must_reverse_from_its_own_source() {
+    let before = crate::engine2::parse("A\n", false).unwrap();
+    let mut after = crate::engine2::parse("B\n", false).unwrap();
+    let plain = ok(CarveServer::default()
+        .create_reversible_ast_patch(call(json!({"before": before, "after": after}))));
+    after["children"][0]["id"] = json!("foo");
+    let failure = refused(
+        CarveServer::default()
+            .create_reversible_ast_patch(call(json!({"before": before, "after": after}))),
+    );
+    assert_eq!(failure["reason"], "not-reversible");
+
+    // The same patch from an older server or the TypeScript one.
+    let mut patch = plain;
+    let forward = crate::engine2::create_patch(&before, &after).unwrap();
+    let inverse = crate::engine2::create_patch(&after, &before).unwrap();
+    patch["forward"] = forward["operations"].clone();
+    patch["inverse"] = inverse["operations"].clone();
+    patch["afterFingerprint"] = json!(crate::ast_patch2::fingerprint(&after));
+    let failure = refused(
+        CarveServer::default()
+            .apply_reversible_ast_patch(call(json!({"source": "A\n", "patch": patch}))),
+    );
+    assert_eq!(failure["reason"], "not-reversible");
+}
+
+#[test]
+fn authored_metadata_named_like_a_source_field_is_compared() {
+    let tree = |value: &str| {
+        let mut tree = crate::engine2::parse("Body\n", true).unwrap();
+        tree["metadata"] = json!({"fields": {"stages": {"kind": "string", "value": value}}});
+        tree
+    };
+    let count =
+        |before: Value, after: Value| {
+            ok(CarveServer::default()
+            .create_ast_patch(call(json!({"before": before, "after": after}))))["operationCount"]
+            .clone()
+        };
+    assert_eq!(count(tree("old"), tree("new")), 1);
+    let moved = |source| crate::engine2::parse(source, true).unwrap();
+    assert_eq!(count(moved("Body\n"), moved("\nBody\n")), 0);
+}
+
+#[test]
+fn selectors_reach_metadata_and_citation_locators() {
+    let mut tree = crate::engine2::parse("Body\n", false).unwrap();
+    let text = |value: &str| json!([{"type": "text", "value": value}]);
+    tree["metadata"] = json!({"title": text("Title"),
+        "fields": {"note": {"kind": "inlines", "value": text("Deep")}}});
+    let selector = json!({"kind": "node-type", "value": "text"});
+    let value =
+        ok(CarveServer::default()
+            .select_ast_nodes(call(json!({"ast": tree, "selector": selector}))));
+    assert_eq!(
+        list(&value["matches"], "path"),
+        [
+            "/children/0/children/0",
+            "/metadata/title/0",
+            "/metadata/fields/note/value/0"
+        ]
+    );
+    let citation = json!({"type": "citation", "locator": {"children": text("p. 3")}});
+    let paths: Vec<_> = ast_nodes(&citation)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(paths, ["", "/locator/children/0"]);
+}
+
+#[test]
+fn a_fix_is_automatic_only_when_it_removes_its_finding() {
+    let fixes = |source: &str| {
+        ok(CarveServer::default().diagnose_and_fix(call(json!({"source": source}))))["fixes"]
+            .clone()
+    };
+    let in_code = fixes("::: note\n\n```\nx");
+    assert!(
+        list(&in_code, "applicability")
+            .iter()
+            .all(|kind| *kind == "writer-review")
+    );
+    assert_eq!(fixes("::: note\n\nx")[0]["applicability"], "automatic");
+    let full = fixes(&format!("::: note\n\n{}", "a".repeat(999_990)));
+    assert_eq!(list(&full, "applicability"), ["writer-review"]);
+}
+
+#[test]
+fn a_strict_render_that_lost_content_fails() {
+    for sanitize in [true, false] {
+        let failure = refused(render(
+            json!({"source": "[x](javascript:foo)", "target": "html",
+            "strictLosses": true, "sanitizeUrls": sanitize}),
+        ));
+        assert_eq!(failure["totalLosses"], 1);
+        assert_eq!(list(&failure["losses"], "code"), ["destination-denied"]);
+    }
+    let failure = refused(render(
+        json!({"source": "{#a}\n= Hi", "target": "markdown", "strictLosses": true}),
+    ));
+    assert_eq!(
+        list(&failure["losses"], "code"),
+        ["markdown-attributes-dropped"]
+    );
+    let links = "[x](javascript:a) ".repeat(5);
+    let failure = refused(render(json!({"source": links, "target": "html",
+        "strictLosses": true, "maxRenderLosses": 1})));
+    assert_eq!(failure["losses"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&failure["totalLosses"], &failure["truncated"]),
+        (&json!(5), &json!(true))
+    );
+}
+
+#[test]
+fn a_strict_failure_counts_render_losses_only() {
+    let source = format!("{}[x](javascript:a)\n", "{#d}\nP.\n\n".repeat(110));
+    let failure = refused(render(
+        json!({"source": source, "target": "html", "strictLosses": true}),
+    ));
+    assert_eq!(list(&failure["losses"], "code"), ["destination-denied"]);
+    assert_eq!(
+        (&failure["totalLosses"], &failure["truncated"]),
+        (&json!(1), &json!(false))
+    );
+}
+
+#[test]
+fn losses_are_counted_in_full_and_listed_up_to_the_maximum() {
+    let table = vec!["|= A | < |\n| 1 | 2 |\n"; 105].join("\n");
+    let links = vec!["[x](javascript:foo)\n"; 105].join("\n");
+    let summary = |value: Value| {
+        (
+            value["losses"].as_array().unwrap().len(),
+            value["totalLosses"].as_u64().unwrap(),
+            value["truncated"] == true,
+        )
+    };
+    for (source, target) in [(table, "markdown"), (links, "html")] {
+        let some = json!({"source": source, "target": target});
+        let mut all = some.clone();
+        all["maxRenderLosses"] = json!(200);
+        assert_eq!(summary(ok(render(all))), (105, 105, false));
+        assert_eq!(summary(ok(render(some))), (100, 105, true));
+    }
+    let capped = ok(render(json!({"source": "{#a}\n= Hi", "target": "markdown",
+        "sanitizeUrls": false, "maxRenderLosses": 0})));
+    assert_eq!(summary(capped), (0, 1, true));
+    let hidden = ok(render(
+        json!({"source": "[x](javascript:a)", "target": "html", "sanitizeUrls": false}),
+    ));
+    assert_eq!(summary(hidden), (0, 0, false));
+}
+
+#[test]
+fn render_applies_heading_shift_and_profile() {
+    let value = |target: &str, extra: Value| {
+        let mut input = json!({"source": "= Hi\n", "target": target});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        render(input)
+    };
+    let text = |result| ok(result)["value"].as_str().unwrap().to_owned();
+    let shift = json!({"headingShift": 2});
+    assert!(text(value("html", shift.clone())).contains("<h3"));
+    assert!(text(value("markdown", shift.clone())).starts_with("### Hi"));
+    refused(value("plain", shift.clone()));
+    refused(value("ansi", shift));
+    refused(value("html", json!({"headingShift": 6})));
+    let minimal = json!({"profile": "minimal"});
+    assert!(!text(value("html", minimal.clone())).contains("<h1"));
+    assert!(ok(value("html", minimal))["totalLosses"].as_u64().unwrap() > 0);
+    refused(value(
+        "markdown",
+        json!({"profile": "minimal", "strictLosses": true}),
+    ));
+    for bad in [
+        json!({"profile": "bogus"}),
+        json!({"citationMode": "oops"}),
+        json!({"headingIds": "bogus"}),
+        json!({"unknown": 1}),
+    ] {
+        let mut input = json!({"source": "x", "target": "html"});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(bad.as_object().unwrap().clone());
+        assert!(
+            serde_json::from_value::<RenderInput>(input).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn heading_shift_reaches_an_expanded_include() {
+    let (_, server) = project(&[("part.crv", "= Part\n")], false);
+    let html = ok(
+        server.render(call(json!({"source": "{{ part.crv }}\n", "target": "html",
+        "headingShift": 2, "includeRootIndex": 0}))),
+    );
+    assert!(html["value"].as_str().unwrap().contains("<h3"), "{html}");
+}
+
+#[test]
+fn render_offers_citations_and_image_fences() {
+    let svg = "``` img\n<svg xmlns=\"http://www.w3.org/2000/svg\"><title>Dot</title><circle r=\"1\"/></svg>\n```\n";
+    let html = |source: &str, extra: Value| {
+        let mut input = json!({"source": source, "target": "html"});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        ok(render(input))["value"].as_str().unwrap().to_owned()
+    };
+    assert_ne!(
+        html(svg, json!({"extensions": ["imgFence"]})),
+        html(svg, json!({}))
+    );
+    let cited = ":cite[doe]\n\n::: bibliography\n:: doe\nDoe, J. (2020). Book.\n:::\n";
+    let numbered = html(cited, json!({"extensions": ["citations"]}));
+    assert_ne!(numbered, html(cited, json!({})));
+}
+
+#[test]
+fn bbcode_is_imported() {
+    let value = ok(CarveServer::default().migrate(call(
+        json!({"format": "bbcode", "source": "[b]bold[/b] [i]é[/i]"}),
+    )));
+    assert_eq!(value["value"], "*bold* /é/\n");
+}
+
+#[test]
+fn dependencies_are_paths_below_the_root() {
+    let files = [("sub/part.crv", "{{ deep.crv }}\n"), ("data.json", "{}\n")];
+    let (_, server) = project(&files, false);
+    let dependencies = |source: &str, path: Option<&str>| {
+        let mut input = json!({"source": source, "includeRootIndex": 0});
+        if let Some(path) = path {
+            input["sourcePath"] = json!(path);
+        }
+        ok(server.parse(call(input)))["includes"]["dependencies"].clone()
+    };
+    let expected = json!([{"path": "sub/gone.crv", "resolved": false},
+        {"path": "sub/part.crv", "resolved": true}, {"path": "sub/deep.crv", "resolved": false}]);
+    for path in ["sub/main.crv", "sub\\main.crv"] {
+        assert_eq!(
+            dependencies("{{ gone.crv }}\n\n{{ part.crv }}\n", Some(path)),
+            expected
+        );
+    }
+    assert_eq!(
+        dependencies("{{ data.json }}\n\n{{ data.json @code:json }}\n", None),
+        json!([{"path": "data.json", "resolved": true}])
+    );
+}
+
+#[test]
+fn a_refused_include_does_not_say_whether_the_file_exists() {
+    let (_, server) = project(&[(".env", "x\n"), ("data.json", "{}\n")], false);
+    let rules = |path: &str| {
+        let input = json!({"source": format!("{{{{ {path} }}}}\n"), "includeRootIndex": 0});
+        let value = ok(server.parse(call(input)));
+        value["includes"]["warnings"].clone()
+    };
+    for path in [".env", ".gone", "data.json", "gone.json"] {
+        assert_eq!(
+            list(&rules(path), "rule"),
+            ["include-outside-root"],
+            "{path}"
+        );
+    }
+    assert_eq!(list(&rules("gone.crv"), "rule"), ["include-not-found"]);
+}
+
+#[test]
+fn include_findings_are_located_in_the_supplied_source() {
+    let (_, server) = project(
+        &[
+            ("main.crv", "Old text on disk that is longer.\n"),
+            ("part.crv", "See [x][missing].\n"),
+        ],
+        false,
+    );
+    let source = "= 🐜\r\n\r\n{{ part.crv }}\r\n";
+    let value = ok(server.lint(call(
+        json!({"source": source, "includeRootIndex": 0, "sourcePath": "main.crv"}),
+    )));
+    let site = &value["warnings"][0]["includedBy"][0];
+    assert_eq!((&site["start"], &site["end"]), (&json!(8), &json!(22)));
+
+    let value = ok(server.lint(call(
+        json!({"source": "{{ gone.crv }}", "includeRootIndex": 0}),
+    )));
+    assert_eq!(value["warnings"][0]["path"], "/children/0");
+}
+
+#[test]
+fn render_losses_say_where_they_are() {
+    let (_, server) = project(&[], false);
+    let value = ok(server.render(call(
+        json!({"source": "{{ missing.crv }}", "target": "html", "includeRootIndex": 0}),
+    )));
+    let loss = &value["losses"][0];
+    assert!(
+        loss["message"].as_str().unwrap().contains("missing.crv"),
+        "{loss}"
+    );
+    assert_eq!(loss["path"], "/children/0");
+    assert_eq!(loss["range"], json!({"startOffset": 0, "endOffset": 17}));
+
+    let value = ok(render(
+        json!({"source": "{#a}\n= 🤔", "target": "markdown"}),
+    ));
+    assert_eq!(
+        value["losses"][0]["range"],
+        json!({"startOffset": 0, "endOffset": 11})
+    );
+}
+
+#[test]
+fn failures_carry_their_reason_and_details() {
+    let paragraph = json!({"kind": "node-type", "value": "paragraph"});
+    let result = replace("Hi\n", paragraph.clone(), "= Heading");
+    let text = serde_json::to_value(&result.content[0]).unwrap()["text"].clone();
+    let failure = refused(result);
+    assert_eq!(failure["reason"], "node-kind-changed");
+    assert_eq!(failure["error"], text);
+
+    let failure = refused(
+        CarveServer::default().replace_source(call(json!({"source": "Hi\n",
+        "selector": paragraph, "text": "Ho", "expectedSha256": "0".repeat(64)}))),
+    );
+    assert_eq!(failure["reason"], "stale-source");
+    assert_eq!(failure["sha256"], crate::blocks::sha256_text("Hi\n"));
+}
+
+fn reviewed(server: &CarveServer, text: &str) -> CallToolResult {
+    server.reviewed_edit(call(json!({"rootIndex": 0, "path": "a.crv", "text": text,
+        "selector": {"kind": "ast-path", "value": "/children/1"}})))
+}
+
+#[test]
+fn a_reviewed_edit_checks_the_links_the_parser_sees() {
+    let (_, server) = project(
+        &[("a.crv", "One\n\nTwo\n"), ("b c.crv", "{#note}\nB\n")],
+        false,
+    );
+    for text in [
+        "[see](missing%20file.md)",
+        "[see](missing(a).md)",
+        "[see](b%20c.crv#missing%2Did)",
+        "[link][ref]\n\n[ref]: missing.md",
+        "[see](missing.md?lang=en)",
+        "[see](bad%2.md)",
+    ] {
+        let failure = refused(reviewed(&server, text));
+        assert_eq!(failure["reason"], "new-project-findings", "{text}");
+        assert_eq!(failure["introduced"].as_array().unwrap().len(), 1, "{text}");
+    }
+    for text in ["\\[see](missing.md)", "[see](b%20c.crv?x=1#note)"] {
+        ok(reviewed(&server, text));
+    }
+}
+
+#[test]
+fn a_reviewed_edit_resolves_includes() {
+    let files = [
+        ("a.crv", "{#same}\nOne\n\nTwo\n"),
+        ("part.crv", "Part\n"),
+        ("twin.crv", "{#same}\nP.\n"),
+    ];
+    let (_, server) = project(&files, false);
+    ok(reviewed(&server, "Two\n\n{{ part.crv }}"));
+    refused(reviewed(&server, "Two\n\n{{ gone.crv }}"));
+    let failure = refused(reviewed(&server, "Two\n\n{{ twin.crv }}"));
+    assert_eq!(failure["reason"], "new-lint-findings");
+    assert_eq!(
+        failure["error"],
+        "The replacement introduces lint findings: duplicate-id (twin.crv line 1)."
+    );
+}
+
+#[test]
+fn undo_refusals_name_their_reason() {
+    let (root, server) = project(&[("a.crv", "One\n\nTwo\n")], true);
+    let sha = crate::blocks::sha256_text("One\n\nTwo\n");
+    let receipt = ok(
+        server.reviewed_edit(call(json!({"rootIndex": 0, "path": "a.crv",
+        "text": "Three", "expectedSha256": sha, "dryRun": false,
+        "selector": {"kind": "ast-path", "value": "/children/1"}}))),
+    )["undoReceipt"]
+        .clone();
+    let undo = |receipt: Value| server.undo_reviewed_edit(call(json!({"receipt": receipt})));
+    assert_eq!(refused(undo(json!("{}")))["reason"], "invalid-receipt");
+    std::fs::write(root.join("a.crv"), "Other\n").unwrap();
+    assert_eq!(refused(undo(receipt.clone()))["reason"], "stale-undo");
+    std::fs::write(root.join("a.crv"), "One\n\nThree\n").unwrap();
+    ok(undo(receipt));
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.crv")).unwrap(),
+        "One\n\nTwo\n"
+    );
+}
+
+#[test]
+fn a_strict_review_resolves_includes_and_fails_a_bounded_scan() {
+    let files = [("a.crv", "{{ part.crv }}\n"), ("part.crv", "Part\n")];
+    let (root, server) = project(&files, false);
+    let strict = json!({"rootIndex": 0, "strict": true});
+    let value = review(&server, strict.clone());
+    assert_eq!(value["valid"], true, "{value}");
+    assert_eq!(value["ruleCounts"], json!({}));
+    assert_eq!(value["includeDependencies"][0]["dependency"], "part.crv");
+    let bounded = review(&server, json!({"rootIndex": 0, "strict": true, "limit": 1}));
+    assert_eq!(bounded["valid"], false);
+    std::fs::write(root.join("a.crv"), "{{ gone.crv }}\n").unwrap();
+    assert_eq!(
+        review(&server, strict)["ruleCounts"],
+        json!({"include-warning": 1})
+    );
+}
+
+#[test]
+fn a_strict_review_lists_a_finding_the_included_file_does_not_report() {
+    let image = "![](x.png)\n";
+    let rules = |part: &str| {
+        let (_, server) = project(
+            &[("a.crv", &format!("{{{{ {part} }}}}\n")), (part, image)],
+            false,
+        );
+        let value = review(&server, json!({"rootIndex": 0, "strict": true}));
+        value["ruleCounts"]["a11y/image-alt"].clone()
+    };
+    assert_eq!(rules("part.txt"), 1);
+    assert_eq!(rules("part.crv"), 1);
+}
+
+#[test]
+fn a_strict_review_lists_an_inherited_finding_once() {
+    let counts = |files: &[(&str, &str)]| {
+        let (_, server) = project(files, false);
+        let value = review(&server, json!({"rootIndex": 0, "strict": true}));
+        let files = value["files"].as_array().unwrap().iter();
+        files
+            .filter(|file| file["warningCount"] != 0)
+            .map(|file| {
+                (
+                    file["path"].as_str().unwrap().to_owned(),
+                    file["warningCount"].clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let nested = counts(&[
+        ("a.crv", "{{ b.crv }}\n"),
+        ("b.crv", "{#x}\nB.\n\n{{ c.crv }}\n"),
+        ("c.crv", "{#x}\nC.\n"),
+    ]);
+    assert_eq!(nested, [("b.crv".to_owned(), json!(1))]);
+}
+
+#[test]
+fn a_file_outside_the_scan_is_not_missing() {
+    let source = "[x](gone.md?lang=en) [y](z.md?lang=en)\n";
+    let (_, server) = project(&[("a.crv", source), ("z.md", "x\n")], false);
+    for limit in [1, 500] {
+        let value = review(&server, json!({"rootIndex": 0, "limit": limit}));
+        assert_eq!(
+            list(&value["projectWarnings"], "target"),
+            ["gone.md?lang=en"]
+        );
+    }
+}
+
+#[test]
+fn files_are_listed_by_code_point() {
+    let files = ["a.crv", "B.crv", "é.crv", "z.crv", "a/x.crv", "a-b.crv"].map(|name| (name, ""));
+    let (_, server) = project(&files, false);
+    let value = ok(server.list_files(call(json!({"rootIndex": 0}))));
+    assert_eq!(
+        value["files"],
+        json!(["B.crv", "a-b.crv", "a.crv", "a/x.crv", "z.crv", "é.crv"])
+    );
+}
+
+#[test]
+fn bounds_are_refused_instead_of_clamped() {
+    let (_, server) = project(&[("a.crv", "x\n")], false);
+    for bounds in [
+        json!({"limit": 0}),
+        json!({"limit": 2001}),
+        json!({"maxDepth": 26}),
+    ] {
+        let mut input = json!({"rootIndex": 0});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(bounds.as_object().unwrap().clone());
+        refused(server.list_files(call(input.clone())));
+        refused(server.review_workspace(call(input.clone())));
+        refused(server.reference_graph(call(input)));
+    }
+}
+
+#[test]
+fn an_empty_source_path_is_refused() {
+    let (_, server) = project(&[], false);
+    let input = json!({"source": "x", "includeRootIndex": 0, "sourcePath": ""});
+    refused(server.parse(call(input.clone())));
+    refused(server.lint(call(input)));
+}
+
+#[test]
+fn a_read_only_server_refuses_dry_run() {
+    let (_, server) = project(&[("a.crv", "One\n\nTwo\n")], false);
+    let input = json!({"rootIndex": 0, "path": "a.crv", "text": "New", "dryRun": true,
+        "selector": {"kind": "ast-path", "value": "/children/1"}});
+    refused(server.replace_source(call(input.clone())));
+    refused(server.reviewed_edit(call(input)));
+}
+
+#[test]
+fn the_reference_graph_resolves_each_kind_of_target() {
+    let files = [
+        (
+            "a.crv",
+            "{#note}\nA.\n\n[see](#note) [b](b%20c.crv?x=1#note) [no](#gone)\n\n*[HTML]: Hyper Text\n\nHTML\n",
+        ),
+        ("b c.crv", "{#note}\nB\n"),
+    ];
+    let (_, server) = project(&files, false);
+    let graph = ok(server.reference_graph(call(json!({"rootIndex": 0}))));
+    assert_eq!(list(&graph["brokenReferences"], "id"), ["#gone"]);
+    let use_of = graph["references"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["kind"] == "abbreviation")
+        .unwrap();
+    assert_eq!(
+        (&use_of["id"], &use_of["resolved"]),
+        (&json!("HTML"), &json!(true))
+    );
+
+    let source = "{#note}\nA.\n\n</#note> [a](%2Fa.crv)\n";
+    let (_, server) = project(&[("a.crv", source), ("%2Fa.crv", "x\n")], false);
+    let graph = ok(server.reference_graph(call(json!({"rootIndex": 0}))));
+    assert_eq!(list(&graph["brokenReferences"], "id"), ["note", "%2Fa.crv"]);
+}
+
+#[test]
+fn every_tool_refuses_unknown_properties_and_publishes_an_output_schema() {
+    let (_, server) = project(&[], true);
+    let tools = server.tools.list_all();
+    assert!(tools.len() > 20);
+    for tool in tools {
+        assert_eq!(
+            tool.input_schema.get("additionalProperties"),
+            Some(&json!(false)),
+            "{}",
+            tool.name
+        );
+        assert!(tool.output_schema.is_some(), "{}", tool.name);
+    }
+}
+
+#[test]
+fn selector_length_depends_on_the_kind() {
+    let selector = serde_json::to_value(schemars::schema_for!(AstSelectorInput)).unwrap();
+    assert_eq!(selector["else"]["properties"]["value"]["maxLength"], 256);
+    let id = json!({"kind": "id", "value": "x".repeat(257)});
+    refused(replace("Hi\n", id, "Ho"));
+}
+
+#[test]
+fn the_prompts_name_the_documented_workflows() {
+    let prompts = writer_prompts();
+    let text = |name: &str| prompts.iter().find(|prompt| prompt.0 == name).unwrap().3;
+    assert!(text("convert-markdown").contains("format gfm"));
+    assert!(text("review-workspace").contains("carve_prepare_workspace_edits"));
+}

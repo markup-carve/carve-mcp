@@ -2,7 +2,7 @@
 //! patch API is for full encoded trees; this host patch intentionally omits
 //! source positions and parse-stage metadata, as the TypeScript host does.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
 const MAX_OPERATIONS: usize = 1_000;
@@ -23,8 +23,20 @@ const SOURCE_DERIVED_KEYS: [&str; 13] = [
     "expansion",
 ];
 
-fn metadata(key: &str) -> bool {
-    matches!(key, "pos" | "srcByteLength" | "stages")
+/// Whether `key` of `fields` describes the source; authored metadata may use
+/// the same names.
+pub(crate) fn is_source_field(fields: &Map<String, Value>, key: &str) -> bool {
+    match key {
+        "pos" => fields[key].as_object().is_some_and(|pos| {
+            ["startOffset", "startLine"]
+                .iter()
+                .any(|part| pos.get(*part).is_some_and(Value::is_number))
+        }),
+        "srcByteLength" | "stages" => {
+            fields.get("type").and_then(Value::as_str) == Some("document")
+        }
+        _ => false,
+    }
 }
 
 pub(crate) fn without_positions(value: &Value) -> Value {
@@ -33,9 +45,7 @@ pub(crate) fn without_positions(value: &Value) -> Value {
         Value::Object(fields) => Value::Object(
             fields
                 .iter()
-                .filter(|(key, value)| {
-                    !metadata(key) || (key.as_str() == "pos" && !value.is_object())
-                })
+                .filter(|(key, _)| !is_source_field(fields, key))
                 .map(|(key, value)| (key.clone(), without_positions(value)))
                 .collect(),
         ),
@@ -52,21 +62,27 @@ fn semantic_equal_with(left: &Value, right: &Value, ignore_ids: bool) -> bool {
                     .all(|(x, y)| semantic_equal_with(x, y, ignore_ids))
         }
         (Value::Object(a), Value::Object(b)) => {
-            let kept = |key: &&String| {
-                !metadata(key) && (!ignore_ids || !matches!(key.as_str(), "id" | "generatedId"))
+            let kept = |fields: &Map<String, Value>| -> Vec<String> {
+                fields
+                    .keys()
+                    .filter(|key| {
+                        !is_source_field(fields, key)
+                            && (!ignore_ids || !matches!(key.as_str(), "id" | "generatedId"))
+                    })
+                    .cloned()
+                    .collect()
             };
-            let keys_a: Vec<_> = a.keys().filter(&kept).collect();
-            let keys_b: Vec<_> = b.keys().filter(&kept).collect();
-            keys_a == keys_b
+            let keys_a = kept(a);
+            keys_a == kept(b)
                 && keys_a
                     .iter()
-                    .all(|key| semantic_equal_with(&a[*key], &b[*key], ignore_ids))
+                    .all(|key| semantic_equal_with(&a[key], &b[key], ignore_ids))
         }
         _ => left == right,
     }
 }
 
-fn semantic_equal(left: &Value, right: &Value) -> bool {
+pub(crate) fn semantic_equal(left: &Value, right: &Value) -> bool {
     semantic_equal_with(left, right, false)
 }
 
@@ -485,14 +501,13 @@ pub(crate) fn diff(before: &Value, after: &Value) -> Result<Vec<Value>, String> 
                 }
             }
             (Value::Object(a), Value::Object(b)) => {
-                for key in a
-                    .keys()
-                    .filter(|key| !metadata(key) && !b.contains_key(*key))
-                {
+                for key in a.keys().filter(|key| {
+                    !is_source_field(a, key) && (!b.contains_key(*key) || is_source_field(b, key))
+                }) {
                     operations
                         .push(json!({"op":"remove", "path":format!("{path}/{}",escaped(key))}));
                 }
-                for (key, value) in b.iter().filter(|(key, _)| !metadata(key)) {
+                for (key, value) in b.iter().filter(|(key, _)| !is_source_field(b, key)) {
                     let at = format!("{path}/{}", escaped(key));
                     match a.get(key) {
                         Some(previous) => walk(previous, value, &at, operations),
@@ -629,22 +644,7 @@ pub(crate) fn apply(base: &Value, operations: &[Value]) -> Result<Value, String>
 }
 
 pub(crate) fn fingerprint(value: &Value) -> String {
-    fn semantic(value: &Value, strip: bool) -> Value {
-        match value {
-            Value::Array(items) => {
-                Value::Array(items.iter().map(|item| semantic(item, strip)).collect())
-            }
-            Value::Object(fields) => Value::Object(
-                fields
-                    .iter()
-                    .filter(|(key, _)| !strip || !metadata(key))
-                    .map(|(key, item)| (key.clone(), semantic(item, strip && key != "keyValues")))
-                    .collect(),
-            ),
-            _ => value.clone(),
-        }
-    }
-    let bytes = semantic(value, true).to_string();
+    let bytes = without_positions(value).to_string();
     let hash = bytes
         .as_bytes()
         .iter()

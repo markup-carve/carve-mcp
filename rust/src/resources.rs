@@ -28,7 +28,10 @@ pub fn read(uri: &str) -> Option<String> {
     } else if let Some(id) = uri.strip_prefix("carve://upgrade-map/") {
         format!("carve://upgrade-map/{}", id.to_uppercase())
     } else if let Some(name) = uri.strip_prefix("carve://lint-rules/") {
-        format!("carve://lint-rules/{}", name.to_lowercase())
+        format!(
+            "carve://lint-rules/{}",
+            crate::workspace::percent_decode(name)?.to_lowercase()
+        )
     } else {
         uri.to_string()
     };
