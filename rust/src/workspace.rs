@@ -1059,6 +1059,26 @@ fn markdown_definitions(source: &str, lines: &Lines) -> (BTreeMap<String, String
     (destinations, hidden)
 }
 
+/// Whether a reference is the box of a task, which comrak reads as a link when
+/// its label has a definition.
+fn is_task_box(link: comrak::Node<'_>, source: &str) -> bool {
+    use comrak::nodes::NodeValue;
+    let first_in = |node: comrak::Node<'_>, kind: fn(&NodeValue) -> bool| {
+        node.previous_sibling().is_none()
+            && node
+                .parent()
+                .is_some_and(|parent| kind(&parent.data.borrow().value))
+    };
+    ["[x]", "[X]"].iter().any(|spelling| {
+        source
+            .strip_prefix(spelling)
+            .is_some_and(|rest| rest.starts_with([' ', '\t', '\r', '\n']))
+    }) && first_in(link, |value| matches!(value, NodeValue::Paragraph))
+        && link
+            .parent()
+            .is_some_and(|text| first_in(text, |value| matches!(value, NodeValue::Item(_))))
+}
+
 /// The links of a GFM document, reference links with the destination of their
 /// definition. An inline link stands at its destination, any other where it opens.
 fn markdown_links(source: &str) -> Vec<DocumentLink> {
@@ -1089,8 +1109,8 @@ fn markdown_links(source: &str) -> Vec<DocumentLink> {
                 continue;
             }
         };
-        let node = node.data.borrow();
-        let link = match &node.value {
+        let data = node.data.borrow();
+        let link = match &data.value {
             // The text of an image holds no links.
             NodeValue::Image(_) => {
                 images += 1;
@@ -1099,13 +1119,16 @@ fn markdown_links(source: &str) -> Vec<DocumentLink> {
             NodeValue::Link(link) if images == 0 => link,
             _ => continue,
         };
-        let (first, last) = (node.sourcepos.start, node.sourcepos.end);
+        let (first, last) = (data.sourcepos.start, data.sourcepos.end);
         let start = markdown_lines.offset(first.line, first.column);
-        let definition = link
-            .reference
-            .as_ref()
-            .and_then(|label| destinations.get_key_value(label));
-        let (raw, at) = if let Some((label, raw)) = definition {
+        let (raw, at) = if let Some(label) = &link.reference {
+            // Only a hidden label is not in the list.
+            let Some((label, raw)) = destinations.get_key_value(label) else {
+                continue;
+            };
+            if is_task_box(node, &source[start..]) {
+                continue;
+            }
             referenced += raw.len();
             // Past the limit a definition is still reported once.
             if !reported.insert(label) && referenced > MAX_REFERENCED_BYTES {
@@ -1114,10 +1137,15 @@ fn markdown_links(source: &str) -> Vec<DocumentLink> {
             (raw, start)
         } else {
             let end = markdown_lines.offset(last.line, last.column + 1);
+            // The destination of an image in the text comes first.
+            let text = node.last_child().map_or(start, |child| {
+                let last = child.data.borrow().sourcepos.end;
+                markdown_lines.offset(last.line, last.column + 1)
+            });
             let destination = source
-                .get(start..end)
-                .and_then(|text| destination_at(text, &link.url));
-            (&link.url, start + destination.unwrap_or(0))
+                .get(text..end)
+                .and_then(|rest| Some(text + destination_at(rest, &link.url)?));
+            (&link.url, destination.unwrap_or(start))
         };
         let (line, column) = lines.at(at);
         links.push(DocumentLink {
@@ -1224,7 +1252,8 @@ pub(crate) fn local_target(from: &str, raw: &str) -> LocalTarget {
     if path.is_empty() {
         return LocalTarget::Elsewhere;
     }
-    let parent = Path::new(from).parent().unwrap_or(Path::new(""));
+    let mut parent = relative_path(from);
+    parent.pop();
     let absolute = path.starts_with('/');
     match rooted_normalize(&parent.join(path)).filter(|_| !absolute) {
         Some(path) => LocalTarget::Document {

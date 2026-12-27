@@ -1182,6 +1182,11 @@ fn a_review_reads_markdown_as_markdown() {
             vec!["gone.md"],
         ),
         ("[r]\n\n[r]: gone.md\n[r]: later.md\n", vec!["gone.md"]),
+        ("a [\u{1}] b\n\n[r]: gone.md\n", vec![]),
+        (
+            "- [x] done\n\n  [x]\n- a [x] b\n\n[x]: gone.md\n",
+            vec!["gone.md"; 2],
+        ),
         (
             "> [a\n> \\]b][]\n>\n> [a \\]b]:\n>   gone.md\n",
             vec!["gone.md"],
@@ -1227,6 +1232,31 @@ fn a_lone_carriage_return_does_not_move_a_link() {
         })
         .collect();
     assert_eq!(lines, [("gone.md", 5), ("lost.md", 7)]);
+}
+
+#[test]
+fn a_linked_image_does_not_give_the_place_of_the_link() {
+    let source = "[![logo](docs/logo.md)](docs/logo.md)\n";
+    let (_, server) = project(&[("guide.md", source)], false);
+    let value = review(&server, json!({"rootIndex": 0}));
+    assert_eq!(value["projectWarnings"][0]["column"], 25);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_link_in_a_directory_with_an_escaped_name_finds_its_neighbor() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let (root, server) = project(
+        &[("e\\xFF/a.md", "[a](ok.md)\n"), ("e\\xFF/ok.md", "")],
+        false,
+    );
+    let directory = root.join(OsStr::from_bytes(b"d\xff"));
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("a.md"), "[a](ok.md)\n").unwrap();
+    std::fs::write(directory.join("m.crv"), "[a](ok.md) [b](gone.md)\n").unwrap();
+    std::fs::write(directory.join("ok.md"), "").unwrap();
+    let value = review(&server, json!({"rootIndex": 0}));
+    assert_eq!(list(&value["projectWarnings"], "target"), ["gone.md"]);
 }
 
 #[cfg(target_os = "linux")]
