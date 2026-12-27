@@ -80,10 +80,13 @@ export function policyResolver(root: string, allowedPaths?: ReadonlySet<string>,
     if (isAbsolute(request.path)) return { error: 'outside-root' };
     const base = request.from ? dirname(resolve(root, request.from)) : root;
     const requested = resolve(base, request.path);
+    const lexical = contained(root, requested);
+    // Refused before the file is looked up, so the answer does not say whether it exists.
+    if (lexical !== undefined && (hiddenPathRefusal(lexical)
+      || (documentPathRefusal(lexical) && request.options.code === undefined))) return { error: 'outside-root' };
     let real: string;
     try { real = realpathSync(requested); }
     catch { return inner(request); }
-    const lexical = contained(root, requested);
     const canonical = contained(root, real);
     if (lexical === undefined || canonical === undefined) return inner(request);
     if (allowedPaths && (!allowedPaths.has(lexical) || !allowedPaths.has(canonical))) return { error: 'outside-root' };
@@ -109,7 +112,7 @@ function relativizePositions(doc: unknown, root: string): void {
   while (pending.length > 0) {
     const value = pending.pop();
     if (!value || typeof value !== 'object') continue;
-    if (Array.isArray(value)) { pending.push(...value); continue; }
+    if (Array.isArray(value)) { for (const child of value) pending.push(child); continue; }
     const record = value as Record<string, unknown>;
     for (const holder of [record.pos, record.type === 'include' ? record : undefined]) {
       if (holder && typeof holder === 'object' && typeof (holder as Record<string, unknown>).file === 'string') {
@@ -151,8 +154,13 @@ export function expandDocument(source: string, extensions: readonly ExtensionDef
   const warnings = diagnostics.filter((entry) => entry.code.startsWith('include')).map((entry) => includeWarning(entry, scope, read));
   const dependencies: IncludeDependencyReport[] = [];
   for (const dependency of includeDependencies(tree)) {
-    const path = contained(scope.root, resolve(scope.root, dependency.file ?? dependency.path));
-    if (path && !dependencies.some((seen) => seen.path === path)) dependencies.push({ path, resolved: dependency.read });
+    const from = dependency.from ?? scope.sourcePath;
+    const target = dependency.file ?? resolve(scope.root, from === undefined ? '.' : dirname(resolve(scope.root, from)), dependency.path);
+    const path = contained(scope.root, resolve(scope.root, target));
+    if (!path) continue;
+    const seen = dependencies.find((entry) => entry.path === path);
+    if (seen) seen.resolved ||= dependency.read;
+    else dependencies.push({ path, resolved: dependency.read });
   }
   return { doc: tree, includes: { rootIndex: scope.rootIndex, warnings, dependencies, suppressedWarnings: suppressedDiagnostics } };
 }
@@ -166,11 +174,12 @@ export type IncludedLintWarning = Warning & { includedBy?: Array<{ file?: string
  * servers derive them from the position and the file text instead.
  */
 export function directiveSpan(text: string, line: number, column: number): { start: number; end: number } {
-  let index = 0;
+  let index = line === 1 && text.startsWith('\uFEFF') ? 1 : 0;
+  // C2-B-010: a lone carriage return is content, not a line end.
   for (let current = 1; current < line; current++) {
-    const next = text.slice(index).search(/\r\n|[\r\n]/);
+    const next = text.indexOf('\n', index);
     if (next < 0) { index = text.length; break; }
-    index += next + (text.startsWith('\r\n', index + next) ? 2 : 1);
+    index = next + 1;
   }
   for (let step = 1; step < column && index < text.length; step++) index += (text.codePointAt(index) ?? 0) > 0xffff ? 2 : 1;
   const close = text.startsWith('{{', index) ? text.indexOf('}}', index + 2) : -1;

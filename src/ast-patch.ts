@@ -8,7 +8,17 @@
  */
 export interface AstPatchOperation { op: 'add' | 'remove' | 'replace'; path: string; value?: unknown }
 
-export const POSITION_KEYS: ReadonlySet<string> = new Set(['pos', 'srcByteLength', 'stages']);
+/** Whether `key` of `record` describes the source: authored fields may carry the same names. */
+export function isSourceField(record: object, key: string): boolean {
+  const owner = record as Record<string, unknown>;
+  if (key === 'pos') {
+    const pos = owner.pos as { startOffset?: unknown; startLine?: unknown } | null;
+    return !!pos && typeof pos === 'object' && (typeof pos.startOffset === 'number' || typeof pos.startLine === 'number');
+  }
+  return owner.type === 'document' && (key === 'srcByteLength' || key === 'stages');
+}
+
+const NO_KEYS: ReadonlySet<string> = new Set();
 
 export const SOURCE_DERIVED_KEYS = ['generatedId', 'number', 'n', 'resolvedAlign', 'resolvedValign',
   'href', 'src', 'display', 'colspan', 'rowspan', 'numberPrefix', 'tooltip', 'expansion'] as const;
@@ -19,7 +29,7 @@ export function canonicalizeIdFreeSubtrees<T extends object>(patched: T, reparse
     const pending: object[] = [value];
     while (pending.length > 0) {
       const node = pending.pop()!;
-      if (Array.isArray(node)) { pending.push(...node.filter((child) => child && typeof child === 'object')); continue; }
+      if (Array.isArray(node)) { for (const child of node) if (child && typeof child === 'object') pending.push(child); continue; }
       const record = node as Record<string, object | string | number | boolean | null>;
       if (typeof record.type === 'string' && typeof record.id === 'string') return true;
       for (const child of Object.values(record)) if (child && typeof child === 'object') pending.push(child);
@@ -62,7 +72,7 @@ export function refreshKeyedFields<T extends object>(patched: T, reparsed: T): v
   const sourceNodes: object[] = [reparsed];
   while (sourceNodes.length > 0) {
     const node = sourceNodes.pop()!;
-    if (Array.isArray(node)) { sourceNodes.push(...node); continue; }
+    if (Array.isArray(node)) { for (const child of node) sourceNodes.push(child); continue; }
     const record = node as Record<string, object | string | number | boolean | null>;
     if (typeof record.type === 'string' && typeof record.key === 'string') {
       resolved.set(`${record.type}:${record.key}`, record);
@@ -72,7 +82,7 @@ export function refreshKeyedFields<T extends object>(patched: T, reparsed: T): v
   const targetNodes: object[] = [patched];
   while (targetNodes.length > 0) {
     const node = targetNodes.pop()!;
-    if (Array.isArray(node)) { targetNodes.push(...node); continue; }
+    if (Array.isArray(node)) { for (const child of node) targetNodes.push(child); continue; }
     const record = node as Record<string, object | string | number | boolean | null>;
     if (typeof record.type === 'string' && typeof record.key === 'string') {
       const source = resolved.get(`${record.type}:${record.key}`);
@@ -91,7 +101,7 @@ export function refreshCaptionNumbers<T extends object>(patched: T, reparsed: T)
   const sourceNodes: object[] = [reparsed];
   while (sourceNodes.length > 0) {
     const node = sourceNodes.pop()!;
-    if (Array.isArray(node)) { sourceNodes.push(...node); continue; }
+    if (Array.isArray(node)) { for (const child of node) sourceNodes.push(child); continue; }
     const record = node as Record<string, object | string | number | boolean | null>;
     if (record.type === 'caption_number') numbers.push(typeof record.n === 'number' ? record.n : undefined);
     for (const child of Object.values(record)) if (child && typeof child === 'object') sourceNodes.push(child);
@@ -100,7 +110,7 @@ export function refreshCaptionNumbers<T extends object>(patched: T, reparsed: T)
   const targets: Array<Record<string, object | string | number | boolean | null>> = [];
   while (targetNodes.length > 0) {
     const node = targetNodes.pop()!;
-    if (Array.isArray(node)) { targetNodes.push(...node); continue; }
+    if (Array.isArray(node)) { for (const child of node) targetNodes.push(child); continue; }
     const record = node as Record<string, object | string | number | boolean | null>;
     if (record.type === 'caption_number') targets.push(record);
     for (const child of Object.values(record)) if (child && typeof child === 'object') targetNodes.push(child);
@@ -151,21 +161,21 @@ function segment(part: string): string {
   return part.replaceAll('~', '~0').replaceAll('/', '~1');
 }
 
-function equal(left: unknown, right: unknown, ignored: ReadonlySet<string> = POSITION_KEYS): boolean {
+function equal(left: unknown, right: unknown, ignored: ReadonlySet<string> = NO_KEYS): boolean {
   if (Object.is(left, right)) return true;
   if (Array.isArray(left) || Array.isArray(right)) {
     return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => equal(item, right[index], ignored));
   }
   if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  const leftKeys = Object.keys(left).filter((key) => !ignored.has(key)).sort();
-  const rightKeys = Object.keys(right).filter((key) => !ignored.has(key)).sort();
+  const leftKeys = Object.keys(left).filter((key) => !ignored.has(key) && !isSourceField(left, key)).sort();
+  const rightKeys = Object.keys(right).filter((key) => !ignored.has(key) && !isSourceField(right, key)).sort();
   return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index]
     && equal((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key], ignored));
 }
 
 /** Paths correspond only when source writing changed no semantic field or node structure. */
 export function sameAstExceptIds<T>(left: T, right: T): boolean {
-  const ignored = new Set([...POSITION_KEYS, 'id', 'generatedId']);
+  const ignored = new Set(['id', 'generatedId']);
   return equal(left, right, ignored) || equal(normalizeJoinedText(left), normalizeJoinedText(right), ignored);
 }
 
@@ -201,7 +211,7 @@ export function withoutPositions<T>(value: T): T {
   if (Array.isArray(value)) return value.map((item) => withoutPositions(item)) as T;
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value)
-    .filter(([key, item]) => !(POSITION_KEYS.has(key) && (key !== 'pos' || (item && typeof item === 'object'))))
+    .filter(([key]) => !isSourceField(value, key))
     .map(([key, item]) => [key, withoutPositions(item)])) as T;
 }
 
@@ -219,11 +229,11 @@ export function createAstPatch(before: unknown, after: unknown): AstPatchOperati
       const leftRecord = left as Record<string, unknown>;
       const rightRecord = right as Record<string, unknown>;
       for (const key of Object.keys(leftRecord)) {
-        if (POSITION_KEYS.has(key)) continue;
+        if (isSourceField(leftRecord, key)) continue;
         if (!Object.hasOwn(rightRecord, key)) operations.push({ op: 'remove', path: `${path}/${segment(key)}` });
       }
       for (const key of Object.keys(rightRecord)) {
-        if (POSITION_KEYS.has(key)) continue;
+        if (isSourceField(rightRecord, key)) continue;
         if (!Object.hasOwn(leftRecord, key)) operations.push({ op: 'add', path: `${path}/${segment(key)}`, value: withoutPositions(rightRecord[key]) });
         else diff(leftRecord[key], rightRecord[key], `${path}/${segment(key)}`);
       }
