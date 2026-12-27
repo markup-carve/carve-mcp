@@ -889,20 +889,39 @@ fn an_include_finding_names_the_occurrence_that_failed() {
 }
 
 #[test]
-fn an_oversized_include_is_refused_by_size_and_not_kept() {
+fn an_oversized_include_is_refused_by_size_or_as_non_text() {
     let (root, server) = project(&[], false);
-    let mut source = String::new();
+    std::fs::write(root.join("huge.txt"), "é".repeat(4_500_000)).unwrap();
+    std::fs::write(root.join("binary.txt"), vec![0; 9_000_000]).unwrap();
+    let input = json!({"source": "{{ huge.txt }}\n\n{{ binary.txt }}\n", "includeRootIndex": 0});
+    let warnings = ok(server.parse(call(input)))["includes"]["warnings"].clone();
+    assert_eq!(
+        list(&warnings, "rule"),
+        ["include-budget", "include-non-text"]
+    );
+}
+
+#[test]
+fn a_snapshot_is_bounded_and_refused_files_leave_room() {
+    let (root, server) = project(&[("small.txt", "Small\n")], false);
+    std::fs::write(root.join("first.txt"), "a ".repeat(2_000_000)).unwrap();
+    let mut source = "{{ first.txt }}\n\n".to_owned();
     for index in 0..6 {
         let name = format!("part{index}.txt");
         std::fs::write(root.join(&name), "a ".repeat(3_500_000)).unwrap();
-        source.push_str(&format!("{{{{ {name} @lines:9-9 }}}}\n\n"));
+        source.push_str(&format!("{{{{ {name} }}}}\n\n"));
     }
-    std::fs::write(root.join("huge.txt"), "a".repeat(9_000_000)).unwrap();
-    let input = json!({"source": "{{ huge.txt }}\n", "includeRootIndex": 0});
-    let warning = ok(server.parse(call(input)))["includes"]["warnings"][0].clone();
-    assert_eq!(warning["rule"], "include-budget");
-
+    source.push_str("{{ small.txt }}\n");
     let scope = server.include_scope(Some(0), None).unwrap().unwrap();
-    crate::engine2::parse_included(&source, &scope, &RenderSettings::default()).unwrap();
+    let parse = || {
+        crate::engine2::parse_included(&source, &scope, &RenderSettings::default())
+            .unwrap()
+            .report
+    };
+    let report = parse();
     assert!(scope.kept_bytes() <= 33_554_432, "{}", scope.kept_bytes());
+    assert_eq!(report["warnings"].as_array().unwrap().len(), 6);
+    let small = report["dependencies"].as_array().unwrap().last().unwrap();
+    assert_eq!(*small, json!({"path": "small.txt", "resolved": true}));
+    assert_eq!(parse(), report);
 }

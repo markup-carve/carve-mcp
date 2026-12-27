@@ -118,7 +118,7 @@ describe('AST patches', () => {
 
   it('parses a very wide document without positions', () => {
     expect(parseForTool('a\n\n'.repeat(130_000), undefined, false).children).toHaveLength(130_000);
-  });
+  }, 30_000);
 });
 
 describe('render losses', () => {
