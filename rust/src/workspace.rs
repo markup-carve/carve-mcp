@@ -874,9 +874,17 @@ struct DocumentLink {
 
 /// The links of a document: from the parsed tree of a Carve file, by their
 /// spelling in any other format, which this server has no positioned parser for.
+/// Markdown files give their reference links too.
 fn document_links(path: &str, source: &str) -> Result<Vec<DocumentLink>, String> {
     if folds_anchors(path) {
-        return Ok(spelled_links(source));
+        let mut links = spelled_links(source);
+        let extension = Path::new(path).extension().and_then(|value| value.to_str());
+        if extension
+            .is_some_and(|value| matches!(value.to_ascii_lowercase().as_str(), "md" | "markdown"))
+        {
+            links.extend(markdown_reference_links(source));
+        }
+        return Ok(links);
     }
     let tree = crate::engine2::parse(source, true)?;
     let lines = Lines::new(source);
@@ -932,6 +940,108 @@ fn spelled_links(source: &str) -> Vec<DocumentLink> {
             }
         })
         .collect()
+}
+
+/// CommonMark allows 999 characters; this bounds the bytes they take.
+const MAX_MARKDOWN_LABEL: usize = 4 * 999;
+
+/// Markdown compares labels without case and with white space collapsed.
+fn markdown_label(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// The links of a Markdown file that name a definition: `[text][label]`,
+/// `[label][]` and `[label]`. Each stands where its text opens.
+fn markdown_reference_links(source: &str) -> Vec<DocumentLink> {
+    let definition = Regex::new(
+        r#"(?m)^(?: {0,3}>)* {0,3}\[((?:\\.|[^\\\[\]])+)\]:[ \t]*(?:\r?\n[ \t]*)?(?:<([^<>\r\n]*)>|([^\s<]\S*))(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?[ \t]*\r?$"#,
+    )
+    .unwrap();
+    let reference = Regex::new(r"^\[((?:\\.|[^\\\[\]])*)\]").unwrap();
+    let escape = Regex::new(r"\\([[:punct:]])").unwrap();
+    let mut skipped = opaque_ranges(source);
+    skipped.sort_unstable();
+    let mut code = skipped.clone().into_iter().peekable();
+    let mut destinations = BTreeMap::new();
+    for found in definition.captures_iter(source) {
+        let whole = found.get(0).expect("the whole match");
+        while code.next_if(|(_, end)| *end <= whole.start()).is_some() {}
+        if found[1].starts_with('^') || code.peek().is_some_and(|(at, _)| *at <= whole.start()) {
+            continue;
+        }
+        let destination = found
+            .get(2)
+            .or(found.get(3))
+            .map_or("", |text| text.as_str());
+        destinations
+            .entry(markdown_label(&found[1]))
+            .or_insert_with(|| escape.replace_all(destination, "$1").into_owned());
+        skipped.push((whole.start(), whole.end()));
+    }
+    if destinations.is_empty() {
+        return Vec::new();
+    }
+    skipped.sort_unstable();
+    let mut skipped = skipped.into_iter().peekable();
+    let lines = Lines::new(source);
+    let bytes = source.as_bytes();
+    let mut links = Vec::new();
+    // Where each open bracket stands, and whether it opens an image.
+    let mut open: Vec<(usize, bool)> = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        while skipped.next_if(|(_, end)| *end <= at).is_some() {}
+        if let Some((_, end)) = skipped.next_if(|(start, _)| *start <= at) {
+            at = end;
+            continue;
+        }
+        match bytes[at] {
+            b'\\' => at += 1,
+            b'[' => open.push((at, at > 0 && bytes[at - 1] == b'!')),
+            b'\n'
+                if source[at + 1..]
+                    .trim_start_matches([' ', '\t', '\r'])
+                    .starts_with('\n') =>
+            {
+                open.clear();
+            }
+            b']' => {
+                let Some((start, image)) = open.pop() else {
+                    at += 1;
+                    continue;
+                };
+                let rest = &source[at + 1..];
+                let inline = rest.starts_with('(');
+                let named = reference.captures(rest).filter(|_| !inline);
+                let label = match &named {
+                    Some(named) if !named[1].trim().is_empty() => &named[1],
+                    _ => &source[start + 1..at],
+                };
+                let destination = Some(label)
+                    .filter(|label| !inline && label.len() <= MAX_MARKDOWN_LABEL)
+                    .and_then(|label| destinations.get(&markdown_label(label)));
+                if !image && (inline || destination.is_some()) {
+                    // A link holds no other link.
+                    open.clear();
+                }
+                if let Some(raw) = destination.filter(|_| !image) {
+                    let (line, column) = lines.at(start);
+                    links.push(DocumentLink {
+                        raw: raw.clone(),
+                        line,
+                        column,
+                    });
+                }
+                at += named.map_or(0, |named| named[0].len());
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    links
 }
 
 /// Line and UTF-16 column by byte offset, without a new scan per lookup.

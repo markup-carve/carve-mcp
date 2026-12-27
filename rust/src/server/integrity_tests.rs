@@ -1011,3 +1011,53 @@ fn an_include_reads_a_file_whose_name_is_not_utf_8() {
         "<p>Linked</p>\n<p>Next</p>\n<p>Other</p>"
     );
 }
+
+#[test]
+fn a_review_checks_markdown_reference_links() {
+    let source = "# Guide
+
+See [the page][Gone], [also  gone][], [gone] and ![shot][gone].
+[![shot](a.png)][gone] [escaped\\]][gone] [text][other] [ok][here] [bad]
+[inline](missing.md), `[gone]`, \\[gone], [gone][nowhere], [note]
+
+```
+[gone]
+```
+
+[Gone]: gone.md \"Title\"
+[gone]: here.md
+[also
+gone]: <also gone.md>
+> [here]: here.md#top
+[bad]: a\\_b.md
+[unused]: unused.md
+[^gone]: footnote.md
+[note]: this is text
+";
+    let (_, server) = project(&[("guide.md", source), ("here.md", "# Top\n")], false);
+    let value = review(&server, json!({"rootIndex": 0}));
+    let found: Vec<_> = value["projectWarnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["target"].as_str().unwrap(),
+                row["line"].as_u64().unwrap(),
+                row["column"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("gone.md", 3, 5),
+            ("also gone.md", 3, 23),
+            ("gone.md", 3, 39),
+            ("gone.md", 4, 1),
+            ("gone.md", 4, 24),
+            ("a_b.md", 4, 67),
+            ("missing.md", 5, 10),
+        ]
+    );
+}
