@@ -10,6 +10,7 @@ type GraphKind = 'heading' | 'footnote' | 'abbreviation' | 'link' | 'image';
 interface Location { path: string; line: number; column: number; start: number; end: number }
 interface Definition extends Location { id: string; kind: Exclude<GraphKind, 'link' | 'image'> }
 interface Reference extends Location { id: string; kind: GraphKind; targetPath: string; targetId?: string }
+type CollectedReference = Reference & { invalid?: true };
 
 function location(path: string, node: Record<string, unknown>): Location {
   const pos = (node.pos ?? {}) as Record<string, unknown>;
@@ -31,10 +32,10 @@ function linkTarget(from: string, href: string): { path: string; id?: string } |
   return { path, id };
 }
 
-function collect(path: string, ast: unknown): { definitions: Definition[]; references: Reference[]; anchors: string[] } {
+function collect(path: string, ast: unknown): { definitions: Definition[]; references: CollectedReference[]; anchors: string[] } {
   const anchors: string[] = [];
   const definitions: Definition[] = [];
-  const references: Reference[] = [];
+  const references: CollectedReference[] = [];
   const walk = (value: unknown): void => {
     if (Array.isArray(value)) { value.forEach(walk); return; }
     if (!value || typeof value !== 'object') return;
@@ -52,7 +53,7 @@ function collect(path: string, ast: unknown): { definitions: Definition[]; refer
     if ((node.type === 'link' || node.type === 'image') && typeof (node.href ?? node.src) === 'string') {
       const href = String(node.href ?? node.src);
       const target = linkTarget(path, href);
-      references.push({ ...at, kind: node.type, id: href, targetPath: target?.path ?? href, targetId: target?.id });
+      references.push({ ...at, kind: node.type, id: href, targetPath: target?.path ?? href, targetId: target?.id, ...(target ? {} : { invalid: true as const }) });
     }
     for (const [, child] of childEntries(node)) walk(child);
   };
@@ -63,7 +64,7 @@ function collect(path: string, ast: unknown): { definitions: Definition[]; refer
 export async function buildReferenceGraph(workspace: Workspace, rootIndex: number, options: { maxDepth?: number; limit?: number } = {}) {
   const listed = await workspace.list(rootIndex, options);
   const definitions: Definition[] = [];
-  const references: Reference[] = [];
+  const references: CollectedReference[] = [];
   const errors: Array<{ path: string; message: string }> = [];
   const parsedPaths = new Set<string>();
   const anchors = new Set<string>();
@@ -90,15 +91,15 @@ export async function buildReferenceGraph(workspace: Workspace, rootIndex: numbe
   const definitionKeys = new Set(definitions.map((item) => key(item.kind, item.path, item.id)));
   const listedFiles = new Set(listed.files);
   const unscanned = new Set<string>();
-  for (const { kind, targetPath } of references) {
-    if (kind === 'link' && !listedFiles.has(targetPath) && !unscanned.has(targetPath)
+  for (const { kind, targetPath, invalid } of references) {
+    if (kind === 'link' && !invalid && !listedFiles.has(targetPath) && !unscanned.has(targetPath)
       && await workspace.hasDocument(rootIndex, targetPath)) unscanned.add(targetPath);
   }
-  const edges = references.map((reference) => {
+  const edges = references.map(({ invalid, ...reference }) => {
     const localKind = reference.kind === 'heading' || reference.kind === 'footnote' || reference.kind === 'abbreviation';
     const resolved = localKind ? definitionKeys.has(key(reference.kind, reference.targetPath, reference.targetId ?? reference.id))
       : reference.kind === 'link' ? /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(reference.id)
-        || (unscanned.has(reference.targetPath) ? (reference.targetId ? null : true) : listedFiles.has(reference.targetPath) && (!reference.targetId
+        || !invalid && (unscanned.has(reference.targetPath) ? (reference.targetId ? null : true) : listedFiles.has(reference.targetPath) && (!reference.targetId
           || (!CARVE_EXTENSIONS.has(extname(reference.targetPath).toLowerCase()) || !parsedPaths.has(reference.targetPath)
             ? null : anchors.has(`${reference.targetPath}\0${reference.targetId}`))))
       : /^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(reference.id) ? true : null;

@@ -273,11 +273,21 @@ export async function reviewWorkspace(
     const scope = expandedAnchors.has(path) ? includeScopeOf(path) : undefined;
     linted.push({ path, warnings: lint(source, options.platforms ?? [], scope).warnings });
   }
-  const ownFindings = new Set(linted.flatMap(({ path, warnings }) => warnings.filter(({ file }) => file === undefined).map((warning) => includeKey(path, warning))));
+  const reporters = new Map<string, Set<string>>();
+  for (const { path, warnings } of linted) for (const warning of warnings) {
+    const key = includeKey(path, warning);
+    reporters.set(key, (reporters.get(key) ?? new Set()).add(path));
+  }
+  const includedBy = new Map<string, Set<string>>();
+  for (const { path, dependency } of includeDependencies) includedBy.set(path, (includedBy.get(path) ?? new Set()).add(dependency));
+  // The innermost document that reports a finding lists it; two files that include each other settle it by path.
+  const listedDeeper = (path: string, warning: { file?: string; line: number; column: number; rule: string }) => {
+    const others = reporters.get(includeKey(path, warning))!;
+    return warning.file !== undefined && [...includedBy.get(path) ?? []].some((inner) => inner !== path && others.has(inner)
+      && (inner === warning.file || !includedBy.get(inner)?.has(path) || inner < path));
+  };
   for (const { path, warnings: found } of linted) {
-    // A finding inside an included file is listed here only when that file does not report it itself.
-    const warnings = found.filter((warning) => !includeWarningKeys.has(includeKey(path, warning))
-      && (warning.file === undefined || !ownFindings.has(includeKey(path, warning)))).map((warning: LintWarning) => ({
+    const warnings = found.filter((warning) => !includeWarningKeys.has(includeKey(path, warning)) && !listedDeeper(path, warning)).map((warning: LintWarning) => ({
       ...warning, resourceUri: `carve://lint-rules/${warning.rule}`,
     }));
     for (const warning of warnings) ruleCounts.set(warning.rule, (ruleCounts.get(warning.rule) ?? 0) + 1);

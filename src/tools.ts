@@ -1,7 +1,7 @@
 import { childEntries } from './ast-fields.js';
 import {
   AST_VERSION,
-  CarveRenderError, assertTree, extensionOptions, formatSource, importHtml, lintDiagnostics, parseTree, renderHtml,
+  CarveExportError, CarveRenderError, assertTree, extensionOptions, formatSource, importHtml, lintDiagnostics, parseTree, renderHtml,
   importFormat, lineColumn, stringOffsetOfByte, upgradeSource, toWarning, treeJson, writeCarve, writeTarget,
   type Diagnostic, type DocumentNode, type ExtensionName, type HeadingIds, type LintPlatform, type LintRuleSettings, type RegistryTarget, type Warning,
 } from './engine.js';
@@ -184,7 +184,7 @@ export function render(source: string, target: RenderTarget, settings: RenderSet
       ...(settings.headingShift !== undefined ? { headingShift: settings.headingShift } : {}),
     });
   } catch (error) {
-    if (error instanceof CarveRenderError) throw new StrictLossError(error.message, strictReport(error.diagnostics, settings));
+    if (error instanceof CarveRenderError || error instanceof CarveExportError) throw new StrictLossError(error.message, strictReport(error.diagnostics, settings));
     throw error;
   }
   return { ...renderResult(written.output, written.diagnostics, settings), ...includes };

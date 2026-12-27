@@ -229,15 +229,27 @@ describe('review of a document with includes', () => {
   });
 });
 
+describe('nested includes', () => {
+  it('lists an inherited finding once, at the innermost document that has it', async () => {
+    const { workspace } = await project({ 'a.crv': '{{ b.crv }}\n', 'b.crv': '{#x}\nB.\n\n{{ c.crv }}\n', 'c.crv': '{#x}\nC.\n' });
+    const review = await reviewWorkspace(workspace, 0, { strict: true, checkLinks: false });
+    expect(review.files.filter(({ warningCount }) => warningCount).map(({ path, warningCount }) => [path, warningCount])).toEqual([['b.crv', 1]]);
+  });
+});
+
 describe('reference kinds', () => {
   it('resolves a heading reference against headings only, and refuses an encoded absolute path', async () => {
-    const { workspace } = await project({ 'a.crv': '{#note}\nA.\n\n</#note> [a](%2Fa.crv)\n' });
+    const { workspace } = await project({ 'a.crv': '{#note}\nA.\n\n</#note> [a](%2Fa.crv)\n', '%2Fa.crv': 'x\n' });
     const graph = await buildReferenceGraph(workspace, 0);
     expect(graph.brokenReferences.map(({ id }) => id)).toEqual(['note', '%2Fa.crv']);
   });
 });
 
 describe('loss counts', () => {
+  it('reports the losses of a strict export', () => {
+    expect(() => render('|= A |= < |\n| 1 | 2 |\n', 'markdown', { strictLosses: true })).toThrow(expect.objectContaining({ report: expect.objectContaining({ totalLosses: expect.any(Number), truncated: false }) }));
+  });
+
   const links = (count: number) => '[x](javascript:a) '.repeat(count);
   it('counts and lists only render losses in a strict failure', () => {
     const source = `${'{#d}\nP.\n\n'.repeat(110)}${links(1)}\n`;

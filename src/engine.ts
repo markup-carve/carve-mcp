@@ -23,7 +23,7 @@ import {
   type RenderOptions,
 } from '@markup-carve/carve';
 import { autolink, citations, imgFence, semanticSpan, tabs, wikilinks, type CitationsOptions, type ExtensionBundle } from '@markup-carve/carve/extensions';
-import { registerExports } from '@markup-carve/carve/export';
+import { CarveExportError, registerExports } from '@markup-carve/carve/export';
 import { importDocument as importForeign } from '@markup-carve/carve/import';
 import { upgrade as upgradeV2, type UpgradeResult as UpgradeOutcome } from '@markup-carve/carve/upgrade';
 
@@ -37,7 +37,7 @@ export const SPEC_VERSION = '0.2';
 export const LINT_PLATFORMS = ['github'] as const;
 export type LintPlatform = typeof LINT_PLATFORMS[number];
 export type { Diagnostic, DocumentNode, HeadingIds };
-export { AST_VERSION, CarveRenderError, stringOffsetOfByte };
+export { AST_VERSION, CarveExportError, CarveRenderError, stringOffsetOfByte };
 
 export interface Warning {
   rule: string;
