@@ -1,13 +1,15 @@
 import { childEntries } from './ast-fields.js';
 import {
-  CarveRenderError, assertTree, extensionOptions, formatSource, importHtml, lintDiagnostics, parseTree, renderHtml,
+  AST_VERSION,
+  CarveExportError, CarveRenderError, assertTree, extensionOptions, formatSource, importHtml, lintDiagnostics, parseTree, renderHtml,
   importFormat, lineColumn, stringOffsetOfByte, upgradeSource, toWarning, treeJson, writeCarve, writeTarget,
   type Diagnostic, type DocumentNode, type ExtensionName, type HeadingIds, type LintPlatform, type LintRuleSettings, type RegistryTarget, type Warning,
 } from './engine.js';
+import { SourceEditRefusal } from './splice.js';
 import { assertLintRuleIds } from './lint-rules.js';
 import type { CitationsOptions } from '@markup-carve/carve/extensions';
 import type { Profile } from '@markup-carve/carve';
-import { applyAstPatch, createAstPatch, POSITION_KEYS, sameAstExceptIds, SOURCE_DERIVED_KEYS,
+import { applyAstPatch, createAstPatch, isSourceField, sameAstExceptIds, SOURCE_DERIVED_KEYS,
   canonicalizeIdFreeSubtrees, refreshCaptionNumbers, refreshKeyedFields, reconcileTerminalText,
   withoutPositions as stripPositions, type AstPatchOperation } from './ast-patch.js';
 import { createSourcePatch } from './source-patch.js';
@@ -60,6 +62,7 @@ function htmlOptions(settings: RenderSettings, { extensions, renderers }: Return
     ...(settings.idPrefix !== undefined ? { idPrefix: settings.idPrefix } : {}),
     ...(settings.profile !== undefined ? { profile: settings.profile } : {}),
     strictLosses: settings.strictLosses ?? false,
+    maxLosses: ENGINE_LOSS_CAP,
     ...(settings.smartTypography !== undefined ? { smartTypography: settings.smartTypography } : {}),
     extensions, renderers,
     rawHtml: settings.allowRawHtml ?? false,
@@ -67,18 +70,44 @@ function htmlOptions(settings: RenderSettings, { extensions, renderers }: Return
   };
 }
 
+/** Losses listed when the call names no `maxRenderLosses`; the total always counts all of them. */
+const DEFAULT_RENDER_LOSSES = 100;
+/** Above any count a source of the allowed size can produce, so the engine keeps every loss for the total. */
+const ENGINE_LOSS_CAP = 1_000_000;
+
+/** The render losses a call reports, with the exact total. */
+type LossReport = Pick<RenderResult, 'losses' | 'totalLosses' | 'truncated'>;
+
+/** Strict losses refused the render. */
+export class StrictLossError extends Error {
+  constructor(message: string, readonly report: LossReport) { super(message); }
+}
+
 /**
- * Split the engine diagnostics into the render losses this server reports.
+ * The render losses this server reports, out of all engine diagnostics.
  *
  * The URL policy always blanks a denied scheme (#78); `sanitizeUrls: false`
  * only stops that denial being reported.
  */
-function renderResult(value: string, diagnostics: Diagnostic[], suppressed: number, settings: RenderSettings): RenderResult {
+function lossReport(diagnostics: readonly Diagnostic[], settings: RenderSettings): LossReport {
   const all = diagnostics.filter((entry) => entry.channel === 'render-loss'
     && (settings.sanitizeUrls !== false || entry.code !== 'destination-denied'));
-  const limit = settings.maxRenderLosses ?? all.length;
-  const losses = all.slice(0, limit);
-  return { value, losses, totalLosses: all.length, truncated: losses.length < all.length || suppressed > 0, diagnostics };
+  const losses = all.slice(0, settings.maxRenderLosses ?? DEFAULT_RENDER_LOSSES);
+  return { losses, totalLosses: all.length, truncated: losses.length < all.length };
+}
+
+/** A refused render names every loss, or `sanitizeUrls: false` would hide the reason. */
+function strictReport(diagnostics: readonly Diagnostic[], settings: RenderSettings): LossReport {
+  return lossReport(diagnostics, { ...settings, sanitizeUrls: true });
+}
+
+function renderResult(value: string, diagnostics: Diagnostic[], settings: RenderSettings): RenderResult {
+  if (settings.strictLosses && diagnostics.some((entry) => entry.channel === 'render-loss' && entry.severity === 'error')) {
+    throw new StrictLossError('The render lost content and strictLosses is on; no output was produced.', strictReport(diagnostics, settings));
+  }
+  const report = lossReport(diagnostics, settings);
+  let room = Math.max(report.losses.length, DEFAULT_RENDER_LOSSES);
+  return { value, ...report, diagnostics: diagnostics.filter((entry) => entry.channel !== 'render-loss' || room-- > 0) };
 }
 
 export function validateSource(source: string): void {
@@ -124,7 +153,7 @@ export function format(source: string, options: { alignTables?: boolean } = {}):
   validateSource(source);
   assertWriterDepth(parseTree(source, { positions: false }));
   const formatted = formatSource(source, options.alignTables === true);
-  return renderResult(formatted.source, formatted.diagnostics, 0, {});
+  return renderResult(formatted.source, formatted.diagnostics, {});
 }
 
 export function render(source: string, target: RenderTarget, settings: RenderSettings = {}, scope?: IncludeScope): RenderResult & { includes?: IncludeReport } {
@@ -142,16 +171,23 @@ export function render(source: string, target: RenderTarget, settings: RenderSet
   const includes = expanded ? { includes: expanded.includes } : {};
   if (target === 'html') {
     const html = renderHtml(expanded?.doc ?? source, options);
-    return { ...renderResult(html.html, html.diagnostics, html.suppressedDiagnostics, settings), ...includes };
+    return { ...renderResult(html.html, html.diagnostics, settings), ...includes };
   }
   const tree = expanded?.doc ?? parseTree(source, { extensions: options.extensions });
-  const written = writeTarget(target, tree, {
-    strictLosses: options.strictLosses,
-    ...(settings.smartTypography !== undefined ? { smartTypography: settings.smartTypography } : {}),
-    ...(settings.profile !== undefined ? { profile: settings.profile } : {}),
-    ...(settings.headingShift !== undefined ? { headingShift: settings.headingShift } : {}),
-  });
-  return { ...renderResult(written.output, written.diagnostics, 0, settings), ...includes };
+  let written;
+  try {
+    written = writeTarget(target, tree, {
+      strictLosses: options.strictLosses,
+      maxLosses: ENGINE_LOSS_CAP,
+      ...(settings.smartTypography !== undefined ? { smartTypography: settings.smartTypography } : {}),
+      ...(settings.profile !== undefined ? { profile: settings.profile } : {}),
+      ...(settings.headingShift !== undefined ? { headingShift: settings.headingShift } : {}),
+    });
+  } catch (error) {
+    if (error instanceof CarveRenderError || error instanceof CarveExportError) throw new StrictLossError(error.message, strictReport(error.diagnostics, settings));
+    throw error;
+  }
+  return { ...renderResult(written.output, written.diagnostics, settings), ...includes };
 }
 
 export function parse(source: string, scope?: IncludeScope): AstJsonDocument & { includes?: IncludeReport } {
@@ -169,10 +205,9 @@ function withoutPositions(value: unknown): void {
   while (pending.length > 0) {
     const item = pending.pop();
     if (!item || typeof item !== 'object') continue;
-    if (Array.isArray(item)) { pending.push(...item); continue; }
+    if (Array.isArray(item)) { for (const child of item) pending.push(child); continue; }
     const record = item as Record<string, unknown>;
-    // A string `pos` is an authored attribute such as `{pos=1}`, not a position.
-    if (record.pos && typeof record.pos === 'object') delete record.pos;
+    if (isSourceField(record, 'pos')) delete record.pos;
     for (const child of Object.values(record)) if (child && typeof child === 'object') pending.push(child);
   }
 }
@@ -431,11 +466,7 @@ export function planSemanticAstEdit(source: string, selector: AstSelector, edit:
   for (const step of ordered) applySemanticEdit(after, step.match.path, step.edit);
   assertNoNewHeadingIdCollisions(before, after);
   if (semanticAstEqual(before, after)) throw new Error('The requested semantic edit would not change the document.');
-  for (const step of resolved.filter(({ edit, match }) => edit.kind === 'delete-node' && match.node.type === 'footnote')) {
-    const label = nodeIdentity(step.match.node);
-    const referenced = astNodes(after).some(({ node }) => node.type === 'footnote_ref' && node.key === label);
-    if (referenced) throw new Error(`Cannot delete footnote “${humanText(label ?? '')}” while references remain.`);
-  }
+  assertReferencedDefinitionsRemain(before, after);
   const semanticAfter = semanticAst(after) as AstJsonDocument;
   validateStructuredPayload(semanticAfter, 'Edited AST');
   assertWriterDepth(semanticAfter);
@@ -478,6 +509,19 @@ function compareStructuralPaths(left: string, right: string): number {
   return left.localeCompare(right);
 }
 
+function assertReferencedDefinitionsRemain(before: AstJsonDocument, after: AstJsonDocument): void {
+  const kinds = { footnote: { definition: 'footnote', label: 'footnote' }, link: { definition: 'link_reference_definition', label: 'link definition' } } as const;
+  const defined = (ast: AstJsonDocument, type: string) => new Set(astNodes(ast).filter(({ node }) => node.type === type).map(({ node }) => node.key));
+  for (const [namespace, { definition, label }] of Object.entries(kinds)) {
+    const kept = defined(after, definition);
+    const removed = [...defined(before, definition)].filter((key) => !kept.has(key));
+    if (removed.length === 0) continue;
+    const used = new Set(astNodes(after).filter(({ node }) => node.namespace === namespace && node.type !== definition).map(({ node }) => node.key));
+    const missing = removed.find((key) => used.has(key));
+    if (missing !== undefined) throw new Error(`Cannot delete ${label} “${humanText(String(missing))}” while references remain.`);
+  }
+}
+
 function headingIdCounts(ast: AstJsonDocument): Map<string, number> {
   const counts = new Map<string, number>();
   for (const { node } of astNodes(ast)) {
@@ -514,6 +558,15 @@ function semanticEditNotices(node: Record<string, unknown>, edit: SemanticAstEdi
   return identity ? [`Preserved heading ID “${identity}”.`, formatting] : [formatting];
 }
 
+/** The id the engine derives from heading text alone, or undefined when it cannot be written. */
+function headingSlug(children: unknown): string | undefined {
+  try {
+    const source = writeCarve({ type: 'document', astVersion: AST_VERSION, children: [{ type: 'heading', level: 1, children }] } as unknown as DocumentNode);
+    const heading = parseTree(source).children[0] as unknown as Record<string, unknown> | undefined;
+    return typeof heading?.generatedId === 'string' ? heading.generatedId : undefined;
+  } catch { return undefined; }
+}
+
 function applySemanticEdit(ast: AstJsonDocument, path: string, edit: SemanticAstEdit): void {
   const selected = valueAtPointer(ast, path);
   if (!selected || typeof selected !== 'object' || Array.isArray(selected)) throw new Error('Selected AST node no longer exists.');
@@ -523,11 +576,11 @@ function applySemanticEdit(ast: AstJsonDocument, path: string, edit: SemanticAst
     if (Buffer.byteLength(edit.text, 'utf8') > MAX_SOURCE_BYTES) throw new Error(`Replacement text exceeds the ${MAX_SOURCE_BYTES}-byte limit.`);
     if (/[\r\n\u2028\u2029]/u.test(edit.text)) throw new Error('replace-text accepts one text block and must not contain line breaks.');
     if (node.type !== 'heading' && node.type !== 'paragraph') throw new Error('replace-text supports heading and paragraph nodes.');
-    const unchanged = nodeText(node.children, Infinity) === edit.text;
+    const previous = node.type === 'heading' ? headingSlug(node.children) : undefined;
     node.children = [{ type: 'text', value: edit.text }];
     // A 0.2 heading derives its ID from its text; keep the old one explicit.
     const id = nodeIdentity(node);
-    if (node.type === 'heading' && id !== undefined && !unchanged) node.attrs = { ...(node.attrs as Record<string, unknown> | undefined), id };
+    if (node.type === 'heading' && id !== undefined && (previous === undefined || headingSlug(node.children) !== previous)) node.attrs = { ...(node.attrs as Record<string, unknown> | undefined), id };
     return;
   }
   if (edit.kind === 'rename-heading-id') {
@@ -604,11 +657,10 @@ function semanticAstEqual(left: unknown, right: unknown): boolean {
       && left.every((value, index) => semanticAstEqual(value, right[index]));
   }
   if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
-  const ignored = POSITION_KEYS;
   const leftRecord = left as Record<string, unknown>;
   const rightRecord = right as Record<string, unknown>;
-  const leftKeys = Object.keys(leftRecord).filter((key) => !ignored.has(key)).sort();
-  const rightKeys = Object.keys(rightRecord).filter((key) => !ignored.has(key)).sort();
+  const leftKeys = Object.keys(leftRecord).filter((key) => !isSourceField(leftRecord, key)).sort();
+  const rightKeys = Object.keys(rightRecord).filter((key) => !isSourceField(rightRecord, key)).sort();
   return leftKeys.length === rightKeys.length && leftKeys.every((key, index) => key === rightKeys[index]
     && semanticAstEqual(leftRecord[key], rightRecord[key]));
 }
@@ -644,13 +696,13 @@ export function createStructuredAstPatch(before: unknown, after: unknown) {
   return output;
 }
 
-function semanticAst(value: unknown, stripMetadata = true): unknown {
-  if (Array.isArray(value)) return value.map((item) => semanticAst(item, stripMetadata));
+function semanticAst(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(semanticAst);
   if (!value || typeof value !== 'object') return value;
   const record = value as Record<string, unknown>;
   return Object.fromEntries(Object.keys(value as Record<string, unknown>).sort()
-    .filter((key) => !stripMetadata || !POSITION_KEYS.has(key))
-    .map((key) => [key, semanticAst(record[key], stripMetadata && key !== 'keyValues')]));
+    .filter((key) => !isSourceField(record, key))
+    .map((key) => [key, semanticAst(record[key])]));
 }
 
 function astFingerprint(ast: AstJsonDocument): string {
@@ -751,6 +803,10 @@ export function applyReversibleStructuredAstPatch(source: string, value: unknown
   const applied = applyStructuredAstPatch(ast, operations);
   const expectedResult = inverse ? patch.beforeFingerprint : patch.afterFingerprint;
   if (astFingerprint(applied.ast) !== expectedResult) throw new Error('patch postcondition does not match the document');
+  if (astFingerprint(parse(applied.source)) !== expectedResult) {
+    throw new SourceEditRefusal('The patch cannot be reversed: its result holds node ids or structure that Carve source does not keep.',
+      { reason: 'not-reversible' });
+  }
   const restored = applyStructuredAstPatch(applied.ast, inverse ? patch.forward : patch.inverse);
   if (astFingerprint(restored.ast) !== expected) throw new Error('patch reverse direction does not restore the document');
   return {

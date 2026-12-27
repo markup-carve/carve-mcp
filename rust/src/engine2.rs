@@ -1,66 +1,343 @@
 //! The Carve 0.2 boundary used by the MCP host. All document operations go
 //! through the public API, with the host retaining its own tool wire shapes.
 
+use crate::failure::ToolFailure;
 use carve2::api;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
 };
+
+/// The most included text one expansion takes (C2-N-065).
+const INCLUDE_BYTES: usize = 8_388_608;
+
+/// The most text the includes of one call may keep in memory. One expansion
+/// takes at most a quarter of it; the rest is room for texts the engine refuses
+/// after reading them, which it does not tell the resolver.
+const SNAPSHOT_BYTES: usize = 4 * INCLUDE_BYTES;
+
+/// Why a call has no text for a file.
+#[derive(Debug, Clone, Copy)]
+enum Refusal {
+    Cause(api::Cause),
+    /// No expansion takes a text of this size.
+    TooLarge,
+    /// The snapshot is full.
+    NoRoom,
+}
+
+/// What the includes of one call read. A call expands its includes more than
+/// once; each expansion must see the same files, and the same missing ones.
+#[derive(Debug, Default)]
+struct Snapshot {
+    /// The id and canonical path behind a path, as a code include or not.
+    found: HashMap<(PathBuf, bool), Result<(String, PathBuf), api::Cause>>,
+    /// Every file opened, by canonical path. None is opened twice.
+    files: HashMap<PathBuf, Result<Arc<[u8]>, Refusal>>,
+    kept: usize,
+    #[cfg(test)]
+    opened: usize,
+    /// The texts handed to the engine, by id.
+    texts: HashMap<String, Arc<[u8]>>,
+    /// The targets the snapshot had no room for. The engine has no such cause
+    /// for a resolver, so it calls these unreadable.
+    without_room: BTreeSet<String>,
+}
+
+impl Snapshot {
+    fn read(&mut self, path: &Path) -> Result<Arc<[u8]>, Refusal> {
+        if let Some(known) = self.files.get(path) {
+            return known.clone();
+        }
+        let answer = self.open(path);
+        self.files.insert(path.to_owned(), answer.clone());
+        answer
+    }
+
+    fn open(&mut self, path: &Path) -> Result<Arc<[u8]>, Refusal> {
+        #[cfg(test)]
+        {
+            self.opened += 1;
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)
+            .and_then(|file| file.take(INCLUDE_BYTES as u64 + 1).read_to_end(&mut bytes))
+            .map_err(|_| Refusal::Cause(api::Cause::Unreadable))?;
+        let cut_off = bytes.len() > INCLUDE_BYTES;
+        if !is_text(&bytes, cut_off) {
+            return Err(Refusal::Cause(api::Cause::NonText));
+        }
+        if cut_off {
+            return Err(Refusal::TooLarge);
+        }
+        if self.kept + bytes.len() > SNAPSHOT_BYTES {
+            return Err(Refusal::NoRoom);
+        }
+        self.kept += bytes.len();
+        Ok(bytes.into())
+    }
+}
+
+/// Whether a file is text; one that was cut off may end inside a character.
+fn is_text(bytes: &[u8], cut_off: bool) -> bool {
+    !bytes.contains(&0)
+        && match std::str::from_utf8(bytes) {
+            Ok(_) => true,
+            Err(error) => cut_off && error.error_len().is_none(),
+        }
+}
+
+/// The files a call may include, and the document that includes them.
+#[derive(Debug, Clone)]
+pub(crate) struct IncludeScope {
+    pub root_index: usize,
+    pub root: PathBuf,
+    pub source_path: Option<String>,
+    /// The only paths an include may read; every document of the root when absent.
+    pub allowed: Option<Arc<BTreeSet<String>>>,
+    /// Contents that stand in for files on disk, by path.
+    pub replacements: Arc<BTreeMap<String, String>>,
+    snapshot: Arc<Mutex<Snapshot>>,
+}
+
+impl IncludeScope {
+    pub(crate) fn new(root_index: usize, root: PathBuf, source_path: Option<String>) -> Self {
+        Self {
+            root_index,
+            root,
+            source_path,
+            allowed: None,
+            replacements: Arc::default(),
+            snapshot: Arc::default(),
+        }
+    }
+
+    fn config(&self) -> Result<api::Includes, String> {
+        let root = std::fs::canonicalize(&self.root).map_err(|error| error.to_string())?;
+        let mut includes = api::Includes::new(include_resolver(root, self.clone()));
+        includes.file.clone_from(&self.source_path);
+        Ok(includes)
+    }
+
+    fn snapshot(&self) -> MutexGuard<'_, Snapshot> {
+        self.snapshot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn kept_bytes(&self) -> usize {
+        self.snapshot().kept
+    }
+
+    #[cfg(test)]
+    pub(crate) fn opened_files(&self) -> usize {
+        self.snapshot().opened
+    }
+
+    /// The text an include of this call read from `file`.
+    fn text(&self, file: &str) -> String {
+        if let Some(content) = self.replacements.get(file) {
+            return content.clone();
+        }
+        self.snapshot()
+            .texts
+            .get(file)
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+            .unwrap_or_default()
+    }
+
+    /// The path below the root that `path` in the file `from` stands for.
+    fn target(&self, from: Option<&str>, path: &str) -> Option<String> {
+        let base = from
+            .or(self.source_path.as_deref())
+            .and_then(|from| Path::new(from).parent())
+            .unwrap_or(Path::new(""));
+        let joined = crate::workspace::rooted_normalize(&base.join(path))?;
+        Some(crate::workspace::relative_string(&joined))
+    }
+}
+
+/// The texts that diagnostics count their ranges in: the source of the call,
+/// or an included file.
+struct Texts<'a> {
+    source: &'a str,
+    scope: Option<&'a IncludeScope>,
+    files: HashMap<String, String>,
+}
+
+impl<'a> Texts<'a> {
+    fn new(source: &'a str, scope: Option<&'a IncludeScope>) -> Self {
+        Self {
+            source,
+            scope,
+            files: HashMap::new(),
+        }
+    }
+
+    fn get(&mut self, file: Option<&str>) -> &str {
+        let (Some(file), Some(scope)) = (file, self.scope) else {
+            return self.source;
+        };
+        self.files
+            .entry(file.to_owned())
+            .or_insert_with(|| scope.text(file))
+    }
+}
+
+/// The render options of a call and the extensions it enables.
+#[derive(Default)]
+pub(crate) struct RenderSettings {
+    pub options: api::RenderOptions,
+    pub extensions: Vec<&'static str>,
+    pub citation_mode: api::extensions::CitationMode,
+}
+
+impl RenderSettings {
+    fn host(&self) -> Result<api::Carve, String> {
+        let mut host = api::Carve::default();
+        for name in &self.extensions {
+            host.enable_standard(
+                name.parse()
+                    .map_err(|error: api::Error| error.to_string())?,
+                api::StandardOptions::new()
+                    .with_renderer(true)
+                    .with_citation_mode(self.citation_mode),
+            )
+            .map_err(|error| error.to_string())?;
+        }
+        Ok(host)
+    }
+
+    fn parse_options(&self) -> api::ParseOptions {
+        let mut options = api::ParseOptions::default();
+        options.heading_ids = self.options.heading_ids;
+        options.profile = self.options.profile;
+        options
+    }
+}
 
 pub(crate) struct Included {
     pub(crate) tree: api::Tree,
     pub(crate) report: Value,
-    host: api::Carve,
-    options: api::RenderOptions,
 }
 
-impl Included {
-    pub(crate) fn render(&self, target: &str) -> Result<Value, String> {
-        if target == "html" {
-            let rendered = self
-                .host
-                .render_tree_with_diagnostics(&self.tree, &self.options)
-                .map_err(|error| error.to_string())?;
-            return Ok(
-                json!({"html":rendered.html,"diagnostics":rendered.diagnostics,
-                "suppressedDiagnostics":rendered.suppressed_diagnostics}),
-            );
+fn render_failure(error: &api::Error, maximum: Option<usize>) -> ToolFailure {
+    let (api::Error::Render { diagnostics, .. } | api::Error::Export { diagnostics, .. }) = error
+    else {
+        return error.to_string().into();
+    };
+    strict_failure(error.to_string(), &json!(diagnostics), maximum)
+}
+
+/// Names every loss, denied destinations too, or the reason would be hidden.
+fn strict_failure(message: String, diagnostics: &Value, maximum: Option<usize>) -> ToolFailure {
+    let result = json!({"diagnostics": diagnostics});
+    let report = LossReport {
+        maximum,
+        hide_denied: false,
+    };
+    let mut report = render_result(&result, "", report);
+    ToolFailure::refusal(
+        "strict-losses",
+        message,
+        json!({"losses":report["losses"].take(),"totalLosses":report["totalLosses"],
+            "truncated":report["truncated"]}),
+    )
+}
+
+fn export(
+    host: &api::Carve,
+    tree: &api::Tree,
+    target: &str,
+    settings: &api::RenderOptions,
+    maximum: Option<usize>,
+) -> Result<Value, ToolFailure> {
+    let mut common = carve2::export::CommonExportOptions::default();
+    common.smart_typography = settings.smart_typography;
+    common.strict_losses = settings.strict_losses;
+    common.profile = settings.profile;
+    common.max_losses = usize::MAX;
+    let written = match target {
+        "markdown" => {
+            let mut options = carve2::export::MarkdownExportOptions::default();
+            options.common = common;
+            options.heading_shift = Some(settings.heading_shift);
+            host.write_to(target, tree, &options)
         }
-        let mut common = carve2::export::CommonExportOptions::default();
-        common.smart_typography = self.options.smart_typography;
-        common.strict_losses = self.options.strict_losses;
-        common.profile = self.options.profile;
-        let written = match target {
-            "markdown" => {
-                let mut options = carve2::export::MarkdownExportOptions::default();
-                options.common = common.clone();
-                self.host.write_to(target, &self.tree, &options)
-            }
-            "plain" => {
-                let mut options = carve2::export::PlainTextExportOptions::default();
-                options.common = common.clone();
-                self.host.write_to(target, &self.tree, &options)
-            }
-            "ansi" => {
-                let mut options = carve2::export::AnsiExportOptions::default();
-                options.common = common;
-                self.host.write_to(target, &self.tree, &options)
-            }
-            _ => return Err(format!("Unknown render target {target}")),
+        "plain" => {
+            let mut options = carve2::export::PlainTextExportOptions::default();
+            options.common = common;
+            host.write_to(target, tree, &options)
         }
-        .map_err(|error| error.to_string())?;
-        Ok(json!({"output":written.output,"diagnostics":written.diagnostics}))
+        "ansi" => {
+            let mut options = carve2::export::AnsiExportOptions::default();
+            options.common = common;
+            host.write_to(target, tree, &options)
+        }
+        _ => return Err(format!("Unknown render target {target}").into()),
     }
+    .map_err(|error| render_failure(&error, maximum))?;
+    Ok(json!({"output":written.output,"diagnostics":written.diagnostics}))
 }
 
-fn include_resolver(
-    root: PathBuf,
-    allowed: Option<BTreeSet<String>>,
-    replacements: BTreeMap<String, String>,
-) -> api::Resolver {
+/// Renders a document, with its includes expanded where a scope is given.
+/// Returns the engine result and the include report.
+pub(crate) fn render_document(
+    source: &str,
+    target: &str,
+    settings: &RenderSettings,
+    scope: Option<&IncludeScope>,
+    maximum: Option<usize>,
+) -> Result<(Value, Option<Value>), ToolFailure> {
+    let host = settings.host()?;
+    let mut options = settings.options.clone();
+    // The report counts every loss, so the engine must not leave any out.
+    options.max_losses = usize::MAX;
+    let included = scope
+        .map(|scope| parse_included(source, scope, settings))
+        .transpose()?;
+    if target != "html" {
+        let tree = match &included {
+            Some(included) => included.tree.clone(),
+            None => host
+                .parse(source, &settings.parse_options())
+                .map_err(|error| error.to_string())?,
+        };
+        let written = export(&host, &tree, target, &options, maximum)?;
+        return Ok((written, included.map(|included| included.report)));
+    }
+    // Rendered from source, not from the included tree: only then does the
+    // engine say where a loss is.
+    options.includes = scope.map(IncludeScope::config).transpose()?;
+    let mut rendered = host
+        .render_with_diagnostics(source, &options)
+        .map_err(|error| render_failure(&error, maximum))?;
+    if let Some(included) = &included {
+        rendered
+            .diagnostics
+            .retain(|entry| entry.channel.as_str() != "parse");
+        add_include_paths(&mut rendered.diagnostics, &included.tree)?;
+    }
+    let refused = |entry: &&api::Entry| {
+        entry.channel.as_str() == "render-loss" && entry.severity.as_str() == "error"
+    };
+    if options.strict_losses && rendered.diagnostics.iter().any(|entry| refused(&entry)) {
+        return Err(strict_failure(
+            "The render lost content and strictLosses is on; no output was produced.".into(),
+            &json!(rendered.diagnostics),
+            maximum,
+        ));
+    }
+    Ok((
+        json!({"html":rendered.html,"diagnostics":rendered.diagnostics}),
+        included.map(|included| included.report),
+    ))
+}
+
+fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
     Arc::new(move |request: &api::Request<'_>| {
         use api::Cause;
         if Path::new(request.path).is_absolute() {
@@ -70,137 +347,108 @@ fn include_resolver(
             .from
             .and_then(|from| Path::new(from).parent())
             .unwrap_or(Path::new(""));
-        let mut lexical = PathBuf::new();
-        for component in base.join(request.path).components() {
-            use std::path::Component;
-            match component {
-                Component::Normal(part) => lexical.push(part),
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    if !lexical.pop() {
-                        return Err(Cause::OutsideRoot);
-                    }
-                }
-                _ => return Err(Cause::OutsideRoot),
+        let lexical = crate::workspace::rooted_normalize(&base.join(request.path))
+            .ok_or(Cause::OutsideRoot)?;
+        let code = request.options.code.is_some();
+        let mut snapshot = scope.snapshot();
+        let key = (lexical, code);
+        let (id, canonical) = match snapshot.found.get(&key) {
+            Some(answer) => answer.clone(),
+            None => {
+                let answer = find_include(&root, &key.0, code, &scope);
+                snapshot.found.insert(key.clone(), answer.clone());
+                answer
+            }
+        }?;
+        if let Some(text) = scope.replacements.get(&id) {
+            return Ok(api::IncludeAnswer::new(text.clone().into_bytes(), id));
+        }
+        match snapshot.read(&canonical) {
+            Ok(bytes) => {
+                snapshot.texts.insert(id.clone(), bytes.clone());
+                Ok(api::IncludeAnswer::new(bytes.to_vec(), id))
+            }
+            Err(Refusal::Cause(cause)) => Err(cause),
+            // Filler for the engine to refuse by its size.
+            Err(Refusal::TooLarge) => {
+                Ok(api::IncludeAnswer::new(vec![b' '; INCLUDE_BYTES + 1], id))
+            }
+            // The engine reports the cycle before it looks at the text.
+            Err(Refusal::NoRoom) if scope.source_path.as_ref() == Some(&id) => {
+                Ok(api::IncludeAnswer::new(Vec::new(), id))
+            }
+            Err(Refusal::NoRoom) => {
+                let target = crate::workspace::relative_string(&key.0);
+                snapshot.without_room.insert(target);
+                Err(Cause::Unreadable)
             }
         }
-        let requested = root.join(&lexical);
-        let canonical = std::fs::canonicalize(&requested).map_err(|_| Cause::NotFound)?;
-        let resolved = canonical
-            .strip_prefix(&root)
-            .map_err(|_| Cause::OutsideRoot)?;
-        let lexical_id = lexical
-            .to_string_lossy()
-            .replace(std::path::MAIN_SEPARATOR, "/");
-        let id = resolved
-            .to_string_lossy()
-            .replace(std::path::MAIN_SEPARATOR, "/");
-        if allowed
-            .as_ref()
-            .is_some_and(|paths| !paths.contains(&lexical_id) || !paths.contains(&id))
-        {
-            return Err(Cause::OutsideRoot);
-        }
-        if crate::workspace::hidden_path_refusal(&lexical).is_some()
-            || crate::workspace::hidden_path_refusal(resolved).is_some()
-        {
-            return Err(Cause::OutsideRoot);
-        }
-        let code = request.options.code.is_some();
-        if !code
-            && (crate::workspace::document_path_refusal(&lexical).is_some()
-                || crate::workspace::document_path_refusal(resolved).is_some())
-        {
-            return Err(Cause::OutsideRoot);
-        }
-        if !std::fs::metadata(&canonical).is_ok_and(|metadata| metadata.is_file()) {
-            return Err(Cause::Unreadable);
-        }
-        let bytes = replacements.get(&id).map_or_else(
-            || std::fs::read(&canonical).map_err(|_| Cause::Unreadable),
-            |content| Ok(content.as_bytes().to_vec()),
-        )?;
-        Ok(api::IncludeAnswer::new(bytes, id))
     })
+}
+
+/// The id and the canonical path of the file a path leads to.
+fn find_include(
+    root: &Path,
+    lexical: &Path,
+    code: bool,
+    scope: &IncludeScope,
+) -> Result<(String, PathBuf), api::Cause> {
+    use api::Cause;
+    // Refused before the file is looked up, so the answer does not say whether it exists.
+    let refused = |path: &Path| {
+        crate::workspace::hidden_path_refusal(path).is_some()
+            || (!code && crate::workspace::document_path_refusal(path).is_some())
+    };
+    if refused(lexical) {
+        return Err(Cause::OutsideRoot);
+    }
+    let requested = root.join(lexical);
+    let canonical = std::fs::canonicalize(&requested).map_err(|_| Cause::NotFound)?;
+    let resolved = canonical
+        .strip_prefix(root)
+        .map_err(|_| Cause::OutsideRoot)?;
+    let lexical_id = lexical
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    let id = resolved
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    if scope
+        .allowed
+        .as_ref()
+        .is_some_and(|paths| !paths.contains(&lexical_id) || !paths.contains(&id))
+    {
+        return Err(Cause::OutsideRoot);
+    }
+    if refused(resolved) {
+        return Err(Cause::OutsideRoot);
+    }
+    if !std::fs::metadata(&canonical).is_ok_and(|metadata| metadata.is_file()) {
+        return Err(Cause::Unreadable);
+    }
+    Ok((id, canonical))
 }
 
 pub(crate) fn parse_included(
     source: &str,
-    root: &Path,
-    root_index: usize,
-    source_path: Option<&str>,
-    extensions: &[&str],
-    settings: &Value,
+    scope: &IncludeScope,
+    settings: &RenderSettings,
 ) -> Result<Included, String> {
-    parse_included_with(
-        source,
-        root,
-        root_index,
-        source_path,
-        extensions,
-        settings,
-        None,
-        BTreeMap::new(),
-    )
-}
-
-pub(crate) fn parse_included_with(
-    source: &str,
-    root: &Path,
-    root_index: usize,
-    source_path: Option<&str>,
-    extensions: &[&str],
-    settings: &Value,
-    allowed: Option<BTreeSet<String>>,
-    replacements: BTreeMap<String, String>,
-) -> Result<Included, String> {
-    let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
-    let mut includes = api::Includes::new(include_resolver(root.clone(), allowed, replacements));
-    includes.file = source_path.map(str::to_string);
-    let mut parse_options = api::ParseOptions::default();
-    parse_options.includes = Some(includes);
-    let mut options = api::RenderOptions::default();
-    if let Some(heading_ids) = settings["headingIds"].as_str() {
-        options.heading_ids = heading_ids
-            .parse()
-            .map_err(|error: api::Error| error.to_string())?;
-        parse_options.heading_ids = options.heading_ids;
-    }
-    options.raw_html = settings["rawHtml"].as_bool().unwrap_or(false);
-    if let Some(prefix) = settings["idPrefix"].as_str() {
-        options.id_prefix = prefix.to_string();
-    }
-    options.strict_losses = settings["strictLosses"].as_bool().unwrap_or(false);
-    options.smart_typography = settings["smartTypography"].as_bool().unwrap_or(true);
-    options.mode = if settings["mode"] == "static" {
-        api::Mode::Static
-    } else {
-        api::Mode::Interactive
-    };
-    let mut host = api::Carve::default();
-    for name in extensions {
-        host.enable_standard(
-            name.parse()
-                .map_err(|error: api::Error| error.to_string())?,
-            true,
-        )
+    let mut options = settings.parse_options();
+    options.includes = Some(scope.config()?);
+    let mut parsed = settings
+        .host()?
+        .parse_with_diagnostics(source, &options)
         .map_err(|error| error.to_string())?;
-    }
-    let parsed = host
-        .parse_with_diagnostics(source, &parse_options)
-        .map_err(|error| error.to_string())?;
+    name_size_refusals(&mut parsed.diagnostics, &parsed.tree, scope)?;
+    let mut texts = Texts::new(source, Some(scope));
     let warnings: Vec<Value> = parsed
         .diagnostics
         .iter()
-        .filter(|entry| entry.code.as_str().starts_with("include"))
+        .filter(|entry| is_include_finding(entry))
         .map(|entry| {
-            let text = entry
-                .file
-                .as_deref()
-                .and_then(|file| std::fs::read_to_string(root.join(file)).ok());
-            let content = text.as_deref().unwrap_or(source);
             let offset = entry.range.map_or(0, |range| range.start_offset);
-            let position = api::position_of(content, offset).ok();
+            let position = api::position_of(texts.get(entry.file.as_deref()), offset).ok();
             let mut warning = json!({"rule":entry.code,"message":entry.message,
                 "line":position.as_ref().map_or(1, |p| p.line),
                 "column":position.as_ref().map_or(1, |p| p.column)});
@@ -210,20 +458,172 @@ pub(crate) fn parse_included_with(
             warning
         })
         .collect();
-    let mut dependencies: Vec<Value> = Vec::new();
-    for dependency in api::include_dependencies(&parsed.tree) {
-        let path = dependency.file.as_deref().unwrap_or(&dependency.path);
-        if !dependencies.iter().any(|seen| seen["path"] == path) {
-            dependencies.push(json!({"path":path,"resolved":dependency.file.is_some()}));
+    Ok(Included {
+        report: json!({"rootIndex":scope.root_index,"warnings":warnings,
+            "dependencies":dependencies(&parsed.tree, scope),
+            "suppressedWarnings":parsed.suppressed_diagnostics}),
+        tree: parsed.tree,
+    })
+}
+
+/// The place of an include directive in a tree.
+#[derive(Clone)]
+struct Directive {
+    path: String,
+    /// The file it names, as written.
+    target: String,
+    file: Option<String>,
+    range: api::ByteRange,
+    included_by: Vec<api::IncludedBy>,
+    expanded: bool,
+}
+
+impl Directive {
+    /// Whether `chain` leads here. The top-level document may be unnamed.
+    fn is_reached_by(&self, chain: &[api::IncludedBy]) -> bool {
+        self.included_by.len() == chain.len()
+            && self.included_by.iter().zip(chain).all(|(own, other)| {
+                own.range == other.range
+                    && (own.file == other.file || own.file.is_none() || other.file.is_none())
+            })
+    }
+}
+
+fn directives(tree: &Value) -> Vec<Directive> {
+    let mut found: Vec<Directive> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    for (path, node) in crate::server::ast_nodes(tree) {
+        while open
+            .last()
+            .is_some_and(|&outer| !path.starts_with(&format!("{}/", found[outer].path)))
+        {
+            open.pop();
+        }
+        let Some(pos) = node.get("pos").filter(|_| node["type"] == "include") else {
+            continue;
+        };
+        let offset = |key: &str| pos[key].as_u64().unwrap_or(0) as usize;
+        let included_by = open
+            .iter()
+            .map(|&outer| api::IncludedBy::new(found[outer].file.clone(), found[outer].range))
+            .collect();
+        open.push(found.len());
+        found.push(Directive {
+            path,
+            target: node["path"].as_str().unwrap_or("").to_owned(),
+            file: pos["file"].as_str().map(str::to_owned),
+            range: api::ByteRange::new(offset("startOffset"), offset("endOffset")),
+            included_by,
+            expanded: node.contains_key("children"),
+        });
+    }
+    found
+}
+
+/// Gives include findings the tree path of the directive they are about. A
+/// file included twice has the same directive twice. The inclusion chain tells
+/// them apart, but the engine gives every loss the first chain; losses come in
+/// the tree order of the unexpanded directives instead.
+fn add_include_paths(entries: &mut [api::Entry], tree: &api::Tree) -> Result<(), String> {
+    let wants_path = |entry: &api::Entry| is_include_finding(entry) && entry.path.is_none();
+    if !entries.iter().any(wants_path) {
+        return Ok(());
+    }
+    let tree =
+        crate::server::json_value(&api::encode_tree(tree)).map_err(|error| error.to_string())?;
+    let mut places = HashMap::<_, Vec<Directive>>::new();
+    let mut unexpanded = HashMap::<_, VecDeque<Directive>>::new();
+    for directive in directives(&tree) {
+        let key = (directive.file.clone(), directive.range.start_offset);
+        if !directive.expanded {
+            unexpanded
+                .entry(key.clone())
+                .or_default()
+                .push_back(directive.clone());
+        }
+        places.entry(key).or_default().push(directive);
+    }
+    for entry in entries.iter_mut().filter(|entry| wants_path(entry)) {
+        let Some(range) = entry.range else { continue };
+        let key = (entry.file.clone(), range.start_offset);
+        let directive = if entry.channel.as_str() == "render-loss" {
+            unexpanded.get_mut(&key).and_then(VecDeque::pop_front)
+        } else {
+            places
+                .get(&key)
+                .into_iter()
+                .flatten()
+                .find(|directive| directive.is_reached_by(&entry.included_by))
+                .cloned()
+        };
+        if let Some(directive) = directive {
+            entry.path = Some(directive.path);
+            entry.included_by = directive.included_by;
         }
     }
-    Ok(Included {
-        tree: parsed.tree,
-        host,
-        options,
-        report: json!({"rootIndex":root_index,"warnings":warnings,
-            "dependencies":dependencies,"suppressedWarnings":parsed.suppressed_diagnostics}),
-    })
+    Ok(())
+}
+
+/// Reports the includes the snapshot had no room for as refused by size.
+fn name_size_refusals(
+    entries: &mut [api::Entry],
+    tree: &api::Tree,
+    scope: &IncludeScope,
+) -> Result<(), String> {
+    let snapshot = scope.snapshot();
+    if snapshot.without_room.is_empty() {
+        return Ok(());
+    }
+    let tree =
+        crate::server::json_value(&api::encode_tree(tree)).map_err(|error| error.to_string())?;
+    let refused: BTreeSet<_> = directives(&tree)
+        .into_iter()
+        .filter(|directive| {
+            scope
+                .target(directive.file.as_deref(), &directive.target)
+                .is_some_and(|target| snapshot.without_room.contains(&target))
+        })
+        .map(|directive| (directive.file, directive.range.start_offset))
+        .collect();
+    for entry in entries {
+        let start = entry.range.map_or(0, |range| range.start_offset);
+        if entry.code.as_str() != "include-unreadable"
+            || !refused.contains(&(entry.file.clone(), start))
+        {
+            continue;
+        }
+        if let Some(message) = entry.message.strip_suffix("the file cannot be read.") {
+            entry.message = format!(
+                "{message}the included texts reach the size cap of {SNAPSHOT_BYTES} bytes."
+            );
+            entry.code = "include-budget".into();
+        }
+    }
+    Ok(())
+}
+
+fn is_include_finding(entry: &api::Entry) -> bool {
+    entry.code.as_str().starts_with("include")
+}
+
+/// One row per file an include names, `resolved` when any directive read it.
+fn dependencies(tree: &api::Tree, scope: &IncludeScope) -> Vec<Value> {
+    let mut rows: Vec<Value> = Vec::new();
+    for dependency in api::include_dependencies(tree) {
+        let read = dependency.file.is_some();
+        let Some(path) = dependency
+            .file
+            .or_else(|| scope.target(dependency.from.as_deref(), &dependency.path))
+        else {
+            continue;
+        };
+        match rows.iter_mut().find(|row| row["path"] == path) {
+            Some(row) if read => row["resolved"] = json!(true),
+            Some(_) => {}
+            None => rows.push(json!({"path":path,"resolved":read})),
+        }
+    }
+    rows
 }
 
 pub(crate) fn call(request: Value) -> Result<Value, String> {
@@ -242,19 +642,8 @@ pub(crate) fn call(request: Value) -> Result<Value, String> {
 }
 
 pub(crate) fn parse(source: &str, positions: bool) -> Result<Value, String> {
-    parse_with_options(source, positions, json!({}))
-}
-
-pub(crate) fn parse_with_options(
-    source: &str,
-    positions: bool,
-    options: Value,
-) -> Result<Value, String> {
-    Ok(call(
-        json!({"call":"parse", "source":source, "positions":positions,
-        "options":options}),
-    )?["tree"]
-        .clone())
+    let mut reply = call(json!({"call":"parse", "source":source, "positions":positions}))?;
+    Ok(reply["tree"].take())
 }
 
 pub(crate) fn format(source: &str, align_tables: bool) -> Result<Value, String> {
@@ -262,26 +651,15 @@ pub(crate) fn format(source: &str, align_tables: bool) -> Result<Value, String> 
         "options":{"alignTables":align_tables}}))
 }
 
-pub(crate) fn render(source: &str, options: Value) -> Result<Value, String> {
-    call(json!({"call":"renderWithDiagnostics", "source":source, "options":options}))
-}
-
 pub(crate) fn write(tree: Value, target: &str, options: Value) -> Result<Value, String> {
     call(json!({"call":"writeWithDiagnostics", "tree":tree,
         "target":target, "options":options}))
 }
 
-pub(crate) fn render_source(source: &str, target: &str) -> Result<Value, String> {
-    if target == "html" {
-        render(source, json!({})).map(|result| render_result(&result, "html", None))
-    } else {
-        let tree = parse(source, false)?;
-        write(tree, target, json!({})).map(|result| render_result(&result, "output", None))
-    }
-}
-
-pub(crate) fn lint(source: &str, platforms: &[&str]) -> Result<Value, String> {
-    call(json!({"call":"lint", "source":source, "options":{"platforms":platforms}}))
+pub(crate) fn render_source(source: &str, target: &str) -> Result<Value, ToolFailure> {
+    let (result, _) = render_document(source, target, &RenderSettings::default(), None, None)?;
+    let field = if target == "html" { "html" } else { "output" };
+    Ok(render_result(&result, field, LossReport::default()))
 }
 
 fn utf16_at(source: &str, byte: usize) -> usize {
@@ -290,85 +668,6 @@ fn utf16_at(source: &str, byte: usize) -> usize {
         .unwrap_or("")
         .encode_utf16()
         .count()
-}
-
-fn include_sites(
-    source: &str,
-    root: &Path,
-    source_path: Option<&str>,
-) -> BTreeMap<String, Vec<Value>> {
-    let Ok(included) = parse_included(source, root, 0, source_path, &[], &json!({})) else {
-        return BTreeMap::new();
-    };
-    let mut encode = api::EncodeOptions::default();
-    encode.positions = true;
-    let encoded = api::encode_tree_with(&included.tree, encode);
-    let Ok(tree) = crate::server::json_value(&encoded) else {
-        return BTreeMap::new();
-    };
-    let mut chains = BTreeMap::new();
-    fn walk(
-        value: &Value,
-        root: &Path,
-        source: &str,
-        source_path: Option<&str>,
-        chain: &[Value],
-        chains: &mut BTreeMap<String, Vec<Value>>,
-    ) {
-        if let Some(items) = value.as_array() {
-            for item in items {
-                walk(item, root, source, source_path, chain, chains);
-            }
-            return;
-        }
-        let Some(record) = value.as_object() else {
-            return;
-        };
-        let mut next_chain = chain.to_vec();
-        if record.get("type").and_then(Value::as_str) == Some("include") {
-            if let Some(target) = record.get("file").and_then(Value::as_str) {
-                let parent = value
-                    .pointer("/pos/file")
-                    .and_then(Value::as_str)
-                    .or(source_path);
-                let text = parent.and_then(|path| std::fs::read_to_string(root.join(path)).ok());
-                let content = text.as_deref().unwrap_or(source);
-                let start = value
-                    .pointer("/pos/startOffset")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0) as usize;
-                let end = value
-                    .pointer("/pos/endOffset")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(start as u64) as usize;
-                let mut site = json!({"line":value.pointer("/pos/startLine").and_then(Value::as_u64).unwrap_or(1),
-                    "column":value.pointer("/pos/startColumn").and_then(Value::as_u64).unwrap_or(1),
-                    "start":utf16_at(content,start),"end":utf16_at(content,end)});
-                if let Some(parent) = parent {
-                    site["file"] = json!(parent);
-                }
-                next_chain.push(site);
-                chains
-                    .entry(target.to_string())
-                    .or_insert_with(|| next_chain.clone());
-            }
-        }
-        for field in crate::server::AST_CHILD_FIELDS {
-            if let Some(children) = record.get(field) {
-                if field == "slots" {
-                    if let Some(slots) = children.as_object() {
-                        for children in slots.values() {
-                            walk(children, root, source, source_path, &next_chain, chains);
-                        }
-                    }
-                } else {
-                    walk(children, root, source, source_path, &next_chain, chains);
-                }
-            }
-        }
-    }
-    walk(&tree, root, source, source_path, &[], &mut chains);
-    chains
 }
 
 // A `rules` value, read from a plain string only: serde's derived enum form
@@ -477,7 +776,7 @@ fn lint_rule_settings(
 pub(crate) fn lint_warnings(
     source: &str,
     platforms: &[&str],
-    scope: Option<(&Path, Option<&str>)>,
+    scope: Option<&IncludeScope>,
     upgrade: bool,
     rules: &BTreeMap<String, RuleSwitch>,
 ) -> Result<Vec<Value>, String> {
@@ -492,52 +791,81 @@ pub(crate) fn lint_warnings(
                 .map_err(|error: api::Error| error.to_string())
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let root = if let Some((root, source_path)) = scope {
-        let root = std::fs::canonicalize(root).map_err(|error| error.to_string())?;
-        let mut includes =
-            api::Includes::new(include_resolver(root.clone(), None, BTreeMap::new()));
-        includes.file = source_path.map(str::to_string);
-        options.includes = Some(includes);
-        Some(root)
-    } else {
-        None
-    };
-    let entries = api::lint(source, &options).map_err(|error| error.to_string())?;
-    let chains = root
-        .as_ref()
-        .map(|root| include_sites(source, root, scope.and_then(|(_, path)| path)))
-        .unwrap_or_default();
+    options.includes = scope.map(IncludeScope::config).transpose()?;
+    let mut entries = api::lint(source, &options)
+        .map_err(|error| error.to_string())?
+        .diagnostics;
+    if options.includes.is_some() {
+        let mut parse_options = api::ParseOptions::default();
+        parse_options.includes.clone_from(&options.includes);
+        let parsed = api::Carve::default()
+            .parse_with_diagnostics(source, &parse_options)
+            .map_err(|error| error.to_string())?;
+        add_include_findings(&mut entries, parsed.diagnostics);
+        add_include_paths(&mut entries, &parsed.tree)?;
+        if let Some(scope) = scope {
+            name_size_refusals(&mut entries, &parsed.tree, scope)?;
+        }
+    }
+    if options.includes.is_none() && entries.iter().any(is_include_finding) {
+        let tree =
+            api::parse(source, &api::ParseOptions::default()).map_err(|error| error.to_string())?;
+        add_include_paths(&mut entries, &tree)?;
+    }
+    let mut texts = Texts::new(source, scope);
     Ok(entries
-        .diagnostics
         .iter()
-        .map(|entry| {
-            let text = match (&root, &entry.file) {
-                (Some(root), Some(file)) => std::fs::read_to_string(root.join(file)).ok(),
-                _ => None,
-            };
-            let content = text.as_deref().unwrap_or(source);
-            let start = entry.range.map_or(0, |range| range.start_offset);
-            let end = entry.range.map_or(0, |range| range.end_offset);
-            let position = api::position_of(content, start).ok();
-            let mut warning = json!({
-                "rule":entry.code,"message":entry.message,"severity":entry.severity,
-                "channel":entry.channel,"start":utf16_at(content,start),"end":utf16_at(content,end),
-                "line":position.as_ref().map_or(1, |p| p.line),
-                "column":position.as_ref().map_or(1, |p| p.column),
-                "resourceUri":format!("carve://lint-rules/{}",entry.code),
-            });
-            if let Some(path) = &entry.path {
-                warning["path"] = json!(path);
-            }
-            if let Some(file) = &entry.file {
-                warning["file"] = json!(file);
-                if let Some(chain) = chains.get(file) {
-                    warning["includedBy"] = json!(chain);
-                }
-            }
-            warning
-        })
+        .map(|entry| lint_row(entry, scope, &mut texts))
         .collect())
+}
+
+/// The parse stage reports some include findings that lint does not.
+fn add_include_findings(entries: &mut Vec<api::Entry>, parsed: Vec<api::Entry>) {
+    for finding in parsed.into_iter().filter(is_include_finding) {
+        if !entries.iter().any(|entry| {
+            entry.code == finding.code && entry.file == finding.file && entry.range == finding.range
+        }) {
+            entries.push(finding);
+        }
+    }
+}
+
+fn located(text: &str, range: Option<api::ByteRange>) -> Value {
+    let (start, end) = range.map_or((0, 0), |range| (range.start_offset, range.end_offset));
+    let position = api::position_of(text, start).ok();
+    json!({"start":utf16_at(text, start),"end":utf16_at(text, end),
+        "line":position.as_ref().map_or(1, |p| p.line),
+        "column":position.as_ref().map_or(1, |p| p.column)})
+}
+
+fn lint_row(entry: &api::Entry, scope: Option<&IncludeScope>, texts: &mut Texts<'_>) -> Value {
+    let mut row = located(texts.get(entry.file.as_deref()), entry.range);
+    row["rule"] = json!(entry.code);
+    row["message"] = json!(entry.message);
+    row["severity"] = json!(entry.severity);
+    row["channel"] = json!(entry.channel);
+    row["resourceUri"] = json!(format!("carve://lint-rules/{}", entry.code));
+    if let Some(path) = &entry.path {
+        row["path"] = json!(path);
+    }
+    if let Some(file) = &entry.file {
+        row["file"] = json!(file);
+    }
+    if !entry.included_by.is_empty() {
+        row["includedBy"] = entry
+            .included_by
+            .iter()
+            .map(|site| {
+                let mut row = located(texts.get(site.file.as_deref()), Some(site.range));
+                let file = site.file.as_ref();
+                if let Some(file) = file.or(scope.and_then(|scope| scope.source_path.as_ref())) {
+                    row["file"] = json!(file);
+                }
+                row
+            })
+            .collect();
+    }
+    row
 }
 
 pub(crate) fn import(source: &str, from: &str) -> Result<Value, String> {
@@ -578,22 +906,40 @@ pub(crate) fn migration(source: &str, from: &str) -> Result<Value, String> {
         "sourceFormat":from,"diagnostics":diagnostics}}))
 }
 
-pub(crate) fn render_result(result: &Value, field: &str, max_losses: Option<usize>) -> Value {
-    let diagnostics = result["diagnostics"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+/// Losses listed when the call names no maximum; the total counts all of them.
+const DEFAULT_RENDER_LOSSES: usize = 100;
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LossReport {
+    pub maximum: Option<usize>,
+    /// Leaves out denied destinations, which are blanked either way.
+    pub hide_denied: bool,
+}
+
+pub(crate) fn render_result(result: &Value, field: &str, report: LossReport) -> Value {
+    let empty = Vec::new();
+    let diagnostics = result["diagnostics"].as_array().unwrap_or(&empty);
+    let is_loss = |entry: &Value| entry["channel"] == "render-loss";
     let losses: Vec<_> = diagnostics
-        .into_iter()
-        .filter(|entry| entry["channel"] == "render-loss")
+        .iter()
+        .filter(|entry| {
+            is_loss(entry) && !(report.hide_denied && entry["code"] == "destination-denied")
+        })
         .collect();
-    let total = losses.len();
-    let maximum = max_losses.unwrap_or(total);
-    let reported: Vec<_> = losses.into_iter().take(maximum).collect();
-    json!({"value": result[field], "losses": reported,
-        "totalLosses": total, "truncated": total > maximum ||
-        result["suppressedDiagnostics"].as_u64().unwrap_or(0) > 0,
-        "diagnostics": result["diagnostics"]})
+    let maximum = report.maximum.unwrap_or(DEFAULT_RENDER_LOSSES);
+    let mut room = maximum.max(DEFAULT_RENDER_LOSSES);
+    let kept: Vec<_> = diagnostics
+        .iter()
+        .filter(|entry| {
+            let keep = !is_loss(entry) || room > 0;
+            room -= usize::from(is_loss(entry) && keep);
+            keep
+        })
+        .collect();
+    json!({"value": result[field], "losses": losses.iter().take(maximum).collect::<Vec<_>>(),
+        "totalLosses": losses.len(),
+        "truncated": losses.len() > maximum,
+        "diagnostics": kept})
 }
 
 fn validated_tree(value: &Value, label: &str) -> Result<(), String> {
@@ -679,15 +1025,53 @@ pub(crate) fn create_patch(before: &Value, after: &Value) -> Result<Value, Strin
     Ok(output)
 }
 
-pub(crate) fn reversible_patch(before: &Value, after: &Value) -> Result<Value, String> {
+pub(crate) fn reversible_patch(before: &Value, after: &Value) -> Result<Value, ToolFailure> {
     let forward = create_patch(before, after)?;
     let inverse = create_patch(after, before)?;
+    let operations = |patch: &Value| patch["operations"].as_array().cloned().unwrap_or_default();
+    let (before_fingerprint, after_fingerprint) = (
+        crate::ast_patch2::fingerprint(before),
+        crate::ast_patch2::fingerprint(after),
+    );
+    let applied = apply_patch(before, &operations(&forward))?;
+    verify_reversal(
+        applied["source"].as_str().unwrap_or_default(),
+        &operations(&inverse),
+        &after_fingerprint,
+        &before_fingerprint,
+    )?;
     Ok(
         json!({"version":1,"forward":forward["operations"],"inverse":inverse["operations"],
-        "beforeFingerprint":crate::ast_patch2::fingerprint(before),
-        "afterFingerprint":crate::ast_patch2::fingerprint(after),
+        "beforeFingerprint":before_fingerprint,"afterFingerprint":after_fingerprint,
         "changes":forward["changes"]}),
     )
+}
+
+/// Checks that `inverse` undoes a patch from the source it produced alone: a
+/// host-only node id, for one, is lost there.
+pub(crate) fn verify_reversal(
+    source: &str,
+    inverse: &[Value],
+    fingerprint: &str,
+    restored_fingerprint: &str,
+) -> Result<(), ToolFailure> {
+    let restores = || -> Result<bool, String> {
+        let fresh = parse(source, false)?;
+        if crate::ast_patch2::fingerprint(&fresh) != fingerprint {
+            return Ok(false);
+        }
+        let restored = apply_patch(&fresh, inverse)?;
+        let restored = parse(restored["source"].as_str().unwrap_or_default(), false)?;
+        Ok(crate::ast_patch2::fingerprint(&restored) == restored_fingerprint)
+    };
+    if restores().unwrap_or(false) {
+        return Ok(());
+    }
+    Err(ToolFailure::refusal(
+        "not-reversible",
+        "The patch cannot be reversed: its result holds node ids or structure that Carve source does not keep.",
+        Value::Null,
+    ))
 }
 
 fn identity_paths(tree: &Value) -> Vec<(String, String)> {
@@ -765,7 +1149,7 @@ mod tests {
         assert_eq!(tree["astVersion"], "3.0");
         assert_eq!(tree["children"][0]["type"], "heading");
         assert_eq!(
-            render("= Title\n", json!({})).unwrap()["html"],
+            render_source("= Title\n", "html").unwrap()["value"],
             "<section id=\"Title\">\n  <h1>Title</h1>\n</section>"
         );
     }

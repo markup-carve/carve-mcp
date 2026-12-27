@@ -1,5 +1,9 @@
 //! Workspace edit receipt and project scan guards.
-use crate::{blocks::sha256_text, workspace::Workspace};
+use crate::{
+    blocks::sha256_text,
+    failure::ToolFailure,
+    workspace::{Scan, Workspace},
+};
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -46,28 +50,44 @@ fn review(
 ) -> Result<Value, String> {
     workspace.review_with_replacement(
         root,
-        workspace.review_max_depth(),
-        workspace.review_limit(),
-        workspace.review_github(),
-        true,
-        true,
+        Scan {
+            max_depth: workspace.review_max_depth(),
+            limit: workspace.review_limit(),
+            github: workspace.review_github(),
+            check_links: true,
+            check_anchors: true,
+            strict: true,
+        },
         source.map(|source| (path, source)),
-        true,
     )
 }
-fn complete(value: &Value, path: &str) -> Result<(), String> {
+fn complete(value: &Value, path: &str) -> Result<(), ToolFailure> {
+    let refuse = |reason, message| {
+        Err(ToolFailure::refusal(
+            reason,
+            message,
+            json!({"filesRead": value["filesRead"]}),
+        ))
+    };
     if !value["filesRead"]
         .as_array()
         .is_some_and(|files| files.iter().any(|file| file == path))
     {
-        return Err("The edited file is outside the workspace review scope.".into());
+        return refuse(
+            "outside-project-scope",
+            "The file is outside the workspace review scope.",
+        );
     }
     if value["truncated"] == true
+        || value["checks"]["suppressedIncludeWarnings"] == true
         || value["projectWarnings"]
             .as_array()
             .is_some_and(|warnings| warnings.iter().any(|w| w["rule"] == "unreadable-document"))
     {
-        return Err("The workspace scan is incomplete; the edit cannot be reviewed.".into());
+        return refuse(
+            "incomplete-project-check",
+            "The workspace check is incomplete.",
+        );
     }
     Ok(())
 }
@@ -132,7 +152,7 @@ pub(crate) fn project(
     root: usize,
     path: &str,
     result: &str,
-) -> Result<(String, Value, Value, Value), String> {
+) -> Result<(String, Value, Value, Value), ToolFailure> {
     let path = canonical_path(path)?;
     let before = review(workspace, root, &path, None)?;
     let after = review(workspace, root, &path, Some(result))?;
@@ -140,9 +160,10 @@ pub(crate) fn project(
     complete(&after, &path)?;
     let introduced = new_errors(&before, &after, false, None);
     if !introduced.is_empty() {
-        return Err(format!(
-            "The edit introduces project validation errors: {}",
-            introduced.len()
+        return Err(ToolFailure::refusal(
+            "new-project-findings",
+            "The edit introduces project validation errors.",
+            json!({"introduced": introduced}),
         ));
     }
     let project = json!({"filesRead":after["filesRead"],"includeDependencies":after["includeDependencies"],
@@ -168,63 +189,67 @@ pub(crate) fn receipt(
     payload["signature"] = json!(signed);
     payload.to_string()
 }
-pub(crate) fn undo(workspace: &Workspace, receipt: &str) -> Result<Value, String> {
+pub(crate) fn undo(workspace: &Workspace, receipt: &str) -> Result<Value, ToolFailure> {
     if !workspace.allow_write() {
         return Err("Workspace writes are disabled.".into());
     }
-    let mut value: Value =
-        serde_json::from_str(receipt).map_err(|_| "The undo receipt is invalid.".to_string())?;
+    let bad_receipt = || {
+        ToolFailure::refusal(
+            "invalid-receipt",
+            "The undo receipt is invalid or belongs to another server process.",
+            Value::Null,
+        )
+    };
+    let bad_patch =
+        || ToolFailure::refusal("invalid-undo", "The undo patch is invalid.", Value::Null);
+    let mut value: Value = serde_json::from_str(receipt).map_err(|_| bad_receipt())?;
     let provided = value["signature"].as_str().unwrap_or("").to_string();
     value
         .as_object_mut()
-        .ok_or("The undo receipt is invalid.")?
+        .ok_or_else(bad_receipt)?
         .remove("signature");
     let expected = signature(&value);
     if provided.len() != expected.len()
         || !constant_time_eq(provided.as_bytes(), expected.as_bytes())
     {
-        return Err("The undo receipt is invalid or belongs to another server process.".into());
+        return Err(bad_receipt());
     }
-    let root = value["rootIndex"].as_u64().ok_or("Invalid undo root")? as usize;
-    let path = value["path"].as_str().ok_or("Invalid undo path")?;
-    let expected_hash = value["expectedSha256"]
-        .as_str()
-        .ok_or("Invalid undo hash")?;
-    let original_hash = value["originalSha256"]
-        .as_str()
-        .ok_or("Invalid original hash")?;
+    let root = value["rootIndex"].as_u64().ok_or_else(bad_receipt)? as usize;
+    let path = value["path"].as_str().ok_or_else(bad_receipt)?;
+    let expected_hash = value["expectedSha256"].as_str().ok_or_else(bad_receipt)?;
+    let original_hash = value["originalSha256"].as_str().ok_or_else(bad_receipt)?;
     let current = workspace.read(root, path)?;
     if current["sha256"] != expected_hash {
-        return Err("The source changed after the edit.".into());
+        return Err(ToolFailure::refusal(
+            "stale-undo",
+            "The source changed after the edit.",
+            json!({"sha256": current["sha256"]}),
+        ));
     }
     let edits = value["undoPatch"]["edits"]
         .as_array()
-        .ok_or("The undo patch is invalid.")?;
+        .ok_or_else(bad_patch)?;
     if edits.len() != 1 {
-        return Err("The undo patch is invalid.".into());
+        return Err(bad_patch());
     }
-    let start = edits[0]["start"]
-        .as_u64()
-        .ok_or("The undo patch is invalid.")? as usize;
-    let end = edits[0]["end"]
-        .as_u64()
-        .ok_or("The undo patch is invalid.")? as usize;
-    let replacement = edits[0]["replacement"]
-        .as_str()
-        .ok_or("The undo patch is invalid.")?;
-    let source = current["content"]
-        .as_str()
-        .ok_or("The source changed after the edit.")?;
+    let start = edits[0]["start"].as_u64().ok_or_else(bad_patch)? as usize;
+    let end = edits[0]["end"].as_u64().ok_or_else(bad_patch)? as usize;
+    let replacement = edits[0]["replacement"].as_str().ok_or_else(bad_patch)?;
+    let source = current["content"].as_str().ok_or_else(bad_patch)?;
     if end < start
         || end > source.len()
         || !source.is_char_boundary(start)
         || !source.is_char_boundary(end)
     {
-        return Err("The undo patch is invalid.".into());
+        return Err(bad_patch());
     }
     let restored = format!("{}{}{}", &source[..start], replacement, &source[end..]);
     if sha256_text(&restored) != original_hash {
-        return Err("The undo patch does not restore the previewed source.".into());
+        return Err(ToolFailure::refusal(
+            "invalid-undo",
+            "The undo patch does not restore the previewed source.",
+            Value::Null,
+        ));
     }
     let before = review(workspace, root, path, None)?;
     let after = review(workspace, root, path, Some(&restored))?;
@@ -237,9 +262,13 @@ pub(crate) fn undo(workspace: &Workspace, receipt: &str) -> Result<Value, String
         Some(&value["originalProjectWarnings"]),
     );
     if !introduced.is_empty() {
-        return Err("Undo would introduce project errors.".into());
+        return Err(ToolFailure::refusal(
+            "undo-project-findings",
+            "Undo would introduce project errors.",
+            json!({"introduced": introduced}),
+        ));
     }
-    workspace.write(root, path, &restored, Some(expected_hash), false)
+    Ok(workspace.write(root, path, &restored, Some(expected_hash), false)?)
 }
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {

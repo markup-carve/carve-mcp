@@ -84,7 +84,7 @@ export class Workspace {
 
     const visit = async (directory: string, prefix: string, depth: number): Promise<void> => {
       const entries = (await readdir(directory, { withFileTypes: true }))
-        .sort((left, right) => left.name.localeCompare(right.name, 'en'));
+        .sort((left, right) => Buffer.compare(Buffer.from(left.name), Buffer.from(right.name)));
       for (const entry of entries) {
         if (entry.name.startsWith('.')) continue;
         const path = prefix ? `${prefix}/${entry.name}` : entry.name;
@@ -116,6 +116,16 @@ export class Workspace {
       if (message === error.message) throw error;
       throw new Error(message);
     }
+  }
+
+  /** Whether a readable document exists at `path`, scanned or not. */
+  async hasDocument(rootIndex: number, path: string): Promise<boolean> {
+    try {
+      const { root, target } = this.requested(rootIndex, path);
+      const canonical = await realpath(target);
+      this.resolvedRefusal(root, canonical);
+      return (await stat(canonical)).isFile();
+    } catch { return false; }
   }
 
   async read(rootIndex: number, path: string) {

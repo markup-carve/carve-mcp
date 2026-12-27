@@ -6,8 +6,7 @@ until `client.connect()` has resolved, and share that one promise between
 messages so concurrent first requests cannot create several sessions.
 
 ```ts
-import { Client } from '@modelcontextprotocol/client'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client/streamableHttp.js'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 
 let ready: Promise<Client> | undefined
 

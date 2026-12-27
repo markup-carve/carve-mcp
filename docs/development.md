@@ -76,9 +76,8 @@ For CI, run `carve-mcp-review --root docs --strict`. Use `--limit`,
 `--max-depth`, and repeatable `--exclude` paths to set the scan scope. The
 command prints JSON and exits 0 when valid, 1 when diagnostics or an incomplete
 scan make it invalid, and 2 for an argument or workspace error. The normal MCP
-review stays read-only and keeps include checks opt-in. Strict include review is
-currently available in the TypeScript server and this CLI; the Rust server
-rejects the unsupported `strict` argument.
+review stays read-only and keeps include checks opt-in with `strict`, in both
+servers.
 
 `carve_prepare_edit` reads and canonically formats a `.crv` or `.carve` file,
 then returns the proposed content, a source-preserving structured patch, a
@@ -119,8 +118,8 @@ the written and the resolved path: hidden paths, `node_modules`, `vendor`,
 so a FIFO cannot block the server. A code-block include (`@code`) may name a file
 of any extension, so `{{ src/server.js @region:start @code:js }}` renders the
 region as a code block; the hidden-path and dependency-directory refusals still
-apply to it. A source file that the same document also includes as Carve text
-stays literal in both directives. A containment root can only come from the server's own
+apply to it. Each directive resolves on its own: a source file named without
+`@code` stays literal even when another directive shows it as code. A containment root can only come from the server's own
 configuration, never from document text and never from the process working
 directory, so the two options are advertised only on a server that was started
 with a root.
@@ -129,14 +128,16 @@ with a root.
 document so a bare sibling resolves against its own directory rather than
 against the root.
 
-Results carry an `includes` report: `warnings`, `dependencies`, and
-`suppressedWarnings`. A dependency names a target expansion touched and says
-whether it resolved, so a client can watch an unresolved one and re-render when
-it appears. Every path in the report is relative to the root, as is `pos.file` on
-nodes `carve_parse` returns from an included file, and a warning
-never carries the resolver's own error text: a refused target, a missing one and
-one outside the root all report as `include-unresolved`, so the report cannot be
-used to probe the server's filesystem.
+Results of `carve_parse` and `carve_render` carry an `includes` report:
+`warnings`, `dependencies`, and `suppressedWarnings`. A dependency names a
+target expansion touched and says whether any directive read it, so a client can
+watch an unresolved one and re-render when it appears. Every path in the report
+is relative to the root, as is `pos.file` on nodes `carve_parse` returns from an
+included file, and a warning never carries the resolver's own error text: a
+refused target and one outside the root report `include-outside-root` whether or
+not the file exists, so the report cannot be used to probe the server's
+filesystem. A missing document reports `include-not-found`. `carve_render` also
+lists each of them as the render loss `include-unresolved`.
 
 `carve_lint` with a root also lints the content the includes pull in, as
 `carve lint --include-root` does. A finding inside an included file carries that
@@ -220,7 +221,7 @@ writes a workspace file; use the existing hash-guarded write flow separately.
 ASTs and operation payloads share the 1 MB limit, and a patch may contain at
 most 1,000 operations. Changes to an array's length replace that array rather
 than producing element-by-element operations. Returned ASTs omit source
-positions and use `srcByteLength: 0`; render the included canonical source when
+positions and have no `srcByteLength`; render the included canonical source when
 presenting the result to a writer.
 
 Generated patches include concise change explanations tied to their operation
@@ -261,8 +262,8 @@ outside it.
   "selector": { "kind": "id", "value": "pricing-note" } }
 ```
 
-The engine reports positions in Unicode code points; the tool converts them to
-UTF-8 bytes, the unit every source patch in this server uses.
+Engine offsets are UTF-8 bytes, the unit every source patch in this server uses.
+Columns count Unicode code points.
 
 ### Replacing one block's source
 
@@ -371,12 +372,6 @@ differ. Both directions are verified during apply so a successful preview is
 also safe to reverse.
 
 ## Native Rust server
-
-On the `main` branch the native server still links the Carve 0.1 engine
-(`carve-lang`), while the TypeScript server runs Carve 0.2. Its port to the
-carve-rs 0.2 API waits on markup-carve/carve-mcp#132, so
-`npm run test:rust-conformance` and `npm run check:rust-resources` report an
-expected skip that names each pending carve-rs call instead of comparing.
 
 The native server uses `carve-lang` directly and exposes the same document
 tools, prompts, structured results, authoring resources, and guarded workspace

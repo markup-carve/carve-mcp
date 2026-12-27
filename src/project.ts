@@ -5,7 +5,6 @@ import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import type { LintPlatform, Warning as LintWarning } from './engine.js';
 import { childEntries } from './ast-fields.js';
-import { stringOffsetOfByte } from '@markup-carve/carve';
 import { expandDocument } from './includes.js';
 import { lint, parse } from './tools.js';
 import { formatWorkspaceSource } from './edits.js';
@@ -59,10 +58,34 @@ function opaqueRanges(source: string): Array<[number, number]> {
   return ranges;
 }
 
-function lineColumn(source: string, offset: number) {
-  const before = source.slice(0, offset);
-  const lines = before.split('\n');
-  return { line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 };
+/** Line and column by string offset, without a new scan per lookup. */
+function lineColumns(source: string): (offset: number) => { line: number; column: number } {
+  const starts = [0];
+  for (let at = source.indexOf('\n'); at >= 0; at = source.indexOf('\n', at + 1)) starts.push(at + 1);
+  return (offset) => {
+    let low = 0;
+    let high = starts.length;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (starts[middle]! <= offset) low = middle; else high = middle;
+    }
+    return { line: low + 1, column: offset - starts[low]! + 1 };
+  };
+}
+
+/** String offsets by UTF-8 byte offset, without a new scan per lookup. */
+function stringOffsets(source: string): (byte: number) => number {
+  const offsets = new Uint32Array(Buffer.byteLength(source) + 1);
+  let byte = 0;
+  let unit = 0;
+  for (const character of source) {
+    const end = byte + Buffer.byteLength(character);
+    offsets.fill(unit, byte, end);
+    byte = end;
+    unit += character.length;
+  }
+  offsets[byte] = unit;
+  return (at) => offsets[Math.min(at, byte)]!;
 }
 
 type MarkdownNode = {
@@ -94,7 +117,9 @@ function headingText(nodes: MarkdownNode[]): string {
 }
 
 function documentLinks(path: string, source: string): Array<{ raw: string; line: number; column: number }> {
+  const lineColumn = lineColumns(source);
   if (CARVE_EXTENSIONS.has(extname(path).toLowerCase())) {
+    const stringOffset = stringOffsets(source);
     const links: Array<{ raw: string; line: number; column: number }> = [];
     const walk = (value: unknown): void => {
       if (Array.isArray(value)) { value.forEach(walk); return; }
@@ -103,12 +128,12 @@ function documentLinks(path: string, source: string): Array<{ raw: string; line:
       if (node.type === 'link' && typeof node.href === 'string') {
         const pos = node.pos as { startOffset?: number; endOffset?: number; startLine?: number; startColumn?: number } | undefined;
         // Positions are UTF-8 byte offsets in 0.2.
-        const start = stringOffsetOfByte(source, pos?.startOffset ?? 0);
-        const segment = source.slice(start, pos?.endOffset === undefined ? undefined : stringOffsetOfByte(source, pos.endOffset));
+        const start = stringOffset(pos?.startOffset ?? 0);
+        const segment = source.slice(start, pos?.endOffset === undefined ? undefined : stringOffset(pos.endOffset));
         const marker = node.key ? -1 : segment.indexOf('](');
         const hrefAt = marker < 0 ? -1 : segment.indexOf(node.href, marker + 2);
         const location = hrefAt < 0 ? { line: pos?.startLine ?? 1, column: pos?.startColumn ?? 1 }
-          : lineColumn(source, start + hrefAt);
+          : lineColumn(start + hrefAt);
         links.push({ raw: node.href, ...location });
       }
       for (const [, child] of childEntries(node)) walk(child);
@@ -121,14 +146,14 @@ function documentLinks(path: string, source: string): Array<{ raw: string; line:
     markdownWalk(source, (node, definitions) => {
       const raw = node.type === 'link' ? node.url
         : node.type === 'linkReference' ? definitions.get(node.identifier?.toLowerCase() ?? '') : undefined;
-      if (raw) links.push({ raw, ...lineColumn(source, node.position?.start.offset ?? 0) });
+      if (raw) links.push({ raw, ...lineColumn(node.position?.start.offset ?? 0) });
     });
     return links;
   }
   const opaque = opaqueRanges(source);
   return [...source.matchAll(LINK)].filter((match) => !match[0].startsWith('!')
     && !opaque.some(([start, end]) => (match.index ?? 0) >= start && (match.index ?? 0) < end))
-    .map((match) => ({ raw: match[1]!, ...lineColumn(source, (match.index ?? 0) + match[0].indexOf(match[1]!)) }));
+    .map((match) => ({ raw: match[1]!, ...lineColumn((match.index ?? 0) + match[0].indexOf(match[1]!)) }));
 }
 
 // Carve ids compare exactly (carve#2732). Markdown and Djot targets keep the
@@ -169,16 +194,19 @@ function anchorIdsFromTree(tree: unknown, fold: boolean): Set<string> {
 
 function localTarget(from: string, raw: string): { path: string; fragment?: string } | { invalid: string } | undefined {
   if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(raw)) return undefined;
-  const [encodedPath, encodedFragment] = raw.split('#', 2);
+  const hash = raw.indexOf('#');
+  const encodedPath = hash < 0 ? raw : raw.slice(0, hash);
+  const encodedFragment = hash < 0 ? undefined : raw.slice(hash + 1);
   if (!encodedPath) return undefined;
   let decodedPath: string;
   let fragment: string | undefined;
   try {
-    decodedPath = decodeURIComponent(encodedPath);
+    decodedPath = decodeURIComponent(encodedPath.split('?', 1)[0]!);
     fragment = encodedFragment === undefined ? undefined : decodeURIComponent(encodedFragment);
   } catch {
     return { invalid: 'The local link has malformed percent escapes.' };
   }
+  if (!decodedPath) return undefined;
   const path = posix.normalize(posix.join(dirname(from).replaceAll('\\', '/'), decodedPath));
   if (path === '..' || path.startsWith('../') || decodedPath.startsWith('/')) {
     return { invalid: 'The local link escapes the workspace root.' };
@@ -213,20 +241,6 @@ export async function reviewWorkspace(
     sources.set(path, replacement ?? read.content);
   }
 
-  const files = [];
-  const ruleCounts = new Map<string, number>();
-  let warningCount = 0;
-  for (const [path, source] of sources) {
-    if (!CARVE_EXTENSIONS.has(extname(path).toLowerCase())) continue;
-    const result = lint(source, options.platforms ?? []);
-    const warnings = result.warnings.map((warning: LintWarning) => ({
-      ...warning, resourceUri: `carve://lint-rules/${warning.rule}`,
-    }));
-    for (const warning of warnings) ruleCounts.set(warning.rule, (ruleCounts.get(warning.rule) ?? 0) + 1);
-    warningCount += warnings.length;
-    files.push({ path, valid: warnings.length === 0, warningCount: warnings.length, warnings });
-  }
-
   const projectWarnings: ProjectWarning[] = [...readWarnings];
   const includeDependencies: Array<{ path: string; dependency: string; resolved: boolean }> = [];
   const includeAdjustments: Array<{ path: string; rule: string; message: string; line: number; column: number }> = [];
@@ -234,13 +248,17 @@ export async function reviewWorkspace(
   let suppressedIncludeWarnings = false;
   const expandedAnchors = new Map<string, Set<string>>();
   const includeWarningKeys = new Set<string>();
+  const root = workspace.roots[rootIndex]!.real;
+  const replacements = new Map([...options.replacements ?? []].map(([path, content]) => [resolve(root, path), content]));
+  const allowedPaths = new Set(sources.keys());
+  const includeScopeOf = (path: string) => ({ rootIndex, root, sourcePath: path, allowedPaths, replacements });
+  const includeKey = (path: string, { file, line, column, rule }: { file?: string; line: number; column: number; rule: string }) =>
+    `${file ?? path}\u0000${line}\u0000${column}\u0000${rule}`;
   if (options.strict) {
-    const root = workspace.roots[rootIndex]!.real;
-    const replacements = new Map([...options.replacements ?? []].map(([path, content]) => [resolve(root, path), content]));
     for (const [path, source] of sources) {
       if (!CARVE_EXTENSIONS.has(extname(path).toLowerCase())) continue;
       let result;
-      try { result = expandDocument(source, [], { rootIndex, root, sourcePath: path, allowedPaths: new Set(sources.keys()), replacements }); }
+      try { result = expandDocument(source, [], includeScopeOf(path)); }
       catch (error) {
         projectWarnings.push(projectWarning('include-warning', { path, line: 1, column: 1,
           message: `Include validation failed: ${error instanceof Error ? error.message : String(error)}` }));
@@ -248,14 +266,15 @@ export async function reviewWorkspace(
       }
       expandedAnchors.set(path, anchorIdsFromTree(result.doc, false));
       for (const warning of result.includes.warnings) {
+        const key = includeKey(path, warning);
+        const reported = includeWarningKeys.has(key);
+        includeWarningKeys.add(key);
         if (['include-heading-clamp', 'include-id-rename', 'include-footnote-rename'].includes(warning.rule)) {
           includeAdjustments.push({ path: warning.file ?? path, rule: warning.rule, message: warning.message,
             line: warning.line, column: warning.column });
           continue;
         }
-        const key = `${warning.file ?? path}\u0000${warning.line}\u0000${warning.column}\u0000${warning.rule}`;
-        if (includeWarningKeys.has(key)) continue;
-        includeWarningKeys.add(key);
+        if (reported) continue;
         projectWarnings.push(projectWarning('include-warning', { path: warning.file ?? path, line: warning.line, column: warning.column,
           message: warning.rule === 'include-unresolved' || warning.rule === 'include-not-found'
             ? `${warning.rule}: ${warning.message} Check the path and review scope (depth, limit, exclusions).`
@@ -272,6 +291,37 @@ export async function reviewWorkspace(
       }
     }
   }
+  const files = [];
+  const ruleCounts = new Map<string, number>();
+  let warningCount = 0;
+  const linted: Array<{ path: string; warnings: ReturnType<typeof lint>['warnings'] }> = [];
+  for (const [path, source] of sources) {
+    if (!CARVE_EXTENSIONS.has(extname(path).toLowerCase())) continue;
+    const scope = expandedAnchors.has(path) ? includeScopeOf(path) : undefined;
+    linted.push({ path, warnings: lint(source, options.platforms ?? [], scope).warnings });
+  }
+  const reporters = new Map<string, Set<string>>();
+  for (const { path, warnings } of linted) for (const warning of warnings) {
+    const key = includeKey(path, warning);
+    reporters.set(key, (reporters.get(key) ?? new Set()).add(path));
+  }
+  const includedBy = new Map<string, Set<string>>();
+  for (const { path, dependency } of includeDependencies) includedBy.set(path, (includedBy.get(path) ?? new Set()).add(dependency));
+  // The innermost document that reports a finding lists it; two files that include each other settle it by path.
+  const listedDeeper = (path: string, warning: { file?: string; line: number; column: number; rule: string }) => {
+    const others = reporters.get(includeKey(path, warning))!;
+    return warning.file !== undefined && [...includedBy.get(path) ?? []].some((inner) => inner !== path && others.has(inner)
+      && (inner === warning.file || !includedBy.get(inner)?.has(path) || inner < path));
+  };
+  for (const { path, warnings: found } of linted) {
+    const warnings = found.filter((warning) => !includeWarningKeys.has(includeKey(path, warning)) && !listedDeeper(path, warning)).map((warning: LintWarning) => ({
+      ...warning, resourceUri: `carve://lint-rules/${warning.rule}`,
+    }));
+    for (const warning of warnings) ruleCounts.set(warning.rule, (ruleCounts.get(warning.rule) ?? 0) + 1);
+    warningCount += warnings.length;
+    files.push({ path, valid: warnings.length === 0, warningCount: warnings.length, warnings });
+  }
+
   if (options.strict && (listed.truncated || sizeTruncated)) projectWarnings.push(projectWarning('incomplete-scan', { path: '', line: 1, column: 1,
     message: 'Workspace review stopped at a file or byte limit.' }));
   const anchors = new Map<string, Set<string>>();
@@ -294,6 +344,7 @@ export async function reviewWorkspace(
       if (!DOCUMENT_EXTENSIONS.has(extname(target.path).toLowerCase())) continue;
       const location = { line: link.line, column: link.column };
       if (!discovered.has(target.path)) {
+        if (await workspace.hasDocument(rootIndex, target.path)) continue;
         projectWarnings.push(projectWarning('missing-local-file', { path, target: link.raw, ...location,
           message: `Local link target does not exist in this workspace review: ${target.path}` }));
       } else if (options.checkAnchors !== false && target.fragment && anchors.has(target.path) && !anchors.get(target.path)?.has(foldsAnchors(target.path) ? target.fragment.toLowerCase() : target.fragment)) {

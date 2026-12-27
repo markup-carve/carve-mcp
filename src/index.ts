@@ -54,7 +54,8 @@ if (http) {
   process.once('SIGTERM', close);
 } else {
 const server = await createServer(workspace, observe, toolProfile);
-const transport = new StdioServerTransport(process.stdin.pipe(parseErrorFilter(process.stdout)), process.stdout);
+const input = process.stdin.pipe(parseErrorFilter(process.stdout));
+const transport = new StdioServerTransport(input, process.stdout);
 transport.onerror = (error) => {
   console.error(`carve-mcp transport error: ${error.message}`);
   process.exitCode = 1;
@@ -62,6 +63,9 @@ transport.onerror = (error) => {
 await server.connect(transport);
 
 function shutdown(): void {
+  // A client that keeps its pipe open would otherwise keep the process alive.
+  process.stdin.unpipe(input);
+  process.stdin.destroy();
   void server.close().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`carve-mcp shutdown error: ${message}`);

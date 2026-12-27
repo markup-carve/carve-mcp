@@ -24,7 +24,7 @@ The `main` branch runs the Carve 0.2 engine (`@markup-carve/carve` from carve-js
   HTML and Markdown, and `profile` accepts `full`, `article`, `comment`, or
   `minimal`. `smartTypography` is a boolean in 0.2.
 - `carve_check_targets` compares publishing compatibility across HTML, Markdown, plain text, ANSI, GitHub, WordPress, and PDF-stage profiles. A target whose writer the engine does not register reports `unavailable`.
-- `carve_parse` returns the resolved, position-aware 2.0 tree; `positions: false` leaves out source positions. Positions count UTF-8 bytes.
+- `carve_parse` returns the resolved, position-aware 3.0 tree; `positions: false` leaves out source positions. Positions count UTF-8 bytes.
 - `carve_create_ast_patch` compares two interchange ASTs and returns a
   position-independent patch.
 - `carve_apply_ast_patch` validates and previews a patch as both an AST and

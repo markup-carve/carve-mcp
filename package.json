@@ -24,6 +24,7 @@
     "check:engine-current": "node scripts/check-engine-current.mjs",
     "test:rust-conformance": "npm run build && cargo build --locked --manifest-path rust/Cargo.toml && node scripts/rust-conformance.mjs",
     "test:workflow": "npm run build && node scripts/writer-workflow.mjs",
+    "pretest": "npm run build",
     "test": "vitest run",
     "test:watch": "vitest"
   },

@@ -23,7 +23,7 @@ import {
   type RenderOptions,
 } from '@markup-carve/carve';
 import { autolink, citations, imgFence, semanticSpan, tabs, wikilinks, type CitationsOptions, type ExtensionBundle } from '@markup-carve/carve/extensions';
-import { registerExports } from '@markup-carve/carve/export';
+import { CarveExportError, registerExports } from '@markup-carve/carve/export';
 import { importDocument as importForeign } from '@markup-carve/carve/import';
 import { upgrade as upgradeV2, type UpgradeResult as UpgradeOutcome } from '@markup-carve/carve/upgrade';
 
@@ -37,7 +37,7 @@ export const SPEC_VERSION = '0.2';
 export const LINT_PLATFORMS = ['github'] as const;
 export type LintPlatform = typeof LINT_PLATFORMS[number];
 export type { Diagnostic, DocumentNode, HeadingIds };
-export { CarveRenderError, stringOffsetOfByte };
+export { AST_VERSION, CarveExportError, CarveRenderError, stringOffsetOfByte };
 
 export interface Warning {
   rule: string;
@@ -59,6 +59,8 @@ export function lineColumn(text: string, offset: number): { line: number; column
   for (let index = 0; index < offset && index < text.length; index++) {
     if (text[index] === '\n') { line++; lineStart = index + 1; }
   }
+  // C2-T-019: a leading BOM takes no column.
+  if (lineStart === 0 && offset > 0 && text.startsWith('\uFEFF')) lineStart = 1;
   return { line, column: Array.from(text.slice(lineStart, offset)).length + 1 };
 }
 
@@ -118,7 +120,7 @@ export function writerAvailable(target: RegistryTarget): boolean {
   return writers.has(REGISTRY_TARGETS[target]);
 }
 
-export function writeTarget(target: RegistryTarget, document: DocumentNode, options: { strictLosses?: boolean; smartTypography?: boolean; headingShift?: number; profile?: RenderOptions['profile'] } = {}) {
+export function writeTarget(target: RegistryTarget, document: DocumentNode, options: { strictLosses?: boolean; smartTypography?: boolean; headingShift?: number; profile?: RenderOptions['profile']; maxLosses?: number } = {}) {
   const name = REGISTRY_TARGETS[target];
   if (!writers.has(name)) {
     throw new Error(`The ${name} writer is not available yet in Carve 0.2; the engine reserves the target and registers the writer once it is ported.`);

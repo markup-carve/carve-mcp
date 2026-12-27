@@ -81,7 +81,20 @@ try {
     ['carve_reference_graph',{rootIndex:0}],['carve_prepare_edit',{rootIndex:0,path:'index.crv'}],
     ['carve_prepare_workspace_edits',{rootIndex:0}],
     ['carve_write_file',{rootIndex:0,path:'new.crv',content:'= New\n',dryRun:true}],
-    ['carve_reviewed_edit',{rootIndex:0,path:'docs/guide.crv',selector:{kind:'node-type',value:'paragraph'},text:'Rewritten.'}],
+    ['carve_reviewed_edit',{rootIndex:0,path:'docs/guide.crv',selector:{kind:'node-type',value:'paragraph'},text:'Rewritten.'}],    ['carve_get_block',{source:'{#x}\nHello\n',selector:{kind:'id',value:'x'}}],
+    ['carve_replace_source',{source:'{#cafe}\r\n= Café\r\n',selector:{kind:'id',value:'cafe'},text:'= Tea',includeSource:true}],
+    ['carve_replace_source',{source:'a\n\nX',selector:{kind:'ast-path',value:'/children/0'},text:'😀',includeSource:true}],
+    ['carve_replace_source',{source:'Hi\n',selector:{kind:'node-type',value:'paragraph'},text:'= Heading'}],
+    ['carve_import',{source:'[b]bold[/b] [i]é[/i]',format:'bbcode'}],
+    ...['html','markdown'].map(target=>['carve_render',{source:'= Hi\n',target,headingShift:2}]),
+    ...['html','markdown'].map(target=>['carve_render',{source:'= Hi\n',target,profile:'minimal'}]),
+    ['carve_render',{source:'{#a}\n= Hi',target:'markdown',sanitizeUrls:false,maxRenderLosses:0}],
+    ['carve_render',{source:'{{ gone.crv }}',target:'html',includeRootIndex:0}],
+    ['carve_render',{source:'``` img\n<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>\n```\n',target:'html',extensions:['imgFence']}],
+    ...['numbered','author-date'].map(citationMode=>['carve_render',{source:':cite[doe]\n\n::: bibliography\n:: doe\nDoe, J. (2020). Book.\n:::\n',target:'html',extensions:['citations'],citationMode}]),
+    ['carve_lint',{source:'= 🐜\r\n\r\n{{ docs/summary-warning.crv }}\r\n',includeRootIndex:0,sourcePath:'index.crv'}],
+    ['carve_review_workspace',{rootIndex:0,strict:true}],
+    ['carve_reviewed_edit',{rootIndex:0,path:'docs/guide.crv',selector:{kind:'node-type',value:'paragraph'},text:'[Hi][ref]\n\n[ref]: gone.md'}],
   ];
   let failures=0;
   for(const [name,args] of cases){

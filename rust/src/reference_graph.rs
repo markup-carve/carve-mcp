@@ -1,13 +1,10 @@
 //! Host-side reference index for Carve 0.2 workspace trees.
 use crate::{
     server::{MAX_SOURCE_BYTES, ast_nodes},
-    workspace::Workspace,
+    workspace::{LocalTarget, Workspace, folds_anchors, local_target, percent_decode},
 };
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeSet, HashSet},
-    path::Path,
-};
+use std::collections::{BTreeSet, HashSet};
 
 fn field<'a>(node: &'a Value, name: &str) -> Option<&'a str> {
     node.get(name).and_then(Value::as_str)
@@ -18,47 +15,27 @@ fn location(path: &str, node: &Value) -> Value {
         "start":node.pointer("/pos/startOffset").and_then(Value::as_u64).unwrap_or(0),
         "end":node.pointer("/pos/endOffset").and_then(Value::as_u64).unwrap_or(0)})
 }
+/// The document and id a destination names, `None` for an external or invalid
+/// one. A destination of `#id` alone stays in the document.
 fn target(from: &str, href: &str) -> Option<(String, Option<String>)> {
-    let lower = href.to_ascii_lowercase();
-    if href.starts_with('/')
-        || href.starts_with("//")
-        || lower.split(':').next().is_some_and(|prefix| {
-            !prefix.is_empty()
-                && lower.contains(':')
-                && prefix
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c.is_ascii_alphabetic())
-                && prefix
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "+.-".contains(c))
-        })
-    {
-        return None;
+    let (path, id) = href.split_once('#').unwrap_or((href, ""));
+    if path.split('?').next() == Some("") {
+        let id = href.contains('#').then(|| percent_decode(id));
+        return match id {
+            Some(id) => Some((from.to_owned(), Some(id?))),
+            None => Some((from.to_owned(), None)),
+        };
     }
-    let (raw, id) = href
-        .split_once('#')
-        .map_or((href, None), |(raw, id)| (raw, Some(id.to_string())));
-    if raw.is_empty() {
-        return Some((from.to_string(), id));
+    match local_target(from, href) {
+        LocalTarget::Document { path, fragment } => Some((path, fragment)),
+        LocalTarget::Elsewhere | LocalTarget::Invalid(_) => None,
     }
-    let mut components = Vec::new();
-    for part in Path::new(from)
-        .parent()
-        .unwrap_or(Path::new(""))
-        .iter()
-        .chain(Path::new(raw).iter())
-    {
-        let part = part.to_string_lossy();
-        match part.as_ref() {
-            "." | "" => {}
-            ".." => {
-                components.pop()?;
-            }
-            _ => components.push(part.to_string()),
-        }
-    }
-    Some((components.join("/"), id))
+}
+/// Whether a destination leaves the workspace on purpose.
+fn external(href: &str) -> bool {
+    href.split('?').next().is_some_and(|path| !path.is_empty())
+        && !href.starts_with('#')
+        && local_target("", href) == LocalTarget::Elsewhere
 }
 fn key(kind: &str, path: &str, id: &str) -> String {
     format!("{kind}\0{path}\0{id}")
@@ -88,17 +65,13 @@ pub(crate) fn build(
         .collect();
     let file_set: HashSet<_> = files.iter().cloned().collect();
     let mut parsed = BTreeSet::new();
+    let mut anchors = HashSet::new();
     let mut definitions = Vec::new();
     let mut references = Vec::new();
     let mut errors = Vec::new();
     let mut total_bytes = 0usize;
     let mut size_truncated = false;
-    for path in files.iter().filter(|path| {
-        matches!(
-            Path::new(path).extension().and_then(|v| v.to_str()),
-            Some("crv" | "carve")
-        )
-    }) {
+    for path in files.iter().filter(|path| !folds_anchors(path)) {
         let read = match workspace.read(root_index, path) {
             Ok(read) => read,
             Err(error) => {
@@ -126,6 +99,13 @@ pub(crate) fn build(
                 continue;
             };
             let at = location(path, &node);
+            if let Some(id) = node
+                .pointer("/attrs/id")
+                .and_then(Value::as_str)
+                .or_else(|| field(&node, "generatedId"))
+            {
+                anchors.insert(key("anchor", path, id));
+            }
             let add_definition = match kind {
                 "heading" => node
                     .pointer("/attrs/id")
@@ -153,9 +133,13 @@ pub(crate) fn build(
                                 Some(id.to_string()),
                             )
                         }),
-                    "footnote_ref" => field(&node, "key").map(|id| {
+                    "footnote_ref" | "abbreviation" => field(&node, "key").map(|id| {
                         (
-                            "footnote",
+                            if kind == "abbreviation" {
+                                "abbreviation"
+                            } else {
+                                "footnote"
+                            },
                             id.to_string(),
                             path.to_string(),
                             Some(id.to_string()),
@@ -207,31 +191,23 @@ pub(crate) fn build(
         let kind = row["kind"].as_str().unwrap().to_string();
         let id = row["id"].as_str().unwrap().to_string();
         let path = row["targetPath"].as_str().unwrap().to_string();
+        let source = row["path"].as_str().unwrap_or_default().to_owned();
         let target_id = row["targetId"].as_str().unwrap_or(&id).to_string();
         let resolved: Option<bool> = match kind.as_str() {
-            "heading" | "footnote" => Some(keys.contains(&key(&kind, &path, &target_id))),
-            "link" => {
-                if target(&path, &id).is_none() {
-                    Some(true)
-                } else if !file_set.contains(&path) {
-                    Some(false)
-                } else if row.get("targetId").is_none() {
-                    Some(true)
-                } else if matches!(
-                    Path::new(&path).extension().and_then(|v| v.to_str()),
-                    Some("crv" | "carve")
-                ) && parsed.contains(&path)
-                {
-                    Some(keys.contains(&key("heading", &path, &target_id)))
-                } else {
-                    None
-                }
+            "heading" | "footnote" | "abbreviation" => {
+                Some(keys.contains(&key(&kind, &path, &target_id)))
             }
-            "image" => {
-                if target(&path, &id).is_none() {
-                    Some(true)
-                } else {
-                    None
+            "link" | "image" if external(&id) => Some(true),
+            "link" if target(&source, &id).is_none() => Some(false),
+            "link" => {
+                let has_id = row.get("targetId").is_some_and(|id| id != "");
+                match file_set.contains(&path) || workspace.has_document(root_index, &path) {
+                    false => Some(false),
+                    true if !has_id => Some(true),
+                    true if parsed.contains(&path) => {
+                        Some(anchors.contains(&key("anchor", &path, &target_id)))
+                    }
+                    true => None,
                 }
             }
             _ => None,

@@ -46,7 +46,7 @@ impl<'a> SourceOffsets<'a> {
         Self { source }
     }
 
-    pub(crate) fn code_points(&self) -> usize {
+    pub(crate) fn end(&self) -> usize {
         self.source.len()
     }
 
@@ -80,6 +80,41 @@ fn position(node: &Map<String, Value>) -> Option<SourceRange> {
     })
 }
 
+/// Where the content of a node starts, when a child has a position.
+fn first_child_offset(node: &Map<String, Value>) -> Option<u64> {
+    node.get("children")?
+        .as_array()?
+        .iter()
+        .find_map(|child| position(child.as_object()?))
+        .map(|range| range.start)
+}
+
+fn is_brace_line(line: &str) -> bool {
+    let line = line.trim_matches(['>', ' ', '\t', '\r', '\n']);
+    line.starts_with('{') && line.ends_with('}')
+}
+
+/// The range of a node without its own attribute lines, which the engine
+/// counts into it: a replacement of the block keeps them.
+pub(crate) fn own_range(node: &Map<String, Value>, source: &str) -> Option<SourceRange> {
+    let mut range = position(node)?;
+    if node.get("attrs").is_none() {
+        return Some(range);
+    }
+    let content = first_child_offset(node).unwrap_or(u64::MAX);
+    let mut rest = source.get(range.start as usize..range.end as usize)?;
+    while let Some(line) = rest.split_inclusive('\n').next()
+        && line.len() < rest.len()
+        && range.start + line.len() as u64 <= content
+        && is_brace_line(line)
+    {
+        range.start += line.len() as u64;
+        range.start_line += 1;
+        rest = &rest[line.len()..];
+    }
+    Some(range)
+}
+
 fn parent_array<'a>(ast: &'a Value, path: &str) -> Option<&'a Vec<Value>> {
     let separator = path.rfind('/')?;
     let part = &path[separator + 1..];
@@ -105,8 +140,9 @@ pub(crate) fn node_range(
     path: &str,
     node: &Map<String, Value>,
     scope: BlockScope,
+    source: &str,
 ) -> Result<SourceRange, String> {
-    let own = position(node).ok_or_else(|| {
+    let own = own_range(node, source).ok_or_else(|| {
         format!(
             "The selected {} has no source position.",
             node.get("type").and_then(Value::as_str).unwrap_or_default()
@@ -171,7 +207,7 @@ pub(crate) fn get_blocks(
         .collect::<Vec<_>>();
     let mut blocks = Vec::new();
     for (path, node) in selected.iter().take(MAX_AST_SELECTOR_MATCHES) {
-        let range = node_range(&ast, path, node, scope)?;
+        let range = node_range(&ast, path, node, scope, source)?;
         let mut block = json!({
             "path": path,
             "type": node.get("type").and_then(Value::as_str).unwrap_or_default(),
@@ -191,7 +227,7 @@ pub(crate) fn get_blocks(
     }
     let output = json!({
         "sha256": sha256.map_or_else(|| sha256_text(source), str::to_owned),
-        "sourceBytes": offsets.byte(offsets.code_points() as u64)?,
+        "sourceBytes": offsets.byte(offsets.end() as u64)?,
         "matchCount": selected.len(),
         "blocks": blocks,
         "truncated": selected.len() > MAX_AST_SELECTOR_MATCHES,

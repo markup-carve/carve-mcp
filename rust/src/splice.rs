@@ -1,24 +1,15 @@
 use serde_json::{Value, json};
 
 use crate::blocks::{
-    BlockScope, SourceOffsets, node_range, positioned_ast, sha256_text, validate_selector,
+    BlockScope, SourceOffsets, node_range, own_range, positioned_ast, sha256_text,
+    validate_selector,
 };
+use crate::engine2::IncludeScope;
+use crate::failure::ToolFailure;
 use crate::server::{
-    AstSelectorInput, MAX_SOURCE_BYTES, ast_identity, ast_nodes, lint_values, selector_matches,
+    AstSelectorInput, MAX_SOURCE_BYTES, ast_identity, ast_nodes, lint_scoped, selector_matches,
     utf16_offset,
 };
-
-/// A plain error, or a refusal whose details the caller can act on.
-pub(crate) enum EditFailure {
-    Error(String),
-    Refusal(String, Value),
-}
-
-impl From<String> for EditFailure {
-    fn from(message: String) -> Self {
-        Self::Error(message)
-    }
-}
 
 pub(crate) struct Replacement {
     pub output: Value,
@@ -73,7 +64,10 @@ fn compare_findings(
     let slot = |finding: &Value, end: u64, shift: i64| {
         let rule = finding["rule"].as_str().unwrap_or_default();
         let (from, to) = (number(finding, "start"), number(finding, "end"));
-        if to <= start {
+        // An included file keeps its own offsets, whatever moved in this one.
+        if let Some(file) = finding.get("file").and_then(Value::as_str) {
+            format!("file:{file}:{rule}:{from}:{to}")
+        } else if to <= start {
             format!("out:{rule}:{from}:{to}")
         } else if from >= end {
             format!("out:{rule}:{}:{}", from as i64 + shift, to as i64 + shift)
@@ -157,7 +151,7 @@ fn check_surroundings(
     range: (u64, u64),
     delta: i64,
     trailing_space: i64,
-) -> Result<(), EditFailure> {
+) -> Result<(), ToolFailure> {
     let (start, end) = range;
     let after = positioned(after);
     let found = after
@@ -210,12 +204,13 @@ fn check_surroundings(
             ))
         };
         if !present {
-            return Err(EditFailure::Refusal(
+            return Err(ToolFailure::refusal(
+                "surroundings-changed",
                 format!(
                     "The replacement changes how the rest of the document parses: the {} on line {} would not survive.",
                     node.kind, node.line
                 ),
-                json!({"reason": "surroundings-changed", "nodeType": node.kind, "line": node.line}),
+                json!({"nodeType": node.kind, "line": node.line}),
             ));
         }
     }
@@ -229,12 +224,85 @@ pub(crate) struct ReplaceRequest<'a> {
     pub expected_sha256: Option<&'a str>,
     pub sha256: &'a str,
     pub include_source: bool,
+    /// Resolves the includes of the source, as a lint of the file would.
+    pub includes: Option<&'a IncludeScope>,
+}
+
+fn items(value: Option<&Value>) -> &[Value] {
+    value
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// The alignment and header state of every table cell, by its start. A cell
+/// without its own alignment takes that of its column (C2-A-089).
+fn cell_states(ast: &Value) -> std::collections::BTreeMap<u64, Value> {
+    let mut states = std::collections::BTreeMap::new();
+    for (_, table) in ast_nodes(ast) {
+        if table.get("type").and_then(Value::as_str) != Some("table") {
+            continue;
+        }
+        let columns = items(table.get("columns"));
+        for row in items(table.get("children"))
+            .iter()
+            .flat_map(|group| items(group.get("children")))
+        {
+            for (index, cell) in items(row.get("children")).iter().enumerate() {
+                let Some(start) = cell.pointer("/pos/startOffset").and_then(Value::as_u64) else {
+                    continue;
+                };
+                let effective = |own: &str, resolved: &str| {
+                    cell.get(own)
+                        .or_else(|| columns.get(index)?.get(resolved))
+                        .cloned()
+                };
+                states.insert(
+                    start,
+                    json!([
+                        cell["header"],
+                        effective("align", "resolvedAlign"),
+                        effective("valign", "resolvedValign")
+                    ]),
+                );
+            }
+        }
+    }
+    states
+}
+
+/// Columns have no source position, so `check_surroundings` cannot see a cell
+/// that realigns the other cells of its column.
+fn check_cells(
+    before: &Value,
+    after: &Value,
+    (start, end): (u64, u64),
+    delta: i64,
+) -> Result<(), ToolFailure> {
+    let after = cell_states(after);
+    for (at, state) in cell_states(before) {
+        if at == start || (at > start && at < end) {
+            continue;
+        }
+        let shifted = at as i64 + if at >= end { delta } else { 0 };
+        if after
+            .get(&(shifted as u64))
+            .is_some_and(|other| *other != state)
+        {
+            return Err(ToolFailure::refusal(
+                "surroundings-changed",
+                "The replacement changes how the rest of the document parses: it realigns a whole table column.",
+                json!({"nodeType": "table"}),
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn replace_source(
     source: &str,
     request: ReplaceRequest<'_>,
-) -> Result<Replacement, EditFailure> {
+) -> Result<Replacement, ToolFailure> {
     let text = request.text;
     if text.len() > MAX_SOURCE_BYTES {
         return Err(format!("Replacement text exceeds the {MAX_SOURCE_BYTES}-byte limit.").into());
@@ -243,9 +311,10 @@ pub(crate) fn replace_source(
         .expected_sha256
         .is_some_and(|expected| expected != request.sha256)
     {
-        return Err(EditFailure::Refusal(
-            "The source changed since it was read; expectedSha256 does not match.".into(),
-            json!({"reason": "stale-source", "sha256": request.sha256}),
+        return Err(ToolFailure::refusal(
+            "stale-source",
+            "The source changed since it was read; expectedSha256 does not match.",
+            json!({"sha256": request.sha256}),
         ));
     }
     let ast = positioned_ast(source)?;
@@ -265,7 +334,7 @@ pub(crate) fn replace_source(
         .into());
     }
     let (path, node) = &selected[0];
-    let range = node_range(&ast, path, node, request.scope)?;
+    let range = node_range(&ast, path, node, request.scope, source)?;
     let offsets = SourceOffsets::new(source);
     let start = offsets.byte(range.start)?;
     let end = offsets.byte(range.end)?;
@@ -297,39 +366,37 @@ pub(crate) fn replace_source(
         .and_then(|value| value.get("type"))
         .and_then(Value::as_str);
     let replaced_start = replaced
-        .and_then(|value| value.get("pos"))
-        .and_then(|pos| pos.get("startOffset"))
-        .and_then(Value::as_u64);
+        .and_then(Value::as_object)
+        .and_then(|node| own_range(node, &result))
+        .map(|range| range.start);
     if replaced_type != Some(kind) || replaced_start != Some(range.start) {
         let actual = if replaced_start == Some(range.start) {
             replaced_type.map_or(Value::Null, |value| json!(value))
         } else {
             Value::Null
         };
-        return Err(EditFailure::Refusal(
+        return Err(ToolFailure::refusal(
+            "node-kind-changed",
             format!("The replacement no longer parses as the selected {kind}."),
-            json!({"reason": "node-kind-changed", "expected": kind, "actual": actual}),
+            json!({"expected": kind, "actual": actual}),
         ));
     }
-    let text_points = text.chars().count() as i64;
-    let trailing_space = text_points
-        - text
-            .trim_end_matches([' ', '\t', '\r', '\n'])
-            .chars()
-            .count() as i64;
+    let delta = text.len() as i64 - (range.end - range.start) as i64;
+    let trailing_space = text.len() - text.trim_end_matches([' ', '\t', '\r', '\n']).len();
     check_surroundings(
         &ast,
         &after,
         path,
         (range.start, range.end),
-        text_points - (range.end - range.start) as i64,
-        trailing_space,
+        delta,
+        trailing_space as i64,
     )?;
+    check_cells(&ast, &after, (range.start, range.end), delta)?;
 
     let unit_start = utf16_offset(source, start) as u64;
     let (introduced, resolved) = compare_findings(
-        lint_values(source, &[]),
-        lint_values(&result, &[]),
+        lint_scoped(source, &[], request.includes, false)?,
+        lint_scoped(&result, &[], request.includes, false)?,
         unit_start,
         utf16_offset(source, end) as u64,
         unit_start + text.encode_utf16().count() as u64,
@@ -338,17 +405,20 @@ pub(crate) fn replace_source(
         let listed = introduced
             .iter()
             .map(|finding| {
+                let file = finding.get("file").and_then(Value::as_str);
                 format!(
-                    "{} (line {})",
+                    "{} ({}line {})",
                     finding["rule"].as_str().unwrap_or_default(),
+                    file.map_or_else(String::new, |file| format!("{file} ")),
                     number(finding, "line")
                 )
             })
             .collect::<Vec<_>>()
             .join(", ");
-        return Err(EditFailure::Refusal(
+        return Err(ToolFailure::refusal(
+            "new-lint-findings",
             format!("The replacement introduces lint findings: {listed}."),
-            json!({"reason": "new-lint-findings", "introduced": introduced}),
+            json!({"introduced": introduced}),
         ));
     }
 

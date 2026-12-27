@@ -22,10 +22,11 @@ Open [`article.md`](article.md), then ask:
 > Convert this Markdown document to Carve. Preserve its meaning and list any
 > content that could not be represented exactly.
 
-For Markdown from a particular editor, mention the flavor features it uses:
+`carve_import` has no switches for editor-specific Markdown. Name such features so
+they are converted by hand:
 
-> This Markdown uses `==highlight==`, inline footnotes, and fenced divs. Enable
-> those dialect features during migration.
+> This Markdown uses `==highlight==`, inline footnotes, and fenced divs. Import it
+> as GFM, then find each of these in the result and write it as Carve.
 
 ## Check text before publishing on GitHub
 

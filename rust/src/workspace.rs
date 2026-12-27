@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -10,7 +11,11 @@ use regex::Regex;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::server::{AST_CHILD_FIELDS, MAX_SOURCE_BYTES, lint_values};
+use crate::{
+    engine2::{IncludeScope, RenderSettings},
+    server::{MAX_SOURCE_BYTES, ast_nodes, lint_scoped},
+    tree_walk::child_entries,
+};
 
 const EXTENSIONS: &[&str] = &[
     "crv", "carve", "md", "markdown", "txt", "html", "htm", "djot",
@@ -37,6 +42,18 @@ pub struct ReviewConfiguration {
     pub check_anchors: Option<bool>,
 }
 
+/// What a workspace review reads and checks.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Scan {
+    pub max_depth: usize,
+    pub limit: usize,
+    pub github: bool,
+    pub check_links: bool,
+    pub check_anchors: bool,
+    /// Also resolves includes, and fails an incomplete scan.
+    pub strict: bool,
+}
+
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -47,7 +64,7 @@ fn include_project_warning(path: &str, line: u64, column: u64, message: String) 
         "message":message,"path":path,"line":line,"column":column})
 }
 
-fn relative_string(path: &Path) -> String {
+pub(crate) fn relative_string(path: &Path) -> String {
     path.components()
         .map(|part| part.as_os_str().to_string_lossy())
         .collect::<Vec<_>>()
@@ -165,17 +182,21 @@ impl Workspace {
         }
     }
 
-    pub fn include_scope(
+    pub(crate) fn include_scope(
         &self,
         root_index: usize,
         source_path: Option<&str>,
-    ) -> Result<(PathBuf, Option<String>), String> {
+    ) -> Result<IncludeScope, String> {
         let root = self.roots.get(root_index).ok_or_else(|| {
             format!("Unknown root index {root_index}. Configure a root when starting carve-mcp.")
         })?;
         let source_path = source_path
             .map(|value| {
-                let path = Path::new(value);
+                if value.is_empty() {
+                    return Err("sourcePath must not be empty.".to_owned());
+                }
+                let value = value.replace('\\', "/");
+                let path = Path::new(&value);
                 if path.is_absolute()
                     || path.components().any(|part| {
                         matches!(
@@ -189,7 +210,17 @@ impl Workspace {
                 Ok(relative_string(path))
             })
             .transpose()?;
-        Ok((root.0.clone(), source_path))
+        Ok(IncludeScope::new(root_index, root.0.clone(), source_path))
+    }
+
+    /// Whether a readable document exists at `path`, scanned or not.
+    pub(crate) fn has_document(&self, root_index: usize, path: &str) -> bool {
+        self.requested(root_index, path)
+            .is_ok_and(|(root, requested)| {
+                fs::canonicalize(requested).is_ok_and(|canonical| {
+                    Self::check_resolved(root, &canonical).is_ok() && canonical.is_file()
+                })
+            })
     }
 
     pub fn read(&self, root_index: usize, path: &str) -> Result<Value, String> {
@@ -219,8 +250,12 @@ impl Workspace {
         let root = self.roots.get(root_index).ok_or_else(|| {
             format!("Unknown root index {root_index}. Configure a root when starting carve-mcp.")
         })?;
-        let max_depth = max_depth.min(25);
-        let limit = limit.clamp(1, 2_000);
+        if max_depth > 25 {
+            return Err("maxDepth must be an integer from 0 to 25.".into());
+        }
+        if !(1..=2_000).contains(&limit) {
+            return Err("limit must be an integer from 1 to 2000.".into());
+        }
         let mut files = Vec::new();
         let mut truncated = false;
         fn visit(
@@ -236,7 +271,13 @@ impl Workspace {
                 .map_err(|error| error.to_string())?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|error| error.to_string())?;
-            entries.sort_by_key(|entry| entry.file_name());
+            // Byte order of UTF-8 is code point order; the slash places a
+            // directory where its files stand in the sorted full paths.
+            entries.sort_by_cached_key(|entry| {
+                let directory = entry.file_type().is_ok_and(|kind| kind.is_dir());
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if directory { name + "/" } else { name }
+            });
             for entry in entries {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name.starts_with('.') {
@@ -371,38 +412,24 @@ impl Workspace {
         )
     }
 
-    pub fn review(
-        &self,
-        root_index: usize,
-        max_depth: usize,
-        limit: usize,
-        github: bool,
-        check_links: bool,
-        check_anchors: bool,
-    ) -> Result<Value, String> {
-        self.review_with_replacement(
-            root_index,
-            max_depth,
-            limit,
-            github,
-            check_links,
-            check_anchors,
-            None,
-            false,
-        )
+    pub(crate) fn review(&self, root_index: usize, scan: Scan) -> Result<Value, String> {
+        self.review_with_replacement(root_index, scan, None)
     }
 
     pub(crate) fn review_with_replacement(
         &self,
         root_index: usize,
-        max_depth: usize,
-        limit: usize,
-        github: bool,
-        check_links: bool,
-        check_anchors: bool,
+        scan: Scan,
         replacement: Option<(&str, &str)>,
-        strict: bool,
     ) -> Result<Value, String> {
+        let Scan {
+            max_depth,
+            limit,
+            github,
+            check_links,
+            check_anchors,
+            strict,
+        } = scan;
         let listing = self.list(root_index, max_depth, limit)?;
         let paths = listing["files"].as_array().expect("files array");
         let discovered = paths
@@ -423,72 +450,39 @@ impl Workspace {
                     continue;
                 }
             };
-            let bytes = read["bytes"].as_u64().unwrap() as usize;
+            let source = replacement.filter(|(name, _)| *name == path).map_or_else(
+                || read["content"].as_str().unwrap_or_default(),
+                |(_, value)| value,
+            );
+            let bytes = source.len();
             if total_bytes + bytes > 25_000_000 {
                 size_truncated = true;
                 break;
             }
             total_bytes += bytes;
-            sources.insert(
-                path.to_owned(),
-                replacement.filter(|(name, _)| *name == path).map_or_else(
-                    || read["content"].as_str().unwrap().to_owned(),
-                    |(_, value)| value.to_owned(),
-                ),
-            );
-        }
-        let mut files = Vec::new();
-        let mut counts = BTreeMap::<String, usize>::new();
-        let mut warning_count = 0;
-        for (path, source) in &sources {
-            if !matches!(
-                Path::new(path).extension().and_then(|v| v.to_str()),
-                Some("crv" | "carve")
-            ) {
-                continue;
-            }
-            let platforms = if github {
-                vec![crate::server::LintPlatform::Github]
-            } else {
-                vec![]
-            };
-            let warnings = lint_values(source, &platforms);
-            for warning in &warnings {
-                if let Some(rule) = warning["rule"].as_str() {
-                    *counts.entry(rule.into()).or_default() += 1;
-                }
-            }
-            warning_count += warnings.len();
-            files.push(json!({"path": path, "valid": warnings.is_empty(), "warningCount": warnings.len(), "warnings": warnings}));
+            sources.insert(path.to_owned(), source.to_owned());
         }
         let mut include_dependencies = Vec::new();
         let mut include_adjustments = Vec::new();
         let mut unresolved_include = false;
         let mut suppressed_include_warnings = false;
         let mut expanded_anchors = BTreeMap::<String, BTreeSet<String>>::new();
+        let mut include_findings = BTreeSet::new();
+        let mut scope = self.include_scope(root_index, None)?;
+        scope.allowed = Some(Arc::new(sources.keys().cloned().collect()));
+        // Includes see the contents this review read, not a later state on disk.
+        let sources = Arc::new(sources);
+        scope.replacements = sources.clone();
         if strict {
-            let root = &self.roots[root_index].0;
-            let allowed = sources.keys().cloned().collect::<BTreeSet<_>>();
-            let replacements = replacement
-                .map(|(path, source)| BTreeMap::from([(path.to_owned(), source.to_owned())]))
-                .unwrap_or_default();
-            let mut warning_keys = BTreeSet::new();
-            for (path, source) in &sources {
-                if !matches!(
-                    Path::new(path).extension().and_then(|v| v.to_str()),
-                    Some("crv" | "carve")
-                ) {
+            for (path, source) in sources.as_ref() {
+                if folds_anchors(path) {
                     continue;
                 }
-                let included = match crate::engine2::parse_included_with(
+                scope.source_path = Some(path.clone());
+                let included = match crate::engine2::parse_included(
                     source,
-                    root,
-                    root_index,
-                    Some(path),
-                    &[],
-                    &json!({}),
-                    Some(allowed.clone()),
-                    replacements.clone(),
+                    &scope,
+                    &RenderSettings::default(),
                 ) {
                     Ok(included) => included,
                     Err(error) => {
@@ -508,7 +502,7 @@ impl Workspace {
                 });
                 if let Ok(tree) = crate::server::json_value(&encoded) {
                     let mut ids = BTreeSet::new();
-                    collect_anchor_ids(&tree, &mut ids, false);
+                    collect_anchor_ids(&tree, &mut ids, true);
                     expanded_anchors.insert(path.clone(), ids);
                 }
                 for warning in included.report["warnings"].as_array().into_iter().flatten() {
@@ -517,6 +511,7 @@ impl Workspace {
                     let line = warning["line"].as_u64().unwrap_or(1);
                     let column = warning["column"].as_u64().unwrap_or(1);
                     let message = warning["message"].as_str().unwrap_or("");
+                    let new = include_findings.insert(finding_key(path, warning));
                     if matches!(
                         rule,
                         "include-heading-clamp" | "include-id-rename" | "include-footnote-rename"
@@ -524,7 +519,7 @@ impl Workspace {
                         include_adjustments.push(json!({"path":file,"rule":rule,"message":message,"line":line,"column":column}));
                         continue;
                     }
-                    if !warning_keys.insert(format!("{file}\0{line}\0{column}\0{rule}")) {
+                    if !new {
                         continue;
                     }
                     let message = if matches!(rule, "include-unresolved" | "include-not-found") {
@@ -561,6 +556,54 @@ impl Workspace {
                 }
             }
         }
+        let mut files = Vec::new();
+        let mut counts = BTreeMap::<String, usize>::new();
+        let mut warning_count = 0;
+        let platforms = if github {
+            vec![crate::server::LintPlatform::Github]
+        } else {
+            vec![]
+        };
+        let mut linted = Vec::new();
+        for (path, source) in sources.as_ref() {
+            if folds_anchors(path) {
+                continue;
+            }
+            let scoped = expanded_anchors.contains_key(path).then(|| {
+                let mut scope = scope.clone();
+                scope.source_path = Some(path.clone());
+                scope
+            });
+            linted.push((
+                path,
+                lint_scoped(source, &platforms, scoped.as_ref(), false)?,
+            ));
+        }
+        let mut reporters = BTreeMap::<String, BTreeSet<&str>>::new();
+        for (path, warnings) in &linted {
+            for warning in warnings {
+                reporters
+                    .entry(finding_key(path, warning))
+                    .or_default()
+                    .insert(path);
+            }
+        }
+        let includes = included_documents(&include_dependencies);
+        for (path, warnings) in &linted {
+            let mut warnings = warnings.clone();
+            warnings.retain(|warning| {
+                let key = finding_key(path, warning);
+                !include_findings.contains(&key)
+                    && !listed_deeper(path, warning, &includes, &reporters[&key])
+            });
+            for warning in &warnings {
+                if let Some(rule) = warning["rule"].as_str() {
+                    *counts.entry(rule.into()).or_default() += 1;
+                }
+            }
+            warning_count += warnings.len();
+            files.push(json!({"path": path, "valid": warnings.is_empty(), "warningCount": warnings.len(), "warnings": warnings}));
+        }
         if strict && (listing["truncated"] == true || size_truncated) {
             project_warnings.push(json!({"rule":"incomplete-scan","code":"CARVE_PROJECT_INCOMPLETE_SCAN",
                 "severity":"error","suggestion":"Increase the review limit or reduce the workspace scope.",
@@ -568,7 +611,7 @@ impl Workspace {
         }
         let mut anchors = BTreeMap::<String, BTreeSet<String>>::new();
         if check_links && check_anchors {
-            for (path, source) in &sources {
+            for (path, source) in sources.as_ref() {
                 if !matches!(
                     Path::new(path).extension().and_then(|value| value.to_str()),
                     Some("crv" | "carve" | "md" | "markdown" | "djot")
@@ -589,86 +632,55 @@ impl Workspace {
                 anchors.insert(path.clone(), ids);
             }
         }
-        let link = Regex::new(r#"!?\[[^\]\n]*\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)"#).unwrap();
-        let scheme = Regex::new(r"^[A-Za-z][A-Za-z0-9+.-]*:").unwrap();
-        for (path, source) in &sources {
-            if !check_links {
-                break;
-            }
-            let opaque = opaque_ranges(source);
-            for capture in link.captures_iter(source) {
-                let capture_start = capture.get(0).unwrap().start();
-                if opaque
-                    .iter()
-                    .any(|(start, end)| capture_start >= *start && capture_start < *end)
-                {
-                    continue;
-                }
-                if capture.get(0).unwrap().as_str().starts_with('!') {
-                    continue;
-                }
-                let raw = &capture[1];
-                if raw.starts_with('#')
-                    || raw.starts_with('/')
-                    || raw.contains('%')
-                    || scheme.is_match(raw)
-                {
-                    continue;
-                }
-                let mut target_parts = raw.splitn(2, '#');
-                let target_part = target_parts.next().unwrap();
-                let fragment = target_parts.next();
-                let parent = Path::new(path).parent().unwrap_or(Path::new(""));
-                let target = parent.join(target_part);
-                if target
-                    .components()
-                    .any(|part| matches!(part, Component::ParentDir))
-                    && !rooted_normalize(&target).is_some()
-                {
-                    continue;
-                }
-                let Some(target) = rooted_normalize(&target) else {
-                    continue;
-                };
-                if !supported(&target) {
-                    continue;
-                }
-                let normalized = relative_string(&target);
-                if !discovered.contains(&normalized) {
-                    let start = capture.get(1).unwrap().start();
-                    let before = &source[..start];
-                    let line_no = before.matches('\n').count() + 1;
-                    let column = before
-                        .rsplit('\n')
-                        .next()
-                        .unwrap_or("")
-                        .encode_utf16()
-                        .count()
-                        + 1;
-                    project_warnings.push(json!({"rule":"missing-local-file","code":"CARVE_PROJECT_MISSING_FILE","severity":"error","suggestion":"Fix the destination or add the missing document.","message":format!("Local link target does not exist in this workspace review: {normalized}"),"path":path,"target":raw,"line":line_no,"column":column}));
-                } else if check_anchors
-                    && let Some(fragment) = fragment
-                    && anchors.contains_key(&normalized)
-                    && !anchors.get(&normalized).is_some_and(|ids| {
-                        if folds_anchors(&normalized) {
-                            ids.contains(&fragment.to_lowercase())
-                        } else {
-                            ids.contains(fragment)
+        for (path, source) in sources.iter().filter(|_| check_links) {
+            for link in document_links(path, source)? {
+                let broken = match local_target(path, &link.raw) {
+                    LocalTarget::Elsewhere => continue,
+                    LocalTarget::Invalid(message) => (
+                        "invalid-local-target",
+                        "CARVE_PROJECT_INVALID_TARGET",
+                        "Fix the local link destination before publishing.",
+                        message.to_owned(),
+                    ),
+                    LocalTarget::Document { path: target, .. } if !discovered.contains(&target) => {
+                        if !supported(Path::new(&target)) || self.has_document(root_index, &target)
+                        {
+                            continue;
                         }
-                    })
-                {
-                    let start = capture.get(1).unwrap().start();
-                    let before = &source[..start];
-                    let line_no = before.matches('\n').count() + 1;
-                    let column = before
-                        .rsplit('\n')
-                        .next()
-                        .unwrap_or("")
-                        .encode_utf16()
-                        .count()
-                        + 1;
-                    project_warnings.push(json!({"rule":"broken-local-anchor","code":"CARVE_PROJECT_BROKEN_ANCHOR","severity":"error","suggestion":"Update the fragment to match an ID in the destination document.","message":format!("Local link anchor does not exist in {normalized}: #{fragment}"),"path":path,"target":raw,"line":line_no,"column":column}));
-                }
+                        (
+                            "missing-local-file",
+                            "CARVE_PROJECT_MISSING_FILE",
+                            "Fix the destination or add the missing document.",
+                            format!(
+                                "Local link target does not exist in this workspace review: {target}"
+                            ),
+                        )
+                    }
+                    LocalTarget::Document {
+                        path: target,
+                        fragment: Some(fragment),
+                    } if check_anchors && !fragment.is_empty() => {
+                        let id = if folds_anchors(&target) {
+                            fragment.to_lowercase()
+                        } else {
+                            fragment.clone()
+                        };
+                        if anchors.get(&target).is_none_or(|ids| ids.contains(&id)) {
+                            continue;
+                        }
+                        (
+                            "broken-local-anchor",
+                            "CARVE_PROJECT_BROKEN_ANCHOR",
+                            "Update the fragment to match an ID in the destination document.",
+                            format!("Local link anchor does not exist in {target}: #{fragment}"),
+                        )
+                    }
+                    LocalTarget::Document { .. } => continue,
+                };
+                let (rule, code, suggestion, message) = broken;
+                project_warnings.push(json!({"rule":rule,"code":code,"severity":"error",
+                    "suggestion":suggestion,"message":message,"path":path,"target":link.raw,
+                    "line":link.line,"column":link.column}));
             }
         }
         project_warnings.sort_by(|left, right| {
@@ -685,7 +697,7 @@ impl Workspace {
         }
         let mut automatic_paths = Vec::new();
         let mut loss_paths = Vec::new();
-        for (path, source) in &sources {
+        for (path, source) in sources.as_ref() {
             if !matches!(
                 Path::new(path)
                     .extension()
@@ -780,7 +792,7 @@ impl Workspace {
 
 /// Carve ids compare exactly (carve#2732). Markdown and Djot targets keep the
 /// fold: their anchors follow their own renderer's slug rule, not Carve's.
-fn folds_anchors(path: &str) -> bool {
+pub(crate) fn folds_anchors(path: &str) -> bool {
     !Path::new(path)
         .extension()
         .and_then(|value| value.to_str())
@@ -810,19 +822,218 @@ fn collect_anchor_ids(value: &Value, ids: &mut BTreeSet<String>, all: bool) {
             ids.insert(id.to_owned());
         }
     }
-    for field in AST_CHILD_FIELDS {
-        if let Some(child) = record.get(field) {
-            if field == "slots" {
-                if let Some(slots) = child.as_object() {
-                    for values in slots.values() {
-                        collect_anchor_ids(values, ids, all);
-                    }
-                }
-            } else {
-                collect_anchor_ids(child, ids, all);
-            }
+    for (_, child) in child_entries(record) {
+        collect_anchor_ids(child, ids, all);
+    }
+}
+
+/// The documents each document includes, directly or through another.
+fn included_documents(dependencies: &[Value]) -> BTreeMap<&str, BTreeSet<&str>> {
+    let mut includes = BTreeMap::<&str, BTreeSet<&str>>::new();
+    for row in dependencies {
+        if let (Some(path), Some(inner)) = (row["path"].as_str(), row["dependency"].as_str()) {
+            includes.entry(path).or_default().insert(inner);
         }
     }
+    includes
+}
+
+/// Whether a document that `path` includes lists the inherited finding. Two
+/// files that include each other settle it by path.
+fn listed_deeper(
+    path: &str,
+    finding: &Value,
+    includes: &BTreeMap<&str, BTreeSet<&str>>,
+    reporters: &BTreeSet<&str>,
+) -> bool {
+    let Some(file) = finding.get("file").and_then(Value::as_str) else {
+        return false;
+    };
+    includes.get(path).into_iter().flatten().any(|&inner| {
+        let mutual = includes
+            .get(inner)
+            .is_some_and(|documents| documents.contains(path));
+        inner != path && reporters.contains(inner) && (inner == file || !mutual || inner < path)
+    })
+}
+
+/// Where a finding stands: in its own file, or in the document at `path`.
+fn finding_key(path: &str, finding: &Value) -> String {
+    let path = finding["file"].as_str().unwrap_or(path);
+    format!(
+        "{path}\0{}\0{}\0{}",
+        finding["line"], finding["column"], finding["rule"]
+    )
+}
+
+struct DocumentLink {
+    raw: String,
+    line: usize,
+    column: usize,
+}
+
+/// The links of a document: from the parsed tree of a Carve file, by their
+/// spelling in any other format, which this server has no positioned parser for.
+fn document_links(path: &str, source: &str) -> Result<Vec<DocumentLink>, String> {
+    if folds_anchors(path) {
+        return Ok(spelled_links(source));
+    }
+    let tree = crate::engine2::parse(source, true)?;
+    let lines = Lines::new(source);
+    Ok(ast_nodes(&tree)
+        .into_iter()
+        .filter(|(_, node)| node["type"] == "link")
+        .filter_map(|(_, node)| {
+            let raw = node.get("href")?.as_str()?.to_owned();
+            let pos = node.get("pos");
+            let number = |key: &str| pos.and_then(|pos| pos.get(key)).and_then(Value::as_u64);
+            let start = number("startOffset").unwrap_or(0) as usize;
+            let end = number("endOffset").map_or(source.len(), |end| end as usize);
+            // A reference link has its destination elsewhere.
+            let destination = source
+                .get(start..end)
+                .filter(|_| !node.contains_key("key"))
+                .and_then(|text| {
+                    let marker = text.find("](")? + 2;
+                    Some(start + marker + text[marker..].find(&raw)?)
+                });
+            let (line, column) = destination.map_or_else(
+                || {
+                    (
+                        number("startLine").unwrap_or(1) as usize,
+                        number("startColumn").unwrap_or(1) as usize,
+                    )
+                },
+                |at| lines.at(at),
+            );
+            Some(DocumentLink { raw, line, column })
+        })
+        .collect())
+}
+
+fn spelled_links(source: &str) -> Vec<DocumentLink> {
+    let link = Regex::new(r#"!?\[[^\]\n]*\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)"#).unwrap();
+    let opaque = opaque_ranges(source);
+    let lines = Lines::new(source);
+    link.captures_iter(source)
+        .filter_map(|capture| Some((capture.get(0)?, capture.get(1)?)))
+        .filter(|(whole, _)| {
+            !whole.as_str().starts_with('!')
+                && !opaque
+                    .iter()
+                    .any(|(start, end)| whole.start() >= *start && whole.start() < *end)
+        })
+        .map(|(_, target)| {
+            let (line, column) = lines.at(target.start());
+            DocumentLink {
+                raw: target.as_str().to_owned(),
+                line,
+                column,
+            }
+        })
+        .collect()
+}
+
+/// Line and UTF-16 column by byte offset, without a new scan per lookup.
+struct Lines {
+    starts: Vec<usize>,
+    /// UTF-16 units before each byte.
+    units: Vec<u32>,
+}
+
+impl Lines {
+    fn new(source: &str) -> Self {
+        let mut starts = vec![0];
+        let mut units = Vec::with_capacity(source.len() + 1);
+        let mut unit = 0;
+        for (at, character) in source.char_indices() {
+            units.extend(std::iter::repeat_n(unit, character.len_utf8()));
+            unit += character.len_utf16() as u32;
+            if character == '\n' {
+                starts.push(at + 1);
+            }
+        }
+        units.push(unit);
+        Self { starts, units }
+    }
+
+    fn at(&self, offset: usize) -> (usize, usize) {
+        let line = self.starts.partition_point(|start| *start <= offset);
+        let column = self.units[offset] - self.units[self.starts[line - 1]] + 1;
+        (line, column as usize)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LocalTarget {
+    /// Not a relative link to another document.
+    Elsewhere,
+    Invalid(&'static str),
+    Document {
+        path: String,
+        fragment: Option<String>,
+    },
+}
+
+/// The document below the root that a link destination names. The query does
+/// not name a file, so it is dropped before the path is decoded.
+pub(crate) fn local_target(from: &str, raw: &str) -> LocalTarget {
+    let scheme = raw.split_once(':').is_some_and(|(name, _)| {
+        name.starts_with(|first: char| first.is_ascii_alphabetic())
+            && name
+                .chars()
+                .all(|part| part.is_ascii_alphanumeric() || "+.-".contains(part))
+    });
+    if scheme || raw.starts_with('/') {
+        return LocalTarget::Elsewhere;
+    }
+    let (path, fragment) = raw
+        .split_once('#')
+        .map_or((raw, None), |(path, fragment)| (path, Some(fragment)));
+    let path = path.split('?').next().unwrap_or_default();
+    if path.is_empty() {
+        return LocalTarget::Elsewhere;
+    }
+    let fragment = fragment.map(percent_decode);
+    let (Some(path), Some(fragment)) = (
+        percent_decode(path),
+        fragment.map_or(Some(None), |id| id.map(Some)),
+    ) else {
+        return LocalTarget::Invalid("The local link has malformed percent escapes.");
+    };
+    if path.is_empty() {
+        return LocalTarget::Elsewhere;
+    }
+    let parent = Path::new(from).parent().unwrap_or(Path::new(""));
+    let absolute = path.starts_with('/');
+    match rooted_normalize(&parent.join(path)).filter(|_| !absolute) {
+        Some(path) => LocalTarget::Document {
+            path: relative_string(&path),
+            fragment,
+        },
+        None => LocalTarget::Invalid("The local link escapes the workspace root."),
+    }
+}
+
+/// `None` for a malformed escape or escapes that are not UTF-8.
+pub(crate) fn percent_decode(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let digits = text.get(index + 1..index + 3)?;
+            if !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+                return None;
+            }
+            decoded.push(u8::from_str_radix(digits, 16).ok()?);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).ok()
 }
 
 fn opaque_ranges(source: &str) -> Vec<(usize, usize)> {
@@ -856,7 +1067,7 @@ fn opaque_ranges(source: &str) -> Vec<(usize, usize)> {
     ranges
 }
 
-fn rooted_normalize(path: &Path) -> Option<PathBuf> {
+pub(crate) fn rooted_normalize(path: &Path) -> Option<PathBuf> {
     let mut result = PathBuf::new();
     for component in path.components() {
         match component {
@@ -877,6 +1088,17 @@ fn rooted_normalize(path: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn scan(check: bool) -> Scan {
+        Scan {
+            max_depth: 10,
+            limit: 500,
+            github: false,
+            check_links: check,
+            check_anchors: check,
+            strict: false,
+        }
+    }
 
     // The test-only 0.1 crate shares the package name, so select the runtime version.
     #[test]
@@ -934,11 +1156,11 @@ mod tests {
             workspace.list(0, 10, 500).unwrap()["files"],
             json!(["docs/guide.crv", "index.crv", "notes.txt"])
         );
-        let review = workspace.review(0, 10, 500, false, true, true).unwrap();
+        let review = workspace.review(0, scan(true)).unwrap();
         assert_eq!(review["filesChecked"], 2);
         assert_eq!(review["projectWarnings"][0]["rule"], "missing-local-file");
         assert_eq!(review["projectWarnings"][1]["rule"], "unreadable-document");
-        let lint_only = workspace.review(0, 10, 500, false, false, false).unwrap();
+        let lint_only = workspace.review(0, scan(false)).unwrap();
         assert!(
             lint_only["files"]
                 .as_array()
@@ -1011,7 +1233,7 @@ mod tests {
             ReviewConfiguration::default(),
         )
         .unwrap();
-        let review = workspace.review(0, 10, 500, false, true, true).unwrap();
+        let review = workspace.review(0, scan(true)).unwrap();
         let broken: Vec<&str> = review["projectWarnings"]
             .as_array()
             .unwrap()
@@ -1039,7 +1261,7 @@ mod tests {
             ReviewConfiguration::default(),
         )
         .unwrap();
-        let review = workspace.review(0, 10, 500, false, true, true).unwrap();
+        let review = workspace.review(0, scan(true)).unwrap();
         let broken: Vec<&str> = review["projectWarnings"]
             .as_array()
             .unwrap()

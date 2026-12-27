@@ -20,9 +20,11 @@ use std::collections::BTreeMap;
 
 use crate::{
     blocks::{BlockScope, get_blocks, sha256_text},
-    engine2::RuleSwitch,
+    engine2::{IncludeScope, LossReport, RenderSettings, RuleSwitch},
+    failure::ToolFailure,
     resources,
-    splice::{EditFailure, ReplaceRequest, replace_source},
+    splice::{ReplaceRequest, replace_source},
+    tree_walk::{child_entries, pointer},
     workspace::Workspace,
 };
 
@@ -30,28 +32,6 @@ pub(crate) const MAX_SOURCE_BYTES: usize = 1_000_000;
 const MAX_AST_PATCH_OPERATIONS: usize = 1_000;
 pub(crate) const MAX_AST_SELECTOR_MATCHES: usize = 100;
 const MAX_SEMANTIC_EDIT_STEPS: usize = 100;
-// The node-bearing fields of the Carve 2.0 tree, in reading order.
-// `slots` holds a named map whose values are lists of nodes.
-pub(crate) const AST_CHILD_FIELDS: [&str; 13] = [
-    "title",
-    "base",
-    "annotation",
-    "prefix",
-    "children",
-    "suffix",
-    "short",
-    "longDescription",
-    "pairs",
-    "columns",
-    "caption",
-    "fallback",
-    "slots",
-];
-
-fn pointer(path: &str, part: &str) -> String {
-    format!("{path}/{}", part.replace('~', "~0").replace('/', "~1"))
-}
-
 fn node_text(value: &Value) -> String {
     fn append(output: &mut String, value: &str) {
         let remaining = 121usize.saturating_sub(output.chars().count());
@@ -78,18 +58,8 @@ fn node_text(value: &Value) -> String {
         {
             append(output, value);
         }
-        for field in AST_CHILD_FIELDS {
-            if let Some(child) = record.get(field) {
-                if field == "slots" {
-                    if let Some(slots) = child.as_object() {
-                        for values in slots.values() {
-                            visit(values, output);
-                        }
-                    }
-                } else {
-                    visit(child, output);
-                }
-            }
+        for (_, child) in child_entries(record) {
+            visit(child, output);
         }
     }
     let mut output = String::new();
@@ -158,18 +128,8 @@ pub(crate) fn ast_nodes(value: &Value) -> Vec<(String, &serde_json::Map<String, 
         if record.get("type").and_then(Value::as_str).is_some() {
             nodes.push((path.clone(), record));
         }
-        for key in AST_CHILD_FIELDS {
-            if let Some(child) = record.get(key) {
-                if key == "slots" {
-                    if let Some(slots) = child.as_object() {
-                        for (name, values) in slots {
-                            visit(values, pointer(&pointer(&path, key), name), nodes);
-                        }
-                    }
-                } else {
-                    visit(child, pointer(&path, key), nodes);
-                }
-            }
+        for (below, child) in child_entries(record) {
+            visit(child, format!("{path}{below}"), nodes);
         }
     }
     let mut nodes = Vec::new();
@@ -284,20 +244,10 @@ fn apply_semantic_ast_edit(
                             .into(),
                     );
                 }
-                let old_id = node_identity(node).map(str::to_string);
-                let unchanged = node
-                    .get("children")
-                    .map(|children| node_text(children) == text)
-                    .unwrap_or(false);
                 node.insert(
                     "children".into(),
                     Value::Array(vec![json!({"type": "text", "value": text})]),
                 );
-                if selected_type == "heading" && !unchanged {
-                    if let Some(id) = old_id {
-                        node.entry("attrs").or_insert_with(|| json!({}))["id"] = json!(id);
-                    }
-                }
             }
             SemanticAstEditKind::RenameHeadingId => {
                 let attrs = node
@@ -441,22 +391,162 @@ fn validate_semantic_edit_shape(edit: &SemanticAstEditInput) -> Result<(), Strin
 fn semantic_edit_notices(
     node: &serde_json::Map<String, Value>,
     edit: &SemanticAstEditInput,
+    keeps_id: bool,
 ) -> Vec<String> {
     if !matches!(edit.kind, SemanticAstEditKind::ReplaceText) {
         return Vec::new();
     }
     let node_type = node.get("type").and_then(Value::as_str).unwrap_or("node");
-    let formatting = format!("replace-text replaces inline formatting inside the {node_type}.");
-    node_identity(node)
+    let preserved = node_identity(node)
+        .filter(|_| keeps_id)
         .map(|identity| human_text(identity, 80))
         .filter(|identity| !identity.is_empty())
-        .map(|identity| {
-            vec![
-                format!("Preserved heading ID “{identity}”."),
-                formatting.clone(),
-            ]
+        .map(|identity| format!("Preserved heading ID “{identity}”."));
+    preserved
+        .into_iter()
+        .chain([format!(
+            "replace-text replaces inline formatting inside the {node_type}."
+        )])
+        .collect()
+}
+
+/// Refuses a plan after which a definition is gone that something still uses.
+fn check_definitions_remain(before: &Value, after: &Value) -> Result<(), ToolFailure> {
+    for (namespace, definition, label) in [
+        ("footnote", "footnote", "footnote"),
+        ("link", "link_reference_definition", "link definition"),
+    ] {
+        let keys = |tree: &Value, defined: bool| -> std::collections::BTreeSet<String> {
+            ast_nodes(tree)
+                .into_iter()
+                .filter(|(_, node)| {
+                    node.get("namespace").and_then(Value::as_str) == Some(namespace)
+                        && (node["type"] == definition) == defined
+                })
+                .filter_map(|(_, node)| node.get("key")?.as_str().map(str::to_owned))
+                .collect()
+        };
+        let kept = keys(after, true);
+        let used = keys(after, false);
+        if let Some(key) = keys(before, true)
+            .into_iter()
+            .find(|key| !kept.contains(key) && used.contains(key))
+        {
+            return Err(ToolFailure::refusal(
+                "referenced-definition",
+                format!(
+                    "Cannot delete {label} “{}” while references remain.",
+                    human_text(&key, 80)
+                ),
+                json!({"definition": label, "key": key}),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A heading whose text a plan replaces, and the id it had before.
+struct RetitledHeading {
+    step: usize,
+    id: String,
+    /// Its place among the headings of the edited tree.
+    place: usize,
+}
+
+/// Marks the retitled headings with a host id, so they can be found again
+/// after structural steps moved them.
+fn mark_heading(tree: &mut Value, path: &str, step: usize) {
+    if let Some(node) = tree.pointer_mut(path) {
+        node["id"] = json!(format!("carve-mcp-heading-{step}"));
+    }
+}
+
+fn unmark_headings(tree: &mut Value, ids: &[(usize, String)]) -> Vec<RetitledHeading> {
+    let mut found = Vec::new();
+    for (place, (path, node)) in headings(tree).enumerate() {
+        for (step, id) in ids {
+            if node.get("id").and_then(Value::as_str)
+                == Some(format!("carve-mcp-heading-{step}").as_str())
+            {
+                let heading = RetitledHeading {
+                    step: *step,
+                    id: id.clone(),
+                    place,
+                };
+                found.push((path.clone(), heading));
+            }
+        }
+    }
+    found
+        .into_iter()
+        .map(|(path, heading)| {
+            if let Some(node) = tree.pointer_mut(&path).and_then(Value::as_object_mut) {
+                node.remove("id");
+            }
+            heading
         })
-        .unwrap_or_else(|| vec![formatting])
+        .collect()
+}
+
+fn headings(
+    tree: &Value,
+) -> impl Iterator<Item = (String, &serde_json::Map<String, Value>)> + use<'_> {
+    ast_nodes(tree)
+        .into_iter()
+        .filter(|(_, node)| node["type"] == "heading")
+}
+
+/// Writes the edited tree. A retitled heading whose id the engine now derives
+/// differently gets its old id spelled out, so links to it keep working.
+fn write_keeping_ids(
+    after: &mut Value,
+    retitled: &[RetitledHeading],
+) -> Result<(String, Value), String> {
+    loop {
+        let tree = crate::ast_patch2::without_positions(after);
+        let bytes = tree.to_string().len();
+        if bytes > MAX_SOURCE_BYTES {
+            return Err(format!(
+                "Edited AST is {bytes} bytes; the limit is {MAX_SOURCE_BYTES} bytes."
+            ));
+        }
+        let written = crate::engine2::write(tree, "carve", json!({}))?;
+        let source = written["output"]
+            .as_str()
+            .ok_or("Carve writer returned no source")?
+            .to_owned();
+        let parsed = crate::engine2::parse(&source, false)?;
+        let lost: Vec<_> = {
+            let places: Vec<_> = headings(after).collect();
+            retitled
+                .iter()
+                .filter(|heading| !keeps_heading_id(&parsed, places.len(), heading))
+                .filter_map(|heading| Some((places.get(heading.place)?, &heading.id)))
+                .filter(|((_, node), _)| attrs_id(node).is_none())
+                .map(|((path, _), id)| (path.clone(), id.clone()))
+                .collect()
+        };
+        if lost.is_empty() {
+            return Ok((source, parsed));
+        }
+        for (path, id) in lost {
+            if let Some(node) = after.pointer_mut(&path).and_then(Value::as_object_mut) {
+                node.entry("attrs").or_insert_with(|| json!({}))["id"] = json!(id);
+            }
+        }
+    }
+}
+
+fn keeps_heading_id(parsed: &Value, expected: usize, heading: &RetitledHeading) -> bool {
+    let places: Vec<_> = headings(parsed).collect();
+    places.len() == expected
+        && places
+            .get(heading.place)
+            .is_some_and(|(_, node)| node_identity(node) == Some(&heading.id))
+}
+
+fn attrs_id(node: &serde_json::Map<String, Value>) -> Option<&str> {
+    node.get("attrs")?.get("id")?.as_str()
 }
 
 fn semantic_edit_is_structural(edit: &SemanticAstEditInput) -> bool {
@@ -523,57 +613,6 @@ fn validate_no_new_heading_id_collisions(before: &Value, after: &Value) -> Resul
         }
     }
     Ok(())
-}
-
-fn semantic_ast(value: &Value, strip_metadata: bool) -> Value {
-    match value {
-        Value::Array(values) => Value::Array(
-            values
-                .iter()
-                .map(|value| semantic_ast(value, strip_metadata))
-                .collect(),
-        ),
-        Value::Object(record) => Value::Object(
-            record
-                .iter()
-                .filter(|(key, _)| {
-                    !strip_metadata || (key.as_str() != "pos" && key.as_str() != "srcByteLength")
-                })
-                .map(|(key, value)| {
-                    (
-                        key.clone(),
-                        semantic_ast(value, strip_metadata && key != "keyValues"),
-                    )
-                })
-                .collect(),
-        ),
-        _ => value.clone(),
-    }
-}
-
-fn semantic_ast_equal(left: &Value, right: &Value) -> bool {
-    match (left, right) {
-        (Value::Array(left), Value::Array(right)) => {
-            left.len() == right.len()
-                && left
-                    .iter()
-                    .zip(right)
-                    .all(|(left, right)| semantic_ast_equal(left, right))
-        }
-        (Value::Object(left), Value::Object(right)) => {
-            let relevant = |key: &&String| key.as_str() != "pos" && key.as_str() != "srcByteLength";
-            left.keys().filter(relevant).count() == right.keys().filter(relevant).count()
-                && left
-                    .iter()
-                    .filter(|(key, _)| relevant(key))
-                    .all(|(key, value)| {
-                        right
-                            .get(key)
-                            .is_some_and(|other| semantic_ast_equal(value, other))
-                    })
-        }
-        _ => left == right,
-    }
 }
 
 #[allow(dead_code)]
@@ -651,7 +690,7 @@ struct CompatibilitySummarySchema {
 struct ParseOutputSchema {
     r#type: String,
     children: Vec<Value>,
-    src_byte_length: i64,
+    ast_version: String,
 }
 #[allow(dead_code)]
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -1000,25 +1039,32 @@ struct ReviewOutputSchema {
     total_bytes: i64,
     checks: Value,
     include_dependencies: Vec<Value>,
+    include_adjustments: Vec<Value>,
     files_read: Vec<String>,
     scope: Value,
     versions: Value,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
+struct NoInput {}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WorkspacePathInput {
     root_index: usize,
     path: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WorkspaceListInput {
     root_index: usize,
     #[serde(default = "default_max_depth")]
+    #[schemars(range(max = 25))]
     max_depth: usize,
     #[serde(default = "default_file_limit")]
+    #[schemars(range(min = 1, max = 2000))]
     limit: usize,
 }
 fn default_max_depth() -> usize {
@@ -1033,11 +1079,15 @@ fn default_file_limit() -> usize {
 struct WorkspaceReviewInput {
     root_index: usize,
     #[serde(default)]
+    #[schemars(range(max = 25))]
     max_depth: Option<usize>,
     #[serde(default)]
+    #[schemars(range(min = 1, max = 2000))]
     limit: Option<usize>,
     #[serde(default)]
     platforms: Option<Vec<LintPlatform>>,
+    #[serde(default)]
+    strict: bool,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -1053,7 +1103,7 @@ struct ReferenceGraphInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WorkspaceBatchEditInput {
     root_index: usize,
     #[serde(default)]
@@ -1109,7 +1159,7 @@ fn unified_diff(path: &str, before: &str, after: &str, maximum_bytes: usize) -> 
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WorkspaceWriteInput {
     root_index: usize,
     path: String,
@@ -1121,7 +1171,7 @@ struct WorkspaceWriteInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct FormatInput {
     #[schemars(description = "Document source (maximum 1000000 UTF-8 bytes)")]
     source: String,
@@ -1131,7 +1181,7 @@ struct FormatInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ParseInput {
     #[schemars(description = "Document source (maximum 1000000 UTF-8 bytes)")]
     source: String,
@@ -1150,6 +1200,7 @@ struct ParseInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct AstPatchCreateInput {
     #[schemars(description = "PART 12 AST before the edit (maximum 1000000 JSON bytes)")]
     before: Value,
@@ -1158,6 +1209,7 @@ struct AstPatchCreateInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct AstPatchApplyInput {
     #[schemars(description = "PART 12 base AST (maximum 1000000 JSON bytes)")]
     ast: Value,
@@ -1224,13 +1276,27 @@ struct SemanticAstEditStepInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(transform = selector_value_bounds)]
 pub(crate) struct AstSelectorInput {
     pub(crate) kind: AstSelectorKind,
     #[schemars(length(min = 1, max = 4096))]
     pub(crate) value: String,
 }
 
+/// Only an AST path may be longer than 256 characters.
+fn selector_value_bounds(schema: &mut schemars::Schema) {
+    schema.insert(
+        "if".into(),
+        json!({"properties": {"kind": {"const": "ast-path"}}}),
+    );
+    schema.insert(
+        "else".into(),
+        json!({"properties": {"value": {"maxLength": 256}}}),
+    );
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct AstSelectInput {
     #[schemars(description = "PART 12 AST (maximum 1000000 JSON bytes)")]
     ast: Value,
@@ -1238,7 +1304,7 @@ struct AstSelectInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SemanticAstEditPlanInput {
     #[serde(default)]
     #[schemars(description = "Document source (maximum 1000000 UTF-8 bytes)")]
@@ -1264,7 +1330,7 @@ struct SemanticAstEditPlanInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ReversibleAstPatchApplyInput {
     #[serde(default)]
     #[schemars(description = "Document source (maximum 1000000 UTF-8 bytes)")]
@@ -1347,12 +1413,12 @@ struct ReplaceSourceInput {
     #[serde(default)]
     #[schemars(default, description = "Also return the whole edited source.")]
     include_source: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     #[schemars(
         default = "default_true",
         description = "With a path, false writes the result through the hash-guarded write."
     )]
-    dry_run: bool,
+    dry_run: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -1366,8 +1432,9 @@ struct ReviewedEditInput {
     text: String,
     #[serde(default)]
     expected_sha256: Option<String>,
-    #[serde(default = "default_true")]
-    dry_run: bool,
+    #[serde(default)]
+    #[schemars(default = "default_true")]
+    dry_run: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -1394,7 +1461,7 @@ struct DocumentSource {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LintInput {
     #[schemars(description = "Document source (maximum 1000000 UTF-8 bytes)")]
     source: String,
@@ -1418,18 +1485,18 @@ struct LintInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct LintSummaryInput {
     source: String,
     #[serde(default)]
     include_root_index: Option<usize>,
     #[serde(default)]
+    #[schemars(length(min = 1))]
     source_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct DiagnosticFixInput {
     #[schemars(description = "Document source (maximum 1000000 UTF-8 bytes)")]
     source: String,
@@ -1541,6 +1608,76 @@ enum ExtensionName {
     Autolink,
     SemanticSpans,
     Wikilinks,
+    Citations,
+    #[serde(rename = "imgFence")]
+    ImgFence,
+}
+
+impl ExtensionName {
+    /// The names the engine has for the extension.
+    fn standard(self) -> &'static [&'static str] {
+        match self {
+            Self::Tabs => &["carve.tabs"],
+            Self::Autolink => &["carve.autolink"],
+            Self::SemanticSpans => &["carve.semanticSpan"],
+            Self::Wikilinks => &["carve.wiki"],
+            Self::Citations => &["carve.cite"],
+            Self::ImgFence => &["carve.imgFence.img", "carve.imgFence.image"],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+enum CitationModeInput {
+    Numbered,
+    AuthorDate,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+enum HeadingIdsInput {
+    Off,
+    KeepCase,
+    Lower,
+    Ascii,
+    AsciiLower,
+    AsciiStrict,
+    AsciiStrictLower,
+}
+
+impl HeadingIdsInput {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::KeepCase => "keep-case",
+            Self::Lower => "lower",
+            Self::Ascii => "ascii",
+            Self::AsciiLower => "ascii-lower",
+            Self::AsciiStrict => "ascii-strict",
+            Self::AsciiStrictLower => "ascii-strict-lower",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum ProfileInput {
+    Full,
+    Article,
+    Comment,
+    Minimal,
+}
+
+impl From<ProfileInput> for carve2::api::Profile {
+    fn from(profile: ProfileInput) -> Self {
+        match profile {
+            ProfileInput::Full => Self::Full,
+            ProfileInput::Article => Self::Article,
+            ProfileInput::Comment => Self::Comment,
+            ProfileInput::Minimal => Self::Minimal,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, schemars::JsonSchema)]
@@ -1554,7 +1691,7 @@ enum SourceFormat {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct RenderInput {
     #[schemars(description = "Document source (maximum 1000000 UTF-8 bytes)")]
     source: String,
@@ -1575,7 +1712,12 @@ struct RenderInput {
     )]
     preset: RenderPreset,
     #[serde(default)]
-    heading_ids: Option<String>,
+    heading_ids: Option<HeadingIdsInput>,
+    #[serde(default)]
+    #[schemars(range(max = 5), description = "HTML and Markdown only.")]
+    heading_shift: Option<u8>,
+    #[serde(default)]
+    profile: Option<ProfileInput>,
     #[serde(default)]
     #[schemars(
         length(max = 128),
@@ -1600,10 +1742,12 @@ struct RenderInput {
     #[serde(default)]
     #[schemars(
         default = "empty_extensions",
-        length(max = 4),
+        length(max = 6),
         description = "Opt-in extensions."
     )]
     extensions: Vec<ExtensionName>,
+    #[serde(default)]
+    citation_mode: Option<CitationModeInput>,
     #[serde(default)]
     #[schemars(
         default,
@@ -1619,7 +1763,7 @@ struct RenderInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct MigrateInput {
     #[schemars(description = "Document source (maximum 1000000 UTF-8 bytes)")]
     source: String,
@@ -1630,6 +1774,61 @@ struct MigrateInput {
 #[serde(deny_unknown_fields)]
 struct UpgradeInput {
     source: String,
+}
+
+fn render_settings(input: &RenderInput) -> Result<RenderSettings, String> {
+    let mut settings = RenderSettings::default();
+    let options = &mut settings.options;
+    options.strict_losses = input.strict_losses;
+    options.raw_html = input.allow_raw_html;
+    let heading_ids = match (input.heading_ids, input.preset) {
+        (Some(mode), _) => Some(mode),
+        (None, RenderPreset::Portable) => Some(HeadingIdsInput::AsciiLower),
+        _ => None,
+    };
+    if let Some(mode) = heading_ids {
+        options.heading_ids = mode
+            .name()
+            .parse()
+            .map_err(|error: carve2::api::Error| error.to_string())?;
+    }
+    if let Some(shift) = input.heading_shift {
+        if shift > 5 {
+            return Err("headingShift must be from 0 to 5.".into());
+        }
+        options.heading_shift = shift;
+    }
+    if let Some(profile) = input.profile {
+        options.profile = profile.into();
+    }
+    if let Some(prefix) = input.id_prefix.as_deref() {
+        if prefix.len() > 128
+            || !prefix.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~')
+            })
+        {
+            return Err(
+                "idPrefix must contain at most 128 ASCII letters, digits, hyphens, underscores, dots or tildes."
+                    .into(),
+            );
+        }
+        prefix.clone_into(&mut options.id_prefix);
+    }
+    if input.preset == RenderPreset::StaticHtml {
+        options.mode = carve2::api::Mode::Static;
+    }
+    if let Some(typography) = input.smart_typography {
+        options.smart_typography = typography;
+    }
+    for name in input.extensions.iter().flat_map(|name| name.standard()) {
+        if !settings.extensions.contains(name) {
+            settings.extensions.push(name);
+        }
+    }
+    if matches!(input.citation_mode, Some(CitationModeInput::AuthorDate)) {
+        settings.citation_mode = carve2::api::extensions::CitationMode::AuthorDate;
+    }
+    Ok(settings)
 }
 
 fn default_true() -> bool {
@@ -1656,7 +1855,7 @@ fn writer_prompts() -> Vec<(&'static str, &'static str, &'static str, &'static s
             "convert-markdown",
             "Convert Markdown safely",
             "Convert Markdown to Carve while explaining fidelity warnings.",
-            "Convert the supplied Markdown with carve_import. Explain fidelity diagnostics in plain language, preserve meaning and structure, then lint the converted Carve. Do not hide dropped or degraded content.",
+            "Convert the supplied Markdown with carve_import and format gfm, unless the user asks for strict CommonMark. Explain fidelity diagnostics in plain language, preserve meaning and structure, then lint the converted Carve. Do not hide dropped or degraded content.",
         ),
         (
             "prepare-for-github",
@@ -1680,7 +1879,7 @@ fn writer_prompts() -> Vec<(&'static str, &'static str, &'static str, &'static s
             "review-workspace",
             "Review a documentation folder",
             "Review an authorized documentation workspace as a bounded project.",
-            "Review the authorized documentation workspace with carve_review_workspace. Prioritize problems that affect readers, group repeated diagnostics, call out broken local links and anchors, and propose a small ordered change set. Do not write files without previewing and receiving approval.",
+            "Review the authorized documentation workspace with carve_review_workspace. Prioritize problems that affect readers, use its fix plan to separate lossless formatting from changes requiring judgment, and call out broken local links and anchors. Use carve_prepare_workspace_edits for a readable batch preview. Do not write files without previewing and receiving approval.",
         ),
     ]
 }
@@ -1704,19 +1903,89 @@ fn byte_offset_from_utf16(source: &str, offset: usize) -> usize {
     source.len()
 }
 
-pub(crate) fn lint_values(source: &str, platforms: &[LintPlatform]) -> Vec<Value> {
-    lint_values_with(source, platforms, false)
-}
-
-fn lint_values_with(source: &str, platforms: &[LintPlatform], upgrade: bool) -> Vec<Value> {
+pub(crate) fn lint_scoped(
+    source: &str,
+    platforms: &[LintPlatform],
+    scope: Option<&IncludeScope>,
+    upgrade: bool,
+) -> Result<Vec<Value>, String> {
     let names: Vec<&str> = platforms
         .iter()
         .map(|platform| match platform {
             LintPlatform::Github => "github",
         })
         .collect();
-    crate::engine2::lint_warnings(source, &names, None, upgrade, &BTreeMap::new())
-        .expect("the host supplies only valid lint options")
+    crate::engine2::lint_warnings(source, &names, scope, upgrade, &BTreeMap::new())
+}
+
+fn json_schema(schema: Value) -> std::sync::Arc<rmcp::model::JsonObject> {
+    let Value::Object(schema) = schema else {
+        unreachable!("an output schema is an object");
+    };
+    std::sync::Arc::new(schema)
+}
+
+fn list_of_anything() -> Value {
+    json!({"type": "array", "items": {}})
+}
+
+fn reference_graph_schema() -> std::sync::Arc<rmcp::model::JsonObject> {
+    let list = list_of_anything();
+    json_schema(json!({
+        "type": "object",
+        "properties": {
+            "rootIndex": {"type": "integer"},
+            "definitions": list, "references": list, "brokenReferences": list,
+            "orphans": list, "errors": list,
+            "counts": {
+                "type": "object",
+                "properties": {
+                    "definitions": {"type": "integer"}, "references": {"type": "integer"},
+                    "broken": {"type": "integer"}, "orphans": {"type": "integer"},
+                },
+                "required": ["definitions", "references", "broken", "orphans"],
+            },
+            "truncated": {"type": "boolean"},
+            "totalBytes": {"type": "integer"},
+        },
+        "required": ["rootIndex", "definitions", "references", "brokenReferences", "orphans",
+            "errors", "counts", "truncated", "totalBytes"],
+    }))
+}
+
+fn reviewed_edit_schema() -> std::sync::Arc<rmcp::model::JsonObject> {
+    let list = list_of_anything();
+    let mut schema = Value::Object(
+        (*rmcp::handler::server::tool::schema_for_type::<SourceReplaceOutputSchema>()).clone(),
+    );
+    schema["properties"]["project"] = json!({
+        "type": "object",
+        "properties": {
+            "filesRead": {"type": "array", "items": {"type": "string"}},
+            "includeDependencies": list, "includeAdjustments": list,
+            "introduced": list, "existing": list,
+            "complete": {"type": "boolean"},
+        },
+        "required": ["filesRead", "includeDependencies", "includeAdjustments", "introduced",
+            "existing", "complete"],
+    });
+    schema["properties"]["undoReceipt"] = json!({"type": "string"});
+    if let Some(required) = schema["required"].as_array_mut() {
+        required.push(json!("project"));
+    }
+    json_schema(schema)
+}
+
+fn upgrade_schema() -> std::sync::Arc<rmcp::model::JsonObject> {
+    json_schema(json!({
+        "type": "object",
+        "properties": {
+            "value": {"type": "string"},
+            "writable": {"type": "boolean"},
+            "records": list_of_anything(),
+        },
+        "required": ["value", "writable", "records"],
+    }))
 }
 
 /// Largest `carve_parse` result returned, in JSON bytes.
@@ -1824,7 +2093,7 @@ fn format_carve_checked_with(source: &str, align_tables: bool) -> Result<FormatR
         return Err(writer_depth_error());
     }
     let result = crate::engine2::format(source, align_tables)?;
-    let output = crate::engine2::render_result(&result, "source", None);
+    let output = crate::engine2::render_result(&result, "source", LossReport::default());
     Ok(FormatResult {
         value: output["value"].as_str().unwrap_or_default().to_string(),
         losses: output["losses"].as_array().cloned().unwrap_or_default(),
@@ -2230,11 +2499,46 @@ impl CarveServer {
         result
     }
 
-    fn error(message: impl Into<String>) -> CallToolResult {
-        CallToolResult::error(vec![ContentBlock::text(
-            serde_json::to_string_pretty(&json!({"error": message.into()}))
-                .expect("JSON values always serialize"),
-        )])
+    fn error(failure: impl Into<ToolFailure>) -> CallToolResult {
+        let (message, fields) = failure.into().content();
+        let mut result = CallToolResult::structured_error(fields);
+        result.content = vec![ContentBlock::text(message)];
+        result
+    }
+
+    /// `dryRun` is offered only where a write is possible.
+    fn dry_run(&self, requested: Option<bool>) -> Result<bool, String> {
+        if requested.is_some() && !self.workspace.as_ref().is_some_and(Workspace::allow_write) {
+            return Err(
+                "dryRun is not accepted: this server cannot write. Start carve-mcp with --allow-write to enable writes."
+                    .into(),
+            );
+        }
+        Ok(requested.unwrap_or(true))
+    }
+
+    fn include_scope(
+        &self,
+        root_index: Option<usize>,
+        source_path: Option<&str>,
+    ) -> Result<Option<IncludeScope>, String> {
+        let Some(index) = root_index else {
+            return if source_path.is_some() {
+                Err(
+                    "sourcePath requires includeRootIndex; without a root, includes stay literal."
+                        .into(),
+                )
+            } else {
+                Ok(None)
+            };
+        };
+        self.workspace
+            .as_ref()
+            .ok_or(
+                "Include expansion needs a configured workspace root. Start carve-mcp with --root.",
+            )?
+            .include_scope(index, source_path)
+            .map(Some)
     }
 }
 
@@ -2247,7 +2551,7 @@ impl Default for CarveServer {
 #[tool_router]
 impl CarveServer {
     #[tool(name = "carve_workspace_info", title = "List configured Carve workspace roots", description = "List root indexes and whether writes are enabled. Paths are intentionally not exposed.", output_schema = rmcp::handler::server::tool::schema_for_type::<WorkspaceInfoOutputSchema>(), annotations(read_only_hint = true, destructive_hint = false, open_world_hint = false))]
-    fn workspace_info(&self) -> CallToolResult {
+    fn workspace_info(&self, Parameters(NoInput {}): Parameters<NoInput>) -> CallToolResult {
         let Some(workspace) = &self.workspace else {
             return Self::error("No workspace roots are configured.");
         };
@@ -2282,7 +2586,7 @@ impl CarveServer {
         }
     }
 
-    #[tool(name = "carve_review_workspace", title = "Review Carve workspace", description = "Lint Carve files and validate explicit local document links and anchors across a bounded workspace scan.", output_schema = rmcp::handler::server::tool::schema_for_type::<ReviewOutputSchema>(), annotations(read_only_hint = true, destructive_hint = false, open_world_hint = false))]
+    #[tool(name = "carve_review_workspace", title = "Review Carve workspace", description = "Lint Carve files and validate local links across a bounded workspace scan. Strict mode also checks includes and fails incomplete scans.", output_schema = rmcp::handler::server::tool::schema_for_type::<ReviewOutputSchema>(), annotations(read_only_hint = true, destructive_hint = false, open_world_hint = false))]
     fn review_workspace(
         &self,
         Parameters(input): Parameters<WorkspaceReviewInput>,
@@ -2294,20 +2598,23 @@ impl CarveServer {
             .and_then(|workspace| {
                 workspace.review(
                     input.root_index,
-                    input
-                        .max_depth
-                        .unwrap_or_else(|| workspace.review_max_depth()),
-                    input.limit.unwrap_or_else(|| workspace.review_limit()),
-                    input.platforms.as_ref().map_or_else(
-                        || workspace.review_github(),
-                        |platforms| {
-                            platforms
-                                .iter()
-                                .any(|platform| matches!(platform, LintPlatform::Github))
-                        },
-                    ),
-                    workspace.check_links(),
-                    workspace.check_anchors(),
+                    crate::workspace::Scan {
+                        max_depth: input
+                            .max_depth
+                            .unwrap_or_else(|| workspace.review_max_depth()),
+                        limit: input.limit.unwrap_or_else(|| workspace.review_limit()),
+                        github: input.platforms.as_ref().map_or_else(
+                            || workspace.review_github(),
+                            |platforms| {
+                                platforms
+                                    .iter()
+                                    .any(|platform| matches!(platform, LintPlatform::Github))
+                            },
+                        ),
+                        check_links: workspace.check_links(),
+                        check_anchors: workspace.check_anchors(),
+                        strict: input.strict,
+                    },
                 )
             }) {
             Ok(value) => Self::output(value),
@@ -2319,6 +2626,7 @@ impl CarveServer {
         name = "carve_reference_graph",
         title = "Build Carve reference graph",
         description = "Index headings, footnotes, abbreviations, links, and images across bounded Carve workspace files; report resolved edges, broken references, and orphaned definitions.",
+        output_schema = reference_graph_schema(),
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -2349,6 +2657,7 @@ impl CarveServer {
         name = "carve_reviewed_edit",
         title = "Preview or apply a reviewed block edit",
         description = "Replace one selected Carve block, check the proposed result against local lint and workspace references and includes, then return exact forward and undo patches. A write requires the source hash and a complete project scan.",
+        output_schema = reviewed_edit_schema(),
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -2364,10 +2673,11 @@ impl CarveServer {
         {
             return Self::error("Workspace document tools require a .crv or .carve file.");
         }
-        if !input.dry_run && !workspace.allow_write() {
-            return Self::error("Workspace writes are disabled.");
-        }
-        if !input.dry_run && input.expected_sha256.is_none() {
+        let dry_run = match self.dry_run(input.dry_run) {
+            Ok(dry_run) => dry_run,
+            Err(error) => return Self::error(error),
+        };
+        if !dry_run && input.expected_sha256.is_none() {
             return Self::error("expectedSha256 is required when dryRun is false.");
         }
         let read = match workspace.read(input.root_index, &input.path) {
@@ -2376,6 +2686,10 @@ impl CarveServer {
         };
         let source = read["content"].as_str().unwrap_or("");
         let sha = read["sha256"].as_str().unwrap_or("");
+        let includes = match workspace.include_scope(input.root_index, Some(&input.path)) {
+            Ok(scope) => scope,
+            Err(error) => return Self::error(error),
+        };
         let replacement = match replace_source(
             source,
             ReplaceRequest {
@@ -2385,13 +2699,11 @@ impl CarveServer {
                 expected_sha256: input.expected_sha256.as_deref(),
                 sha256: sha,
                 include_source: false,
+                includes: Some(&includes),
             },
         ) {
             Ok(value) => value,
-            Err(EditFailure::Error(error)) => return Self::error(error),
-            Err(EditFailure::Refusal(message, details)) => {
-                return Self::error(format!("{message}: {details}"));
-            }
+            Err(error) => return Self::error(error),
         };
         let (path, project, before, _after) = match crate::reviewed_edit::project(
             workspace,
@@ -2404,7 +2716,7 @@ impl CarveServer {
         };
         let mut output = replacement.output;
         output["project"] = project;
-        if !input.dry_run {
+        if !dry_run {
             let written = match workspace.write(
                 input.root_index,
                 &path,
@@ -2432,6 +2744,7 @@ impl CarveServer {
         name = "carve_undo_reviewed_edit",
         title = "Undo a reviewed block edit",
         description = "Restore exact source bytes from a signed receipt while the edited file hash still matches.",
+        output_schema = rmcp::handler::server::tool::schema_for_type::<WriteOutputSchema>(),
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -2684,28 +2997,11 @@ impl CarveServer {
                 LintPlatform::Github => "github",
             })
             .collect();
-        let (root, path) = if let Some(index) = input.include_root_index {
-            let Some(workspace) = self.workspace.as_ref() else {
-                return Err("Include expansion needs a configured workspace root. Start carve-mcp with --root.".to_owned());
-            };
-            match workspace.include_scope(index, input.source_path.as_deref()) {
-                Ok((root, path)) => (Some(root), path),
-                Err(error) => return Err(error),
-            }
-        } else {
-            if input.source_path.is_some() {
-                return Err(
-                    "sourcePath requires includeRootIndex; without a root, includes stay literal."
-                        .to_owned(),
-                );
-            }
-            (None, None)
-        };
-        let scope = root.as_deref().map(|root| (root, path.as_deref()));
+        let scope = self.include_scope(input.include_root_index, input.source_path.as_deref())?;
         crate::engine2::lint_warnings(
             &input.source,
             &platforms,
-            scope,
+            scope.as_ref(),
             input.upgrade,
             &input.rules,
         )
@@ -2727,7 +3023,11 @@ impl CarveServer {
         if input.apply_fix_ids.len() > 100 {
             return Self::error("applyFixIds must contain at most 100 items.");
         }
-        let warnings = lint_values_with(&input.source, &input.platforms, input.upgrade);
+        let lint = |source: &str| lint_scoped(source, &input.platforms, None, input.upgrade);
+        let warnings = match lint(&input.source) {
+            Ok(warnings) => warnings,
+            Err(error) => return Self::error(error),
+        };
         let unclosed_count = warnings
             .iter()
             .filter(|warning| warning["rule"] == "unclosed-container-fence")
@@ -2768,6 +3068,16 @@ impl CarveServer {
             } else {
                 None
             };
+            // Inside an unclosed code fence the closer would be code text.
+            let edit = edit.filter(|(start, _, replacement, _)| {
+                if rule != "unclosed-container-fence" {
+                    return true;
+                }
+                let fixed = format!("{}{replacement}", &input.source[..*start]);
+                fixed.len() <= MAX_SOURCE_BYTES
+                    && lint(&fixed)
+                        .is_ok_and(|after| after.iter().all(|other| other["rule"] != rule))
+            });
             if let Some(edit) = edit.as_ref() {
                 automatic.insert(id.clone(), edit.clone());
             }
@@ -2808,7 +3118,10 @@ impl CarveServer {
         for (start, end, replacement, _) in &selected {
             value.replace_range(*start..*end, replacement);
         }
-        let remaining = lint_values_with(&value, &input.platforms, input.upgrade);
+        let remaining = match lint(&value) {
+            Ok(remaining) => remaining,
+            Err(error) => return Self::error(error),
+        };
         if !selected.is_empty() && remaining.len() > warnings.len() {
             return Self::error("Selected quick fixes made diagnostics worse; refusing the patch.");
         }
@@ -2851,7 +3164,11 @@ impl CarveServer {
             return Self::error(writer_depth_error());
         }
         match crate::engine2::format(&input.source, input.align_tables) {
-            Ok(result) => Self::output(crate::engine2::render_result(&result, "source", None)),
+            Ok(result) => Self::output(crate::engine2::render_result(
+                &result,
+                "source",
+                LossReport::default(),
+            )),
             Err(error) => Self::error(error),
         }
     }
@@ -2879,98 +3196,34 @@ impl CarveServer {
         if input.preset == RenderPreset::StaticHtml && target != "html" {
             return Self::error("The static-html preset is only valid for the HTML target.");
         }
-        let mut options =
-            json!({"strictLosses":input.strict_losses,"rawHtml":input.allow_raw_html});
-        if let Some(heading_ids) = input.heading_ids.as_deref() {
-            options["headingIds"] = json!(heading_ids);
-        } else if input.preset == RenderPreset::Portable {
-            options["headingIds"] = json!("ascii-lower");
+        if input.heading_shift.is_some() && matches!(target, "plain" | "ansi") {
+            return Self::error(format!(
+                "headingShift is only valid for the HTML and Markdown targets, not {target}."
+            ));
         }
-        if let Some(prefix) = input.id_prefix.as_deref() {
-            if prefix.len() > 128
-                || !prefix.bytes().all(|byte| {
-                    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~')
-                })
-            {
-                return Self::error(
-                    "idPrefix must contain at most 128 ASCII letters, digits, hyphens, underscores, dots or tildes.",
-                );
-            }
-            options["idPrefix"] = json!(prefix);
-        }
-        if input.preset == RenderPreset::StaticHtml {
-            options["mode"] = json!("static");
-        }
-        if let Some(typography) = input.smart_typography {
-            options["smartTypography"] = json!(typography);
-        }
-        let names: Vec<&str> = input
-            .extensions
-            .iter()
-            .map(|extension| match extension {
-                ExtensionName::Tabs => "carve.tabs",
-                ExtensionName::Autolink => "carve.autolink",
-                ExtensionName::SemanticSpans => "carve.semanticSpan",
-                ExtensionName::Wikilinks => "carve.wiki",
-            })
-            .collect();
-        options["extensions"] = json!(names);
-        options["renderers"] = json!(
-            names
-                .iter()
-                .map(|name| ((*name).to_string(), "standard"))
-                .collect::<std::collections::BTreeMap<_, _>>()
-        );
-        let result = if let Some(index) = input.include_root_index {
-            let Some(workspace) = self.workspace.as_ref() else {
-                return Self::error(
-                    "Include expansion needs a configured workspace root. Start carve-mcp with --root.",
-                );
-            };
-            let (root, path) = match workspace.include_scope(index, input.source_path.as_deref()) {
-                Ok(scope) => scope,
-                Err(error) => return Self::error(error),
-            };
-            crate::engine2::parse_included(
-                &input.source,
-                &root,
-                index,
-                path.as_deref(),
-                &names,
-                &options,
-            )
-            .and_then(|included| {
-                included
-                    .render(target)
-                    .map(|result| (result, Some(included.report)))
-            })
-        } else {
-            if input.source_path.is_some() {
-                return Self::error(
-                    "sourcePath requires includeRootIndex; without a root, includes stay literal.",
-                );
-            }
-            let result = if target == "html" {
-                crate::engine2::render(&input.source, options.clone())
-            } else {
-                crate::engine2::parse_with_options(&input.source, false, json!({"extensions":names}))
-                    .and_then(|tree| crate::engine2::write(tree, target,
-                        json!({"strictLosses":input.strict_losses,
-                            "smartTypography":options["smartTypography"].as_bool().unwrap_or(true)})))
-            };
-            result.map(|result| (result, None))
+        let settings = match render_settings(&input) {
+            Ok(settings) => settings,
+            Err(error) => return Self::error(error),
         };
-        match result {
+        let scope = match self.include_scope(input.include_root_index, input.source_path.as_deref())
+        {
+            Ok(scope) => scope,
+            Err(error) => return Self::error(error),
+        };
+        match crate::engine2::render_document(
+            &input.source,
+            target,
+            &settings,
+            scope.as_ref(),
+            input.max_render_losses,
+        ) {
             Ok((result, report)) => {
                 let field = if target == "html" { "html" } else { "output" };
-                let mut output =
-                    crate::engine2::render_result(&result, field, input.max_render_losses);
-                if !input.sanitize_urls {
-                    if let Some(losses) = output["losses"].as_array_mut() {
-                        losses.retain(|loss| loss["code"] != "destination-denied");
-                        output["totalLosses"] = json!(losses.len());
-                    }
-                }
+                let losses = LossReport {
+                    maximum: input.max_render_losses,
+                    hide_denied: !input.sanitize_urls,
+                };
+                let mut output = crate::engine2::render_result(&result, field, losses);
                 if let Some(report) = report {
                     output["includes"] = report;
                 }
@@ -3101,47 +3354,28 @@ impl CarveServer {
         if let Err(error) = Self::checked(&input.source) {
             return Self::error(error);
         }
-        let (mut value, report) = if let Some(index) = input.include_root_index {
-            let Some(workspace) = self.workspace.as_ref() else {
-                return Self::error(
-                    "Include expansion needs a configured workspace root. Start carve-mcp with --root.",
-                );
-            };
-            let (root, path) = match workspace.include_scope(index, input.source_path.as_deref()) {
-                Ok(scope) => scope,
-                Err(error) => return Self::error(error),
-            };
-            let included = match crate::engine2::parse_included(
-                &input.source,
-                &root,
-                index,
-                path.as_deref(),
-                &[],
-                &json!({}),
-            ) {
-                Ok(included) => included,
-                Err(error) => return Self::error(error),
-            };
-            let encoded = carve2::api::encode_tree_with(&included.tree, {
-                let mut options = carve2::api::EncodeOptions::default();
-                options.positions = input.positions;
-                options
-            });
-            let tree = match json_value(&encoded) {
-                Ok(value) => value,
-                Err(error) => return Self::error(format!("AST serialization failed: {error}")),
-            };
-            (tree, Some(included.report))
-        } else {
-            if input.source_path.is_some() {
-                return Self::error(
-                    "sourcePath requires includeRootIndex; without a root, includes stay literal.",
-                );
+        let scope = match self.include_scope(input.include_root_index, input.source_path.as_deref())
+        {
+            Ok(scope) => scope,
+            Err(error) => return Self::error(error),
+        };
+        let parsed = match &scope {
+            Some(scope) => {
+                crate::engine2::parse_included(&input.source, scope, &RenderSettings::default())
+                    .and_then(|included| {
+                        let mut options = carve2::api::EncodeOptions::default();
+                        options.positions = input.positions;
+                        let encoded = carve2::api::encode_tree_with(&included.tree, options);
+                        json_value(&encoded)
+                            .map(|tree| (tree, Some(included.report)))
+                            .map_err(|error| format!("AST serialization failed: {error}"))
+                    })
             }
-            match crate::engine2::parse(&input.source, input.positions) {
-                Ok(tree) => (tree, None),
-                Err(error) => return Self::error(error),
-            }
+            None => crate::engine2::parse(&input.source, input.positions).map(|tree| (tree, None)),
+        };
+        let (mut value, report) = match parsed {
+            Ok(parsed) => parsed,
+            Err(error) => return Self::error(error),
         };
         if let Some(report) = report {
             value["includes"] = report;
@@ -3303,7 +3537,10 @@ impl CarveServer {
             Ok(document) => document,
             Err(error) => return Self::error(error),
         };
-        let write = !input.dry_run;
+        let write = match self.dry_run(input.dry_run) {
+            Ok(dry_run) => !dry_run,
+            Err(error) => return Self::error(error),
+        };
         if write && !document.from_file {
             return Self::error("dryRun: false requires rootIndex and path.");
         }
@@ -3322,19 +3559,11 @@ impl CarveServer {
                 expected_sha256: input.expected_sha256.as_deref(),
                 sha256: &document.sha256,
                 include_source: input.include_source,
+                includes: None,
             },
         ) {
             Ok(replacement) => replacement,
-            Err(EditFailure::Error(error)) => return Self::error(error),
-            Err(EditFailure::Refusal(message, details)) => {
-                let mut value = json!({"error": message});
-                if let (Some(target), Value::Object(details)) = (value.as_object_mut(), details) {
-                    target.extend(details);
-                }
-                return CallToolResult::error(vec![ContentBlock::text(
-                    serde_json::to_string_pretty(&value).expect("JSON values always serialize"),
-                )]);
-            }
+            Err(error) => return Self::error(error),
         };
         let mut output = replacement.output;
         if write {
@@ -3470,52 +3699,31 @@ impl CarveServer {
                 (true, true) => compare_structural_paths(&resolved[*left].2, &resolved[*right].2),
             }
         });
+        let mut old_ids = Vec::new();
         for index in order {
-            if let Err(error) =
-                apply_semantic_ast_edit(&mut after, &resolved[index].2, &resolved[index].1)
-            {
+            let (_, edit, path, node) = &resolved[index];
+            if let Err(error) = apply_semantic_ast_edit(&mut after, path, edit) {
                 return Self::error(error);
             }
+            if matches!(edit.kind, SemanticAstEditKind::ReplaceText)
+                && let Some(id) = node_identity(node)
+            {
+                mark_heading(&mut after, path, index);
+                old_ids.push((index, id.to_owned()));
+            }
         }
+        let retitled = unmark_headings(&mut after, &old_ids);
         if let Err(error) = validate_no_new_heading_id_collisions(&before, &after) {
             return Self::error(error);
         }
-        if semantic_ast_equal(&before, &after) {
+        if crate::ast_patch2::semantic_equal(&before, &after) {
             return Self::error("The requested semantic edit would not change the document.");
         }
-        for (_, _, _, matched_node) in resolved.iter().filter(|(_, edit, _, node)| {
-            matches!(edit.kind, SemanticAstEditKind::DeleteNode)
-                && node.get("type").and_then(Value::as_str) == Some("footnote")
-        }) {
-            let label = node_identity(matched_node);
-            let referenced = ast_nodes(&after).into_iter().any(|(_, node)| {
-                node.get("type").and_then(Value::as_str) == Some("footnote_ref")
-                    && node.get("key").and_then(Value::as_str) == label
-            });
-            if referenced {
-                return Self::error(format!(
-                    "Cannot delete footnote “{}” while references remain.",
-                    human_text(label.unwrap_or(""), 80)
-                ));
-            }
+        if let Err(error) = check_definitions_remain(&before, &after) {
+            return Self::error(error);
         }
-        let semantic_after = semantic_ast(&after, true);
-        if semantic_after.to_string().len() > MAX_SOURCE_BYTES {
-            return Self::error(format!(
-                "Edited AST is {} bytes; the limit is {MAX_SOURCE_BYTES} bytes.",
-                semantic_after.to_string().len()
-            ));
-        }
-        let written = match crate::engine2::write(semantic_after, "carve", json!({})) {
-            Ok(value) => value,
-            Err(error) => return Self::error(error),
-        };
-        let rendered = match written["output"].as_str() {
-            Some(value) => value.to_string(),
-            None => return Self::error("Carve writer returned no source"),
-        };
-        let canonical_after = match crate::engine2::parse(&rendered, false) {
-            Ok(value) => value,
+        let (rendered, canonical_after) = match write_keeping_ids(&mut after, &retitled) {
+            Ok(written) => written,
             Err(error) => return Self::error(error),
         };
         let patch = match crate::engine2::reversible_patch(&before, &canonical_after) {
@@ -3533,18 +3741,21 @@ impl CarveServer {
         if applied["source"] != rendered {
             return Self::error("Semantic edit source did not match its AST patch.");
         }
-        let inverse = patch["inverse"].as_array().unwrap();
-        if let Err(error) = crate::engine2::apply_patch(&canonical_after, inverse) {
-            return Self::error(format!("Semantic edit source is not reversible: {error}"));
-        }
+        let heading_count = headings(&after).count();
+        let keeps_id = |step: usize| {
+            retitled.iter().any(|heading| {
+                heading.step == step && keeps_heading_id(&canonical_after, heading_count, heading)
+            })
+        };
         let steps = resolved
             .iter()
-            .map(|(selector, edit, path, node)| {
+            .enumerate()
+            .map(|(step, (selector, edit, path, node))| {
                 json!({
                     "selector": selector,
                     "edit": {"kind": edit.kind},
                     "match": ast_match(path.clone(), node),
-                    "notices": semantic_edit_notices(node, edit),
+                    "notices": semantic_edit_notices(node, edit, keeps_id(step)),
                 })
             })
             .collect::<Vec<_>>();
@@ -3694,12 +3905,12 @@ impl CarveServer {
         } else {
             &input.patch.inverse
         };
-        match crate::engine2::apply_patch(after, reverse) {
-            Ok(restored) if crate::ast_patch2::fingerprint(&restored["ast"]) == *expected => {}
-            Ok(_) => return Self::error("patch reverse direction does not restore the document"),
-            Err(error) => return Self::error(error),
-        }
         let output_source = applied["source"].as_str().unwrap_or_default();
+        if let Err(error) =
+            crate::engine2::verify_reversal(output_source, reverse, expected_result, expected)
+        {
+            return Self::error(error);
+        }
         let direction = if input.inverse { "inverse" } else { "forward" };
         let code = if input.inverse {
             "revert-structured-ast-patch"
@@ -3726,7 +3937,7 @@ impl CarveServer {
     #[tool(
         name = "carve_import",
         title = "Import to Carve",
-        description = "Import HTML, Markdown, GFM, or Djot source to Carve with fidelity diagnostics.", output_schema = rmcp::handler::server::tool::schema_for_type::<MigrateOutputSchema>(),
+        description = "Import HTML, Markdown, GFM, Djot or BBCode. Use gfm for ordinary Markdown; markdown means strict CommonMark.", output_schema = rmcp::handler::server::tool::schema_for_type::<MigrateOutputSchema>(),
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -3742,11 +3953,7 @@ impl CarveServer {
             SourceFormat::Markdown => "markdown",
             SourceFormat::Gfm => "gfm",
             SourceFormat::Djot => "djot",
-            SourceFormat::Bbcode => {
-                return Self::error(
-                    "BBCode import is outside the Carve 0.2 specification (C2-T-003) and is unavailable in the Rust engine.",
-                );
-            }
+            SourceFormat::Bbcode => "bbcode",
         };
         match crate::engine2::migration(&input.source, from) {
             Ok(result) => Self::output(result),
@@ -3758,6 +3965,7 @@ impl CarveServer {
         name = "carve_upgrade",
         title = "Upgrade Carve 0.1 to 0.2",
         description = "Rewrite Carve 0.1 source as 0.2. writable is false when a person must review records.",
+        output_schema = upgrade_schema(),
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -3921,7 +4129,10 @@ impl ServerHandler for CarveServer {
             };
             ErrorData::invalid_params(message, None)
         })?;
-        Ok(ReadResourceResult::new(vec![ResourceContents::text(text, request.uri)]).into())
+        Ok(ReadResourceResult::new(vec![
+            ResourceContents::text(text, request.uri).with_mime_type("text/markdown"),
+        ])
+        .into())
     }
 
     async fn complete(
@@ -3930,39 +4141,40 @@ impl ServerHandler for CarveServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<CompleteResult, ErrorData> {
         let value = request.argument.value;
-        let values = match (
+        let mut values: Vec<String> = match (
             request.r#ref.as_resource_uri(),
             request.argument.name.as_str(),
         ) {
             (Some("carve://rules/{ruleId}"), "ruleId") => resources::rule_ids()
-                .into_iter()
                 .filter(|id| id.starts_with(&value.to_uppercase()))
                 .map(str::to_owned)
-                .take(CompletionInfo::MAX_VALUES)
                 .collect(),
             (Some("carve://spec/{document}"), "document") => resources::spec_document_names()
                 .filter(|name| name.starts_with(&value))
                 .map(str::to_owned)
-                .take(CompletionInfo::MAX_VALUES)
                 .collect(),
             (Some("carve://upgrade-map/{entryId}"), "entryId") => resources::upgrade_entry_ids()
                 .filter(|id| id.starts_with(&value.to_uppercase()))
                 .map(str::to_owned)
-                .take(CompletionInfo::MAX_VALUES)
                 .collect(),
             (Some("carve://lint-rules/{ruleName}"), "ruleName") => resources::lint_rule_names()
                 .filter(|name| name.starts_with(&value.to_lowercase()))
                 .map(str::to_owned)
-                .take(CompletionInfo::MAX_VALUES)
                 .collect(),
             _ => Vec::new(),
         };
+        let total = values.len();
+        values.truncate(CompletionInfo::MAX_VALUES);
+        let more = total > values.len();
         Ok(CompleteResult::new(
-            CompletionInfo::with_all_values(values)
+            CompletionInfo::with_pagination(values, Some(total as u32), more)
                 .expect("completion results are limited to the protocol maximum"),
         ))
     }
 }
+
+#[cfg(test)]
+mod integrity_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3970,15 +4182,20 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
-    fn unsupported_strict_workspace_review_is_rejected() {
-        assert!(
-            serde_json::from_value::<WorkspaceReviewInput>(json!({
-                "rootIndex": 0,
-                "strict": true
-            }))
-            .is_err()
-        );
+    fn strict_workspace_review_is_accepted() {
+        let input: WorkspaceReviewInput =
+            serde_json::from_value(json!({"rootIndex": 0, "strict": true})).unwrap();
+        assert!(input.strict);
     }
+
+    fn lint_values_with(source: &str, platforms: &[LintPlatform], upgrade: bool) -> Vec<Value> {
+        lint_scoped(source, platforms, None, upgrade).unwrap()
+    }
+
+    fn lint_values(source: &str, platforms: &[LintPlatform]) -> Vec<Value> {
+        lint_values_with(source, platforms, false)
+    }
+
     fn include_test_root() -> std::path::PathBuf {
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
