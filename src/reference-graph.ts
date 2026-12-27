@@ -19,11 +19,13 @@ function location(path: string, node: Record<string, unknown>): Location {
 
 function linkTarget(from: string, href: string): { path: string; id?: string } | null {
   if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(href)) return null;
-  const [encodedPath, encodedId] = href.split('#', 2);
+  const hash = href.indexOf('#');
+  const encodedPath = hash < 0 ? href : href.slice(0, hash);
+  const encodedId = hash < 0 ? undefined : href.slice(hash + 1);
   let rawPath: string;
   let id: string | undefined;
   try {
-    rawPath = decodeURIComponent(encodedPath!.split('?', 1)[0]!);
+    rawPath = decodeURIComponent(encodedPath.split('?', 1)[0]!);
     id = encodedId === undefined ? undefined : decodeURIComponent(encodedId);
   } catch { return null; }
   if (!rawPath) return { path: from, id };

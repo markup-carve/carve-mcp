@@ -759,3 +759,108 @@ fn the_prompts_name_the_documented_workflows() {
     assert!(text("convert-markdown").contains("format gfm"));
     assert!(text("review-workspace").contains("carve_prepare_workspace_edits"));
 }
+
+#[test]
+fn suppressed_parse_findings_are_not_losses() {
+    let source = "{{ gone.crv }}\n\n".repeat(101);
+    let (_, server) = project(&[], false);
+    for extra in [json!({}), json!({"includeRootIndex": 0})] {
+        let mut input = json!({"source": source, "target": "html", "maxRenderLosses": 200});
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let value = ok(server.render(call(input)));
+        let listed = value["losses"].as_array().unwrap().len();
+        assert_eq!(value["totalLosses"], listed);
+        assert_eq!(value["truncated"], false);
+    }
+}
+
+#[test]
+fn a_fragment_keeps_every_number_sign() {
+    let source = "[x](b.crv#ok#bad) [y](#top#bad)\n";
+    let files = [("a.crv", source), ("b.crv", "{#ok}\nB\n")];
+    let (_, server) = project(&files, false);
+    let value = review(&server, json!({"rootIndex": 0}));
+    assert_eq!(list(&value["projectWarnings"], "target"), ["b.crv#ok#bad"]);
+    let graph = ok(server.reference_graph(call(json!({"rootIndex": 0}))));
+    assert_eq!(
+        list(&graph["brokenReferences"], "targetId"),
+        ["ok#bad", "top#bad"]
+    );
+}
+
+#[test]
+fn a_link_is_located_by_line_and_utf16_column() {
+    let source = "\u{1F41C} é\n\n\u{1F41C} [a](x.crv) [b](y.crv)\r\n[c](z.crv)\n";
+    let markdown = "é\n\n\u{1F41C} [a](x.crv)\n";
+    let (_, server) = project(&[("a.crv", source), ("b.md", markdown)], false);
+    let value = review(&server, json!({"rootIndex": 0}));
+    let places: Vec<_> = value["projectWarnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["line"].as_u64().unwrap(),
+                row["column"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(places, [(3, 8), (3, 19), (4, 5), (3, 8)]);
+}
+
+#[test]
+fn a_file_included_twice_has_a_path_for_each_place() {
+    let files = [
+        ("p.crv", "A\n\n{{ gone.crv }}\n"),
+        ("q.crv", "{{ p.crv }}\n"),
+    ];
+    let (_, server) = project(&files, false);
+    let value = ok(
+        server.render(call(json!({"target": "html", "includeRootIndex": 0,
+        "source": "{{ p.crv }}\n\n{{ p.crv }}\n\n{{ q.crv }}\n"}))),
+    );
+    assert_eq!(
+        list(&value["losses"], "path"),
+        [
+            "/children/0/children/1",
+            "/children/1/children/1",
+            "/children/2/children/0/children/1"
+        ]
+    );
+    let chain = |index: usize| value["losses"][index]["includedBy"].clone();
+    assert_eq!(
+        chain(1),
+        json!([{"range": {"startOffset": 13, "endOffset": 24}}])
+    );
+    assert_eq!(
+        chain(2),
+        json!([{"range": {"startOffset": 26, "endOffset": 37}},
+            {"file": "q.crv", "range": {"startOffset": 0, "endOffset": 11}}])
+    );
+}
+
+#[test]
+fn one_call_reads_each_include_once() {
+    let (root, server) = project(&[("part.crv", "Before\n")], false);
+    let scope = server.include_scope(Some(0), None).unwrap().unwrap();
+    let source = "{{ part.crv }}\n\n{{ late.crv }}\n";
+    let render = || {
+        let (value, report) = crate::engine2::render_document(
+            source,
+            "html",
+            &RenderSettings::default(),
+            Some(&scope),
+            None,
+        )
+        .unwrap();
+        (value, report)
+    };
+    let first = render();
+    assert!(first.0["html"].as_str().unwrap().contains("Before"));
+    std::fs::write(root.join("part.crv"), "After\n").unwrap();
+    std::fs::write(root.join("late.crv"), "Late\n").unwrap();
+    assert_eq!(render(), first);
+}

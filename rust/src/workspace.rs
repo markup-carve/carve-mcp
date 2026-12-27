@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -209,13 +210,7 @@ impl Workspace {
                 Ok(relative_string(path))
             })
             .transpose()?;
-        Ok(IncludeScope {
-            root_index,
-            root: root.0.clone(),
-            source_path,
-            allowed: None,
-            replacements: BTreeMap::new(),
-        })
+        Ok(IncludeScope::new(root_index, root.0.clone(), source_path))
     }
 
     /// Whether a readable document exists at `path`, scanned or not.
@@ -474,12 +469,12 @@ impl Workspace {
         let mut expanded_anchors = BTreeMap::<String, BTreeSet<String>>::new();
         let mut include_findings = BTreeSet::new();
         let mut scope = self.include_scope(root_index, None)?;
-        scope.allowed = Some(sources.keys().cloned().collect());
-        scope.replacements = replacement
-            .map(|(path, source)| BTreeMap::from([(path.to_owned(), source.to_owned())]))
-            .unwrap_or_default();
+        scope.allowed = Some(Arc::new(sources.keys().cloned().collect()));
+        // Includes see the contents this review read, not a later state on disk.
+        let sources = Arc::new(sources);
+        scope.replacements = sources.clone();
         if strict {
-            for (path, source) in &sources {
+            for (path, source) in sources.as_ref() {
                 if folds_anchors(path) {
                     continue;
                 }
@@ -570,7 +565,7 @@ impl Workspace {
             vec![]
         };
         let mut linted = Vec::new();
-        for (path, source) in &sources {
+        for (path, source) in sources.as_ref() {
             if folds_anchors(path) {
                 continue;
             }
@@ -616,7 +611,7 @@ impl Workspace {
         }
         let mut anchors = BTreeMap::<String, BTreeSet<String>>::new();
         if check_links && check_anchors {
-            for (path, source) in &sources {
+            for (path, source) in sources.as_ref() {
                 if !matches!(
                     Path::new(path).extension().and_then(|value| value.to_str()),
                     Some("crv" | "carve" | "md" | "markdown" | "djot")
@@ -702,7 +697,7 @@ impl Workspace {
         }
         let mut automatic_paths = Vec::new();
         let mut loss_paths = Vec::new();
-        for (path, source) in &sources {
+        for (path, source) in sources.as_ref() {
             if !matches!(
                 Path::new(path)
                     .extension()
@@ -884,6 +879,7 @@ fn document_links(path: &str, source: &str) -> Result<Vec<DocumentLink>, String>
         return Ok(spelled_links(source));
     }
     let tree = crate::engine2::parse(source, true)?;
+    let lines = Lines::new(source);
     Ok(ast_nodes(&tree)
         .into_iter()
         .filter(|(_, node)| node["type"] == "link")
@@ -908,7 +904,7 @@ fn document_links(path: &str, source: &str) -> Result<Vec<DocumentLink>, String>
                         number("startColumn").unwrap_or(1) as usize,
                     )
                 },
-                |at| line_column(source, at),
+                |at| lines.at(at),
             );
             Some(DocumentLink { raw, line, column })
         })
@@ -918,6 +914,7 @@ fn document_links(path: &str, source: &str) -> Result<Vec<DocumentLink>, String>
 fn spelled_links(source: &str) -> Vec<DocumentLink> {
     let link = Regex::new(r#"!?\[[^\]\n]*\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)"#).unwrap();
     let opaque = opaque_ranges(source);
+    let lines = Lines::new(source);
     link.captures_iter(source)
         .filter_map(|capture| Some((capture.get(0)?, capture.get(1)?)))
         .filter(|(whole, _)| {
@@ -927,7 +924,7 @@ fn spelled_links(source: &str) -> Vec<DocumentLink> {
                     .any(|(start, end)| whole.start() >= *start && whole.start() < *end)
         })
         .map(|(_, target)| {
-            let (line, column) = line_column(source, target.start());
+            let (line, column) = lines.at(target.start());
             DocumentLink {
                 raw: target.as_str().to_owned(),
                 line,
@@ -937,13 +934,34 @@ fn spelled_links(source: &str) -> Vec<DocumentLink> {
         .collect()
 }
 
-fn line_column(source: &str, at: usize) -> (usize, usize) {
-    let before = &source[..at];
-    let last = before.rsplit('\n').next().unwrap_or("");
-    (
-        before.matches('\n').count() + 1,
-        last.encode_utf16().count() + 1,
-    )
+/// Line and UTF-16 column by byte offset, without a new scan per lookup.
+struct Lines {
+    starts: Vec<usize>,
+    /// UTF-16 units before each byte.
+    units: Vec<u32>,
+}
+
+impl Lines {
+    fn new(source: &str) -> Self {
+        let mut starts = vec![0];
+        let mut units = Vec::with_capacity(source.len() + 1);
+        let mut unit = 0;
+        for (at, character) in source.char_indices() {
+            units.extend(std::iter::repeat_n(unit, character.len_utf8()));
+            unit += character.len_utf16() as u32;
+            if character == '\n' {
+                starts.push(at + 1);
+            }
+        }
+        units.push(unit);
+        Self { starts, units }
+    }
+
+    fn at(&self, offset: usize) -> (usize, usize) {
+        let line = self.starts.partition_point(|start| *start <= offset);
+        let column = self.units[offset] - self.units[self.starts[line - 1]] + 1;
+        (line, column as usize)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -969,13 +987,14 @@ pub(crate) fn local_target(from: &str, raw: &str) -> LocalTarget {
     if scheme || raw.starts_with('/') {
         return LocalTarget::Elsewhere;
     }
-    let mut parts = raw.split('#');
-    let path = parts.next().unwrap_or_default();
+    let (path, fragment) = raw
+        .split_once('#')
+        .map_or((raw, None), |(path, fragment)| (path, Some(fragment)));
     let path = path.split('?').next().unwrap_or_default();
     if path.is_empty() {
         return LocalTarget::Elsewhere;
     }
-    let fragment = parts.next().map(percent_decode);
+    let fragment = fragment.map(percent_decode);
     let (Some(path), Some(fragment)) = (
         percent_decode(path),
         fragment.map_or(Some(None), |id| id.map(Some)),

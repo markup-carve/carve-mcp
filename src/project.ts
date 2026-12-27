@@ -5,7 +5,6 @@ import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import type { LintPlatform, Warning as LintWarning } from './engine.js';
 import { childEntries } from './ast-fields.js';
-import { stringOffsetOfByte } from '@markup-carve/carve';
 import { expandDocument } from './includes.js';
 import { lint, parse } from './tools.js';
 import { formatWorkspaceSource } from './edits.js';
@@ -59,10 +58,34 @@ function opaqueRanges(source: string): Array<[number, number]> {
   return ranges;
 }
 
-function lineColumn(source: string, offset: number) {
-  const before = source.slice(0, offset);
-  const lines = before.split('\n');
-  return { line: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 };
+/** Line and column by string offset, without a new scan per lookup. */
+function lineColumns(source: string): (offset: number) => { line: number; column: number } {
+  const starts = [0];
+  for (let at = source.indexOf('\n'); at >= 0; at = source.indexOf('\n', at + 1)) starts.push(at + 1);
+  return (offset) => {
+    let low = 0;
+    let high = starts.length;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (starts[middle]! <= offset) low = middle; else high = middle;
+    }
+    return { line: low + 1, column: offset - starts[low]! + 1 };
+  };
+}
+
+/** String offsets by UTF-8 byte offset, without a new scan per lookup. */
+function stringOffsets(source: string): (byte: number) => number {
+  const offsets = new Uint32Array(Buffer.byteLength(source) + 1);
+  let byte = 0;
+  let unit = 0;
+  for (const character of source) {
+    const end = byte + Buffer.byteLength(character);
+    offsets.fill(unit, byte, end);
+    byte = end;
+    unit += character.length;
+  }
+  offsets[byte] = unit;
+  return (at) => offsets[Math.min(at, byte)]!;
 }
 
 type MarkdownNode = {
@@ -94,7 +117,9 @@ function headingText(nodes: MarkdownNode[]): string {
 }
 
 function documentLinks(path: string, source: string): Array<{ raw: string; line: number; column: number }> {
+  const lineColumn = lineColumns(source);
   if (CARVE_EXTENSIONS.has(extname(path).toLowerCase())) {
+    const stringOffset = stringOffsets(source);
     const links: Array<{ raw: string; line: number; column: number }> = [];
     const walk = (value: unknown): void => {
       if (Array.isArray(value)) { value.forEach(walk); return; }
@@ -103,12 +128,12 @@ function documentLinks(path: string, source: string): Array<{ raw: string; line:
       if (node.type === 'link' && typeof node.href === 'string') {
         const pos = node.pos as { startOffset?: number; endOffset?: number; startLine?: number; startColumn?: number } | undefined;
         // Positions are UTF-8 byte offsets in 0.2.
-        const start = stringOffsetOfByte(source, pos?.startOffset ?? 0);
-        const segment = source.slice(start, pos?.endOffset === undefined ? undefined : stringOffsetOfByte(source, pos.endOffset));
+        const start = stringOffset(pos?.startOffset ?? 0);
+        const segment = source.slice(start, pos?.endOffset === undefined ? undefined : stringOffset(pos.endOffset));
         const marker = node.key ? -1 : segment.indexOf('](');
         const hrefAt = marker < 0 ? -1 : segment.indexOf(node.href, marker + 2);
         const location = hrefAt < 0 ? { line: pos?.startLine ?? 1, column: pos?.startColumn ?? 1 }
-          : lineColumn(source, start + hrefAt);
+          : lineColumn(start + hrefAt);
         links.push({ raw: node.href, ...location });
       }
       for (const [, child] of childEntries(node)) walk(child);
@@ -121,14 +146,14 @@ function documentLinks(path: string, source: string): Array<{ raw: string; line:
     markdownWalk(source, (node, definitions) => {
       const raw = node.type === 'link' ? node.url
         : node.type === 'linkReference' ? definitions.get(node.identifier?.toLowerCase() ?? '') : undefined;
-      if (raw) links.push({ raw, ...lineColumn(source, node.position?.start.offset ?? 0) });
+      if (raw) links.push({ raw, ...lineColumn(node.position?.start.offset ?? 0) });
     });
     return links;
   }
   const opaque = opaqueRanges(source);
   return [...source.matchAll(LINK)].filter((match) => !match[0].startsWith('!')
     && !opaque.some(([start, end]) => (match.index ?? 0) >= start && (match.index ?? 0) < end))
-    .map((match) => ({ raw: match[1]!, ...lineColumn(source, (match.index ?? 0) + match[0].indexOf(match[1]!)) }));
+    .map((match) => ({ raw: match[1]!, ...lineColumn((match.index ?? 0) + match[0].indexOf(match[1]!)) }));
 }
 
 // Carve ids compare exactly (carve#2732). Markdown and Djot targets keep the
@@ -169,7 +194,9 @@ function anchorIdsFromTree(tree: unknown, fold: boolean): Set<string> {
 
 function localTarget(from: string, raw: string): { path: string; fragment?: string } | { invalid: string } | undefined {
   if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(raw)) return undefined;
-  const [encodedPath, encodedFragment] = raw.split('#', 2);
+  const hash = raw.indexOf('#');
+  const encodedPath = hash < 0 ? raw : raw.slice(0, hash);
+  const encodedFragment = hash < 0 ? undefined : raw.slice(hash + 1);
   if (!encodedPath) return undefined;
   let decodedPath: string;
   let fragment: string | undefined;

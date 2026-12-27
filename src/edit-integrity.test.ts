@@ -245,6 +245,22 @@ describe('reference kinds', () => {
   });
 });
 
+describe('link destinations', () => {
+  it('keeps every number sign of a fragment', async () => {
+    const { workspace } = await project({ 'a.crv': '[x](b.crv#ok#bad) [y](#top#bad)\n', 'b.crv': '{#ok}\nB\n' });
+    const review = await reviewWorkspace(workspace, 0, {});
+    expect(review.projectWarnings.map(({ target }) => target)).toEqual(['b.crv#ok#bad']);
+    const graph = await buildReferenceGraph(workspace, 0);
+    expect(graph.brokenReferences.map(({ targetId }) => targetId)).toEqual(['ok#bad', 'top#bad']);
+  });
+
+  it('locates a link by line and UTF-16 column', async () => {
+    const { workspace } = await project({ 'a.crv': '\u{1F41C} é\n\n\u{1F41C} [a](x.crv) [b](y.crv)\r\n[c](z.crv)\n' });
+    const review = await reviewWorkspace(workspace, 0, {});
+    expect(review.projectWarnings.map(({ line, column }) => [line, column])).toEqual([[3, 8], [3, 19], [4, 5]]);
+  });
+});
+
 describe('loss counts', () => {
   it('reports the losses of a strict export', () => {
     expect(() => render('|= A |= < |\n| 1 | 2 |\n', 'markdown', { strictLosses: true })).toThrow(expect.objectContaining({ report: expect.objectContaining({ totalLosses: expect.any(Number), truncated: false }) }));
