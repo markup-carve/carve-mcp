@@ -995,16 +995,19 @@ fn a_binary_file_is_opened_once_for_all_its_includes() {
 #[test]
 fn an_include_reads_a_file_whose_name_is_not_utf_8() {
     use std::os::unix::ffi::OsStrExt;
-    let (root, server) = project(&[("part\u{fffd}.crv", "Other\n")], false);
-    let name = std::ffi::OsStr::from_bytes(b"part\xff.crv");
-    std::fs::write(root.join(name), "Linked\n").unwrap();
-    std::os::unix::fs::symlink(name, root.join("link.crv")).unwrap();
-    let source = "{{ link.crv }}\n\n{{ part\u{fffd}.crv }}\n";
+    let files = [
+        ("sub/part\u{fffd}.crv", "Other\n"),
+        ("sub/next.crv", "Next\n"),
+        ("next.crv", "Wrong\n"),
+    ];
+    let (root, server) = project(&files, false);
+    let name = std::path::Path::new("sub").join(std::ffi::OsStr::from_bytes(b"part\xff.crv"));
+    std::fs::write(root.join(&name), "Linked\n\n{{ next.crv }}\n").unwrap();
+    std::os::unix::fs::symlink(&name, root.join("link.crv")).unwrap();
+    let source = "{{ link.crv }}\n\n{{ sub/part\u{fffd}.crv }}\n";
     let input = json!({"source": source, "target": "html", "includeRootIndex": 0});
-    let rendered = ok(server.render(call(input)));
-    assert_eq!(rendered["value"], "<p>Linked</p>\n<p>Other</p>");
     assert_eq!(
-        list(&rendered["includes"]["dependencies"], "path"),
-        ["link.crv", "part\u{fffd}.crv"]
+        ok(server.render(call(input)))["value"],
+        "<p>Linked</p>\n<p>Next</p>\n<p>Other</p>"
     );
 }

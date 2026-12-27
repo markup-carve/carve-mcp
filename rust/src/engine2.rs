@@ -410,11 +410,9 @@ fn find_include(
     let lexical_id = lexical
         .to_string_lossy()
         .replace(std::path::MAIN_SEPARATOR, "/");
-    // A name that is not UTF-8 could collide with another once written out.
-    let id = resolved.to_str().map_or_else(
-        || lexical_id.clone(),
-        |id| id.replace(std::path::MAIN_SEPARATOR, "/"),
-    );
+    let id = resolved
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
     if scope
         .allowed
         .as_ref()
