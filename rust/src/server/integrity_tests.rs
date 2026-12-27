@@ -470,6 +470,8 @@ fn include_findings_are_located_in_the_supplied_source() {
         json!({"source": "{{ gone.crv }}", "includeRootIndex": 0}),
     )));
     assert_eq!(value["warnings"][0]["path"], "/children/0");
+    let value = ok(server.lint(call(json!({"source": "{{ gone.crv }}"}))));
+    assert_eq!(value["warnings"][0]["path"], "/children/0");
 }
 
 #[test]

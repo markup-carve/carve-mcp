@@ -556,6 +556,11 @@ pub(crate) fn lint_warnings(
         add_include_findings(&mut entries, parsed.diagnostics);
         add_include_paths(&mut entries, &parsed.tree)?;
     }
+    if options.includes.is_none() && entries.iter().any(is_include_finding) {
+        let tree =
+            api::parse(source, &api::ParseOptions::default()).map_err(|error| error.to_string())?;
+        add_include_paths(&mut entries, &tree)?;
+    }
     let mut texts = Texts::new(source, scope);
     Ok(entries
         .iter()

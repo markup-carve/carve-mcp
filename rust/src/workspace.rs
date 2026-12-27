@@ -41,6 +41,18 @@ pub struct ReviewConfiguration {
     pub check_anchors: Option<bool>,
 }
 
+/// What a workspace review reads and checks.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Scan {
+    pub max_depth: usize,
+    pub limit: usize,
+    pub github: bool,
+    pub check_links: bool,
+    pub check_anchors: bool,
+    /// Also resolves includes, and fails an incomplete scan.
+    pub strict: bool,
+}
+
 fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -405,39 +417,24 @@ impl Workspace {
         )
     }
 
-    pub fn review(
-        &self,
-        root_index: usize,
-        max_depth: usize,
-        limit: usize,
-        github: bool,
-        check_links: bool,
-        check_anchors: bool,
-        strict: bool,
-    ) -> Result<Value, String> {
-        self.review_with_replacement(
-            root_index,
-            max_depth,
-            limit,
-            github,
-            check_links,
-            check_anchors,
-            None,
-            strict,
-        )
+    pub(crate) fn review(&self, root_index: usize, scan: Scan) -> Result<Value, String> {
+        self.review_with_replacement(root_index, scan, None)
     }
 
     pub(crate) fn review_with_replacement(
         &self,
         root_index: usize,
-        max_depth: usize,
-        limit: usize,
-        github: bool,
-        check_links: bool,
-        check_anchors: bool,
+        scan: Scan,
         replacement: Option<(&str, &str)>,
-        strict: bool,
     ) -> Result<Value, String> {
+        let Scan {
+            max_depth,
+            limit,
+            github,
+            check_links,
+            check_anchors,
+            strict,
+        } = scan;
         let listing = self.list(root_index, max_depth, limit)?;
         let paths = listing["files"].as_array().expect("files array");
         let discovered = paths
@@ -1073,6 +1070,17 @@ mod tests {
     use super::*;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    fn scan(check: bool) -> Scan {
+        Scan {
+            max_depth: 10,
+            limit: 500,
+            github: false,
+            check_links: check,
+            check_anchors: check,
+            strict: false,
+        }
+    }
+
     // The test-only 0.1 crate shares the package name, so select the runtime version.
     #[test]
     fn reported_engine_version_matches_the_locked_engine() {
@@ -1129,15 +1137,11 @@ mod tests {
             workspace.list(0, 10, 500).unwrap()["files"],
             json!(["docs/guide.crv", "index.crv", "notes.txt"])
         );
-        let review = workspace
-            .review(0, 10, 500, false, true, true, false)
-            .unwrap();
+        let review = workspace.review(0, scan(true)).unwrap();
         assert_eq!(review["filesChecked"], 2);
         assert_eq!(review["projectWarnings"][0]["rule"], "missing-local-file");
         assert_eq!(review["projectWarnings"][1]["rule"], "unreadable-document");
-        let lint_only = workspace
-            .review(0, 10, 500, false, false, false, false)
-            .unwrap();
+        let lint_only = workspace.review(0, scan(false)).unwrap();
         assert!(
             lint_only["files"]
                 .as_array()
@@ -1210,9 +1214,7 @@ mod tests {
             ReviewConfiguration::default(),
         )
         .unwrap();
-        let review = workspace
-            .review(0, 10, 500, false, true, true, false)
-            .unwrap();
+        let review = workspace.review(0, scan(true)).unwrap();
         let broken: Vec<&str> = review["projectWarnings"]
             .as_array()
             .unwrap()
@@ -1240,9 +1242,7 @@ mod tests {
             ReviewConfiguration::default(),
         )
         .unwrap();
-        let review = workspace
-            .review(0, 10, 500, false, true, true, false)
-            .unwrap();
+        let review = workspace.review(0, scan(true)).unwrap();
         let broken: Vec<&str> = review["projectWarnings"]
             .as_array()
             .unwrap()

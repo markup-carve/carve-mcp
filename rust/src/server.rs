@@ -2598,21 +2598,23 @@ impl CarveServer {
             .and_then(|workspace| {
                 workspace.review(
                     input.root_index,
-                    input
-                        .max_depth
-                        .unwrap_or_else(|| workspace.review_max_depth()),
-                    input.limit.unwrap_or_else(|| workspace.review_limit()),
-                    input.platforms.as_ref().map_or_else(
-                        || workspace.review_github(),
-                        |platforms| {
-                            platforms
-                                .iter()
-                                .any(|platform| matches!(platform, LintPlatform::Github))
-                        },
-                    ),
-                    workspace.check_links(),
-                    workspace.check_anchors(),
-                    input.strict,
+                    crate::workspace::Scan {
+                        max_depth: input
+                            .max_depth
+                            .unwrap_or_else(|| workspace.review_max_depth()),
+                        limit: input.limit.unwrap_or_else(|| workspace.review_limit()),
+                        github: input.platforms.as_ref().map_or_else(
+                            || workspace.review_github(),
+                            |platforms| {
+                                platforms
+                                    .iter()
+                                    .any(|platform| matches!(platform, LintPlatform::Github))
+                            },
+                        ),
+                        check_links: workspace.check_links(),
+                        check_anchors: workspace.check_anchors(),
+                        strict: input.strict,
+                    },
                 )
             }) {
             Ok(value) => Self::output(value),

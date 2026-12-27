@@ -1,5 +1,9 @@
 //! Workspace edit receipt and project scan guards.
-use crate::{blocks::sha256_text, failure::ToolFailure, workspace::Workspace};
+use crate::{
+    blocks::sha256_text,
+    failure::ToolFailure,
+    workspace::{Scan, Workspace},
+};
 use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
@@ -46,13 +50,15 @@ fn review(
 ) -> Result<Value, String> {
     workspace.review_with_replacement(
         root,
-        workspace.review_max_depth(),
-        workspace.review_limit(),
-        workspace.review_github(),
-        true,
-        true,
+        Scan {
+            max_depth: workspace.review_max_depth(),
+            limit: workspace.review_limit(),
+            github: workspace.review_github(),
+            check_links: true,
+            check_anchors: true,
+            strict: true,
+        },
         source.map(|source| (path, source)),
-        true,
     )
 }
 fn complete(value: &Value, path: &str) -> Result<(), ToolFailure> {
