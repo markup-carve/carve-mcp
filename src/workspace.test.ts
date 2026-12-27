@@ -144,7 +144,7 @@ describe('workspace operations', () => {
   it('checks Markdown reference links and leaves code and unused definitions alone', async () => {
     const root = await mkdtemp(join(tmpdir(), 'carve-mcp-'));
     await writeFile(join(root, 'index.md'),
-      '[missing][ref]\n\n[ref]: missing.md\n[unused]: absent.md\n\n`[code][ref]`\n');
+      '[missing][ref]\n\n[ref]: missing.md\n[ref]: later.md\n[unused]: absent.md\n\n`[code][ref]`\n');
     const review = await reviewWorkspace(await prepareWorkspace({ roots: [root] }), 0, { strict: true });
     expect(review.projectWarnings.map(({ rule, target }) => ({ rule, target }))).toEqual([
       { rule: 'missing-local-file', target: 'missing.md' },

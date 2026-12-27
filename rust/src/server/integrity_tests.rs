@@ -973,6 +973,28 @@ fn files_past_the_snapshot_are_refused_by_size_in_every_tool() {
 }
 
 #[test]
+fn an_html_render_builds_the_text_of_an_oversized_file_once_per_include() {
+    let (root, server) = project(&[], false);
+    std::fs::write(root.join("huge.txt"), "a ".repeat(4_500_000)).unwrap();
+    let scope = server.include_scope(Some(0), None).unwrap().unwrap();
+    let source = "{{ huge.txt }}\n\n".repeat(3);
+    let settings = RenderSettings::default();
+    let (value, report) =
+        crate::engine2::render_document(&source, "html", &settings, Some(&scope), None).unwrap();
+    assert_eq!(scope.fillers(), 3);
+    assert_eq!(
+        list(&report.unwrap()["warnings"], "rule"),
+        ["include-budget"; 3]
+    );
+    let losses = &value["diagnostics"];
+    assert_eq!(list(losses, "code"), ["include-unresolved"; 3]);
+    assert_eq!(
+        list(losses, "path"),
+        ["/children/0", "/children/1", "/children/2"]
+    );
+}
+
+#[test]
 fn a_binary_file_is_opened_once_for_all_its_includes() {
     let (root, server) = project(&[], false);
     std::fs::write(root.join("binary.txt"), vec![0; 8_000_000]).unwrap();
@@ -1010,4 +1032,257 @@ fn an_include_reads_a_file_whose_name_is_not_utf_8() {
         ok(server.render(call(input)))["value"],
         "<p>Linked</p>\n<p>Next</p>\n<p>Other</p>"
     );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn files_whose_names_are_not_utf_8_stay_apart() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, os::unix::fs::symlink};
+    let files = [
+        ("bad\u{fffd}/next.crv", "Wrong\n"),
+        ("part\u{fffd}.crv", "Real\n"),
+    ];
+    let (root, server) = project(&files, false);
+    let directory = OsStr::from_bytes(b"bad\xff");
+    std::fs::create_dir(root.join(directory)).unwrap();
+    std::fs::write(root.join(directory).join("a.crv"), "A\n\n{{ next.crv }}\n").unwrap();
+    std::fs::write(
+        root.join(directory).join("next.crv"),
+        "Next\n\n{{ gone.crv }}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(OsStr::from_bytes(b"part\xff.crv")),
+        "One\n\n{{ two.crv }}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join(OsStr::from_bytes(b"part\xfe.crv")), "Two\n").unwrap();
+    symlink(directory, root.join("linked")).unwrap();
+    symlink(OsStr::from_bytes(b"part\xff.crv"), root.join("one.crv")).unwrap();
+    symlink(OsStr::from_bytes(b"part\xfe.crv"), root.join("two.crv")).unwrap();
+    let render = |source: &str, path: &str| {
+        ok(server.render(call(
+            json!({"source": source, "sourcePath": path, "target": "html", "includeRootIndex": 0}),
+        )))
+    };
+    let nested = render("{{ linked/a.crv }}\n", "main.crv");
+    assert_eq!(
+        nested["value"],
+        "<p>A</p>\n<p>Next</p>\n<p>{{ gone.crv }}</p>"
+    );
+    assert_eq!(
+        nested["includes"]["dependencies"],
+        json!([
+            {"path": "bad\\xFF/a.crv", "resolved": true},
+            {"path": "bad\\xFF/next.crv", "resolved": true},
+            {"path": "bad\\xFF/gone.crv", "resolved": false},
+        ])
+    );
+    // One name must not look like a cycle to the other.
+    let apart = render("{{ one.crv }}\n", "part\u{fffd}.crv");
+    assert_eq!(apart["value"], "<p>One</p>\n<p>Two</p>");
+    let listed = server.workspace.as_ref().unwrap().list(0, 10, 500).unwrap();
+    assert_eq!(
+        listed["files"],
+        json!([
+            "bad\\xFF/a.crv",
+            "bad\\xFF/next.crv",
+            "bad\u{fffd}/next.crv",
+            "part\\xFE.crv",
+            "part\\xFF.crv",
+            "part\u{fffd}.crv",
+        ])
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_that_spells_an_escaped_byte_is_another_file() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt, os::unix::fs::symlink};
+    let (root, server) = project(&[("a\\xFF.crv", "Spelled\n"), ("b\\x.crv", "")], false);
+    let byte = OsStr::from_bytes(b"a\xff.crv");
+    std::fs::write(root.join(byte), "Byte\n\n{{ spelled.crv }}\n").unwrap();
+    symlink(byte, root.join("byte.crv")).unwrap();
+    symlink("a\\xFF.crv", root.join("spelled.crv")).unwrap();
+    let rendered = ok(server.render(call(
+        json!({"source": "{{ byte.crv }}\n", "sourcePath": "main.crv", "target": "html", "includeRootIndex": 0}),
+    )));
+    assert_eq!(rendered["value"], "<p>Byte</p>\n<p>Spelled</p>");
+    let listed = server.workspace.as_ref().unwrap().list(0, 10, 500).unwrap();
+    assert_eq!(
+        listed["files"],
+        json!(["a\\x5CxFF.crv", "a\\xFF.crv", "b\\x.crv"])
+    );
+}
+
+#[test]
+fn a_review_checks_markdown_reference_links() {
+    let source = "# Guide
+
+See [the page][Gone], [also  gone][], [gone] and ![shot][gone].
+[![shot](a.png)][gone] [escaped\\]][gone] [text][other] [ok][here] [bad]
+[inline](missing.md), `[gone]`, \\[gone], [gone][nowhere], [note]
+
+```
+[gone]
+```
+
+[Gone]: gone.md \"Title\"
+[gone]: here.md
+[also
+gone]: <also gone.md>
+> [here]: here.md#top
+[bad]: a\\_b.md
+[unused]: unused.md
+[^gone]: footnote.md
+[note]: this is text
+";
+    let (_, server) = project(&[("guide.md", source), ("here.md", "# Top\n")], false);
+    let value = review(&server, json!({"rootIndex": 0}));
+    let found: Vec<_> = value["projectWarnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["target"].as_str().unwrap(),
+                row["line"].as_u64().unwrap(),
+                row["column"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("gone.md", 3, 5),
+            ("also gone.md", 3, 23),
+            ("gone.md", 3, 39),
+            ("gone.md", 4, 1),
+            ("gone.md", 4, 24),
+            ("a_b.md", 4, 67),
+            ("missing.md", 5, 10),
+        ]
+    );
+}
+
+#[test]
+fn a_review_reads_markdown_as_markdown() {
+    for (source, targets) in [
+        ("    [ref]\n\n<!-- [ref] -->\n\n[ref]: gone.md\n", vec![]),
+        ("See [ref]\n[ref]: gone.md\n", vec![]),
+        ("- [ref]: gone.md\n\n[ref]\n", vec!["gone.md"]),
+        ("[here](ok.md \"[ref]\")\n\n[ref]: gone.md\n", vec![]),
+        ("[ref]\n\n[ref]: a&amp;b.md\n", vec!["a&b.md"]),
+        ("[SS]\n\n[\u{df}]: gone.md\n", vec!["gone.md"]),
+        ("\\![ref]\n\n[ref]: gone.md\n", vec!["gone.md"]),
+        ("![see [docs](gone.md)](ok.md)\n", vec![]),
+        ("Text\n\n[^1]: see [a](gone.md)\n", vec!["gone.md"]),
+        (
+            "x[^1]\n\n[^1]: one\n\n[^1]: [a](gone.md)\n",
+            vec!["gone.md"],
+        ),
+        ("[r]\n\n[r]: gone.md\n[r]: later.md\n", vec!["gone.md"]),
+        ("a [\u{1}] b\n\n[r]: gone.md\n", vec![]),
+        (
+            "- [x] done\n\n  [x]\n- a [x] b\n\n[x]: gone.md\n",
+            vec!["gone.md"; 2],
+        ),
+        (
+            "> [a\n> \\]b][]\n>\n> [a \\]b]:\n>   gone.md\n",
+            vec!["gone.md"],
+        ),
+    ] {
+        let (_, server) = project(&[("guide.md", source), ("ok.md", "")], false);
+        let value = review(&server, json!({"rootIndex": 0}));
+        assert_eq!(
+            list(&value["projectWarnings"], "target"),
+            targets,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn many_references_neither_hide_a_broken_link_nor_copy_without_bound() {
+    let source = format!(
+        "{}\n\nSee [guide].\n\n[r]: https://example.com/{}\n[guide]: gone.md\n",
+        "[r] ".repeat(100_000),
+        "x".repeat(100_000)
+    );
+    let targets = crate::workspace::markdown_targets(&source);
+    assert!(targets.iter().map(String::len).sum::<usize>() < 5 << 20);
+    assert!(targets.len() > 2);
+    assert_eq!(targets.last().unwrap(), "gone.md");
+}
+
+#[test]
+fn a_lone_carriage_return_does_not_move_a_link() {
+    let source = "one\rtwo\rthree\n\nplain\r\n\r\nx\ry [a](gone.md)\n\n[r]\n\n[r]: lost.md\n";
+    let (_, server) = project(&[("guide.md", source)], false);
+    let value = review(&server, json!({"rootIndex": 0}));
+    let lines: Vec<_> = value["projectWarnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["target"].as_str().unwrap(),
+                row["line"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(lines, [("gone.md", 5), ("lost.md", 7)]);
+}
+
+#[test]
+fn a_linked_image_does_not_give_the_place_of_the_link() {
+    let source = "[![logo](docs/logo.md)](docs/logo.md)\n";
+    let (_, server) = project(&[("guide.md", source)], false);
+    let value = review(&server, json!({"rootIndex": 0}));
+    assert_eq!(value["projectWarnings"][0]["column"], 25);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_link_in_a_directory_with_an_escaped_name_finds_its_neighbor() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let (root, server) = project(
+        &[("e\\xFF/a.md", "[a](ok.md)\n"), ("e\\xFF/ok.md", "")],
+        false,
+    );
+    let directory = root.join(OsStr::from_bytes(b"d\xff"));
+    std::fs::create_dir(&directory).unwrap();
+    std::fs::write(directory.join("a.md"), "[a](ok.md)\n").unwrap();
+    std::fs::write(directory.join("m.crv"), "[a](ok.md) [b](gone.md)\n").unwrap();
+    std::fs::write(directory.join("ok.md"), "").unwrap();
+    let value = review(&server, json!({"rootIndex": 0}));
+    assert_eq!(list(&value["projectWarnings"], "target"), ["gone.md"]);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_listed_name_reads_the_file_it_lists() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let (root, server) = project(&[("a\\xFF.md", "[a](spelled.md)\n")], false);
+    std::fs::write(root.join(OsStr::from_bytes(b"a\xff.md")), "[a](byte.md)\n").unwrap();
+    let value = review(&server, json!({"rootIndex": 0}));
+    let found: Vec<_> = value["projectWarnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["path"].as_str().unwrap(),
+                row["target"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [("a\\x5CxFF.md", "spelled.md"), ("a\\xFF.md", "byte.md")]
+    );
+    let workspace = server.workspace.as_ref().unwrap();
+    for path in ["\\x2E\\x2E/a.md", "\\x2Fetc.md", "a\\x00.md"] {
+        assert!(workspace.read(0, path).is_err(), "{path} is readable");
+    }
 }

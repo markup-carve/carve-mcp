@@ -41,6 +41,8 @@ struct Snapshot {
     kept: usize,
     #[cfg(test)]
     opened: usize,
+    #[cfg(test)]
+    fillers: usize,
     /// The texts handed to the engine, by id.
     texts: HashMap<String, Arc<[u8]>>,
     /// The targets the snapshot had no room for. The engine has no such cause
@@ -117,8 +119,14 @@ impl IncludeScope {
     }
 
     fn config(&self) -> Result<api::Includes, String> {
+        self.config_for(true)
+    }
+
+    /// Without `causes` the findings of the expansion do not tell a file that is
+    /// too large from one that cannot be read.
+    fn config_for(&self, causes: bool) -> Result<api::Includes, String> {
         let root = std::fs::canonicalize(&self.root).map_err(|error| error.to_string())?;
-        let mut includes = api::Includes::new(include_resolver(root, self.clone()));
+        let mut includes = api::Includes::new(include_resolver(root, self.clone(), causes));
         includes.file.clone_from(&self.source_path);
         Ok(includes)
     }
@@ -137,6 +145,11 @@ impl IncludeScope {
         self.snapshot().opened
     }
 
+    #[cfg(test)]
+    pub(crate) fn fillers(&self) -> usize {
+        self.snapshot().fillers
+    }
+
     /// The text an include of this call read from `file`.
     fn text(&self, file: &str) -> String {
         if let Some(content) = self.replacements.get(file) {
@@ -148,16 +161,16 @@ impl IncludeScope {
             .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
             .unwrap_or_default()
     }
+}
 
-    /// The path below the root that `path` in the file `from` stands for.
-    fn target(&self, from: Option<&str>, path: &str) -> Option<String> {
-        let base = from
-            .or(self.source_path.as_deref())
-            .and_then(|from| Path::new(from).parent())
-            .unwrap_or(Path::new(""));
-        let joined = crate::workspace::rooted_normalize(&base.join(path))?;
-        Some(crate::workspace::relative_string(&joined))
-    }
+/// The id of the path below the root that `path` in the file `from` leads to.
+fn include_target(from: Option<&str>, path: &str) -> Option<String> {
+    let mut base = from
+        .map(crate::workspace::relative_path)
+        .unwrap_or_default();
+    base.pop();
+    let joined = crate::workspace::rooted_normalize(&base.join(path))?;
+    Some(crate::workspace::relative_string(&joined))
 }
 
 /// The texts that diagnostics count their ranges in: the source of the call,
@@ -311,7 +324,8 @@ pub(crate) fn render_document(
     }
     // Rendered from source, not from the included tree: only then does the
     // engine say where a loss is.
-    options.includes = scope.map(IncludeScope::config).transpose()?;
+    // The report has the causes, and the findings of this expansion are dropped.
+    options.includes = scope.map(|scope| scope.config_for(false)).transpose()?;
     let mut rendered = host
         .render_with_diagnostics(source, &options)
         .map_err(|error| render_failure(&error, maximum))?;
@@ -337,20 +351,21 @@ pub(crate) fn render_document(
     ))
 }
 
-fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
+fn include_resolver(root: PathBuf, scope: IncludeScope, causes: bool) -> api::Resolver {
     Arc::new(move |request: &api::Request<'_>| {
         use api::Cause;
         if Path::new(request.path).is_absolute() {
             return Err(Cause::OutsideRoot);
         }
-        let base = request
-            .from
-            .and_then(|from| Path::new(from).parent())
-            .unwrap_or(Path::new(""));
-        let lexical = crate::workspace::rooted_normalize(&base.join(request.path))
-            .ok_or(Cause::OutsideRoot)?;
         let code = request.options.code.is_some();
         let mut snapshot = scope.snapshot();
+        let mut base = request
+            .from
+            .map(crate::workspace::relative_path)
+            .unwrap_or_default();
+        base.pop();
+        let lexical = crate::workspace::rooted_normalize(&base.join(request.path))
+            .ok_or(Cause::OutsideRoot)?;
         let key = (lexical, code);
         let (id, canonical) = match snapshot.found.get(&key) {
             Some(answer) => answer.clone(),
@@ -369,8 +384,13 @@ fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
                 Ok(api::IncludeAnswer::new(bytes.to_vec(), id))
             }
             Err(Refusal::Cause(cause)) => Err(cause),
+            Err(Refusal::TooLarge) if !causes => Err(Cause::Unreadable),
             // Filler for the engine to refuse by its size.
             Err(Refusal::TooLarge) => {
+                #[cfg(test)]
+                {
+                    snapshot.fillers += 1;
+                }
                 Ok(api::IncludeAnswer::new(vec![b' '; INCLUDE_BYTES + 1], id))
             }
             // The engine reports the cycle before it looks at the text.
@@ -407,12 +427,8 @@ fn find_include(
     let resolved = canonical
         .strip_prefix(root)
         .map_err(|_| Cause::OutsideRoot)?;
-    let lexical_id = lexical
-        .to_string_lossy()
-        .replace(std::path::MAIN_SEPARATOR, "/");
-    let id = resolved
-        .to_string_lossy()
-        .replace(std::path::MAIN_SEPARATOR, "/");
+    let lexical_id = crate::workspace::relative_string(lexical);
+    let id = crate::workspace::relative_string(resolved);
     if scope
         .allowed
         .as_ref()
@@ -579,8 +595,8 @@ fn name_size_refusals(
     let refused: BTreeSet<_> = directives(&tree)
         .into_iter()
         .filter(|directive| {
-            scope
-                .target(directive.file.as_deref(), &directive.target)
+            let from = directive.file.as_deref().or(scope.source_path.as_deref());
+            include_target(from, &directive.target)
                 .is_some_and(|target| snapshot.without_room.contains(&target))
         })
         .map(|directive| (directive.file, directive.range.start_offset))
@@ -611,10 +627,10 @@ fn dependencies(tree: &api::Tree, scope: &IncludeScope) -> Vec<Value> {
     let mut rows: Vec<Value> = Vec::new();
     for dependency in api::include_dependencies(tree) {
         let read = dependency.file.is_some();
-        let Some(path) = dependency
-            .file
-            .or_else(|| scope.target(dependency.from.as_deref(), &dependency.path))
-        else {
+        let Some(path) = dependency.file.or_else(|| {
+            let from = dependency.from.as_deref().or(scope.source_path.as_deref());
+            include_target(from, &dependency.path)
+        }) else {
             continue;
         };
         match rows.iter_mut().find(|row| row["path"] == path) {
