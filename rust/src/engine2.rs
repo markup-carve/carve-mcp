@@ -5,81 +5,88 @@ use crate::failure::ToolFailure;
 use carve2::api;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
 };
 
 /// The most included text one expansion takes (C2-N-065).
 const INCLUDE_BYTES: usize = 8_388_608;
 
-/// The most text the includes of one call may keep in memory.
+/// The most text the includes of one call may keep in memory. One expansion
+/// takes at most a quarter of it; the rest is room for texts the engine refuses
+/// after reading them, which it does not tell the resolver.
 const SNAPSHOT_BYTES: usize = 4 * INCLUDE_BYTES;
 
-/// What a call remembers of a file it read.
-#[derive(Debug)]
-enum Seen {
-    Kept(Vec<u8>),
-    /// Not kept, for want of room; read again and compared.
-    Digest([u8; 32]),
-    /// No expansion takes it, whatever else it holds.
-    TooLarge,
+/// Why a call has no text for a file.
+#[derive(Debug, Clone, Copy)]
+enum Refusal {
+    Cause(api::Cause),
+    /// The text would exceed this many bytes.
+    Size(usize),
 }
 
 /// What the includes of one call read. A call expands its includes more than
 /// once; each expansion must see the same files, and the same missing ones.
 #[derive(Debug, Default)]
 struct Snapshot {
-    /// The file id behind a path, as a code include or not.
-    answers: HashMap<(PathBuf, bool), Result<String, api::Cause>>,
-    files: HashMap<String, Seen>,
+    /// The id and canonical path behind a path, as a code include or not.
+    found: HashMap<(PathBuf, bool), Result<(String, PathBuf), api::Cause>>,
+    /// Every file opened, by canonical path. None is opened twice.
+    files: HashMap<PathBuf, Result<Arc<[u8]>, Refusal>>,
     kept: usize,
+    #[cfg(test)]
+    opened: usize,
+    /// The texts handed to the engine, by id.
+    texts: HashMap<String, Arc<[u8]>>,
+    /// The id and limit of each target refused by size. The engine has no such
+    /// cause for a resolver, so it calls these unreadable.
+    oversized: HashMap<String, (String, usize)>,
 }
 
 impl Snapshot {
-    fn text(&mut self, id: &str, path: &Path) -> Result<Vec<u8>, api::Cause> {
-        match self.files.get(id) {
-            Some(Seen::Kept(bytes)) => return Ok(bytes.clone()),
-            Some(Seen::TooLarge) => return Ok(past_the_limit()),
-            Some(Seen::Digest(_)) | None => {}
+    fn read(&mut self, path: &Path) -> Result<Arc<[u8]>, Refusal> {
+        if let Some(known) = self.files.get(path) {
+            return known.clone();
+        }
+        let answer = self.open(path);
+        self.files.insert(path.to_owned(), answer.clone());
+        answer
+    }
+
+    fn open(&mut self, path: &Path) -> Result<Arc<[u8]>, Refusal> {
+        #[cfg(test)]
+        {
+            self.opened += 1;
         }
         let mut bytes = Vec::new();
         std::fs::File::open(path)
             .and_then(|file| file.take(INCLUDE_BYTES as u64 + 1).read_to_end(&mut bytes))
-            .map_err(|_| api::Cause::Unreadable)?;
-        if let Some(Seen::Digest(digest)) = self.files.get(id) {
-            let same = *digest == <[u8; 32]>::from(Sha256::digest(&bytes));
-            return same.then_some(bytes).ok_or(api::Cause::Unreadable);
+            .map_err(|_| Refusal::Cause(api::Cause::Unreadable))?;
+        let cut_off = bytes.len() > INCLUDE_BYTES;
+        if !is_text(&bytes, cut_off) {
+            return Err(Refusal::Cause(api::Cause::NonText));
         }
-        let seen = if bytes.len() > INCLUDE_BYTES {
-            if !is_text_so_far(&bytes) {
-                return Err(api::Cause::NonText);
-            }
-            self.files.insert(id.to_owned(), Seen::TooLarge);
-            return Ok(past_the_limit());
-        } else if self.kept + bytes.len() > SNAPSHOT_BYTES {
-            Seen::Digest(Sha256::digest(&bytes).into())
-        } else {
-            self.kept += bytes.len();
-            Seen::Kept(bytes.clone())
-        };
-        self.files.insert(id.to_owned(), seen);
-        Ok(bytes)
+        if cut_off {
+            return Err(Refusal::Size(INCLUDE_BYTES));
+        }
+        if self.kept + bytes.len() > SNAPSHOT_BYTES {
+            return Err(Refusal::Size(SNAPSHOT_BYTES));
+        }
+        self.kept += bytes.len();
+        Ok(bytes.into())
     }
 }
 
-/// Text the engine refuses by its size, for a file cut off inside a character.
-fn past_the_limit() -> Vec<u8> {
-    vec![b' '; INCLUDE_BYTES + 1]
-}
-
-/// Whether the start of a file is text; it may end inside a character.
-fn is_text_so_far(bytes: &[u8]) -> bool {
+/// Whether a file is text; one that was cut off may end inside a character.
+fn is_text(bytes: &[u8], cut_off: bool) -> bool {
     !bytes.contains(&0)
-        && std::str::from_utf8(bytes).map_or_else(|error| error.error_len().is_none(), |_| true)
+        && match std::str::from_utf8(bytes) {
+            Ok(_) => true,
+            Err(error) => cut_off && error.error_len().is_none(),
+        }
 }
 
 /// The files a call may include, and the document that includes them.
@@ -114,9 +121,18 @@ impl IncludeScope {
         Ok(includes)
     }
 
+    fn snapshot(&self) -> MutexGuard<'_, Snapshot> {
+        self.snapshot.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     #[cfg(test)]
     pub(crate) fn kept_bytes(&self) -> usize {
-        self.snapshot.lock().unwrap().kept
+        self.snapshot().kept
+    }
+
+    #[cfg(test)]
+    pub(crate) fn opened_files(&self) -> usize {
+        self.snapshot().opened
     }
 
     /// The text an include of this call read from `file`.
@@ -124,14 +140,11 @@ impl IncludeScope {
         if let Some(content) = self.replacements.get(file) {
             return content.clone();
         }
-        let mut snapshot = self.snapshot.lock().unwrap_or_else(PoisonError::into_inner);
-        if !snapshot.files.contains_key(file) {
-            return String::new();
-        }
-        let bytes = snapshot
-            .text(file, &self.root.join(file))
-            .unwrap_or_default();
-        String::from_utf8_lossy(&bytes).into_owned()
+        self.snapshot()
+            .texts
+            .get(file)
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+            .unwrap_or_default()
     }
 
     /// The path below the root that `path` in the file `from` stands for.
@@ -335,42 +348,41 @@ fn include_resolver(root: PathBuf, scope: IncludeScope) -> api::Resolver {
         let lexical = crate::workspace::rooted_normalize(&base.join(request.path))
             .ok_or(Cause::OutsideRoot)?;
         let code = request.options.code.is_some();
-        let mut snapshot = scope
-            .snapshot
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut snapshot = scope.snapshot();
         let key = (lexical, code);
-        let answer = match snapshot.answers.get(&key) {
+        let (id, canonical) = match snapshot.found.get(&key) {
             Some(answer) => answer.clone(),
             None => {
                 let answer = find_include(&root, &key.0, code, &scope);
-                snapshot.answers.insert(key.clone(), answer.clone());
+                snapshot.found.insert(key.clone(), answer.clone());
                 answer
             }
-        };
-        let id = answer?;
-        let text = match scope.replacements.get(&id) {
-            Some(text) => text.clone().into_bytes(),
-            None => {
-                let text = snapshot.text(&id, &root.join(&id));
-                // A file that could not be read stays unread for this call.
-                if let Err(cause) = text {
-                    snapshot.answers.insert(key, Err(cause));
-                }
-                text?
+        }?;
+        if let Some(text) = scope.replacements.get(&id) {
+            return Ok(api::IncludeAnswer::new(text.clone().into_bytes(), id));
+        }
+        match snapshot.read(&canonical) {
+            Ok(bytes) => {
+                snapshot.texts.insert(id.clone(), bytes.clone());
+                Ok(api::IncludeAnswer::new(bytes.to_vec(), id))
             }
-        };
-        Ok(api::IncludeAnswer::new(text, id))
+            Err(Refusal::Cause(cause)) => Err(cause),
+            Err(Refusal::Size(limit)) => {
+                let target = crate::workspace::relative_string(&key.0);
+                snapshot.oversized.insert(target, (id, limit));
+                Err(Cause::Unreadable)
+            }
+        }
     })
 }
 
-/// The id of the file a path leads to.
+/// The id and the canonical path of the file a path leads to.
 fn find_include(
     root: &Path,
     lexical: &Path,
     code: bool,
     scope: &IncludeScope,
-) -> Result<String, api::Cause> {
+) -> Result<(String, PathBuf), api::Cause> {
     use api::Cause;
     // Refused before the file is looked up, so the answer does not say whether it exists.
     let refused = |path: &Path| {
@@ -404,7 +416,7 @@ fn find_include(
     if !std::fs::metadata(&canonical).is_ok_and(|metadata| metadata.is_file()) {
         return Err(Cause::Unreadable);
     }
-    Ok(id)
+    Ok((id, canonical))
 }
 
 pub(crate) fn parse_included(
@@ -414,10 +426,11 @@ pub(crate) fn parse_included(
 ) -> Result<Included, String> {
     let mut options = settings.parse_options();
     options.includes = Some(scope.config()?);
-    let parsed = settings
+    let mut parsed = settings
         .host()?
         .parse_with_diagnostics(source, &options)
         .map_err(|error| error.to_string())?;
+    name_size_refusals(&mut parsed.diagnostics, &parsed.tree, scope)?;
     let mut texts = Texts::new(source, Some(scope));
     let warnings: Vec<Value> = parsed
         .diagnostics
@@ -447,6 +460,8 @@ pub(crate) fn parse_included(
 #[derive(Clone)]
 struct Directive {
     path: String,
+    /// The file it names, as written.
+    target: String,
     file: Option<String>,
     range: api::ByteRange,
     included_by: Vec<api::IncludedBy>,
@@ -485,6 +500,7 @@ fn directives(tree: &Value) -> Vec<Directive> {
         open.push(found.len());
         found.push(Directive {
             path,
+            target: node["path"].as_str().unwrap_or("").to_owned(),
             file: pos["file"].as_str().map(str::to_owned),
             range: api::ByteRange::new(offset("startOffset"), offset("endOffset")),
             included_by,
@@ -538,19 +554,56 @@ fn add_include_paths(entries: &mut [api::Entry], tree: &api::Tree) -> Result<(),
     Ok(())
 }
 
+/// Reports the includes this server refused by size as such, not as unreadable.
+fn name_size_refusals(
+    entries: &mut [api::Entry],
+    tree: &api::Tree,
+    scope: &IncludeScope,
+) -> Result<(), String> {
+    let snapshot = scope.snapshot();
+    if snapshot.oversized.is_empty() {
+        return Ok(());
+    }
+    let tree =
+        crate::server::json_value(&api::encode_tree(tree)).map_err(|error| error.to_string())?;
+    let mut limits = HashMap::new();
+    for directive in directives(&tree) {
+        let target = scope.target(directive.file.as_deref(), &directive.target);
+        if let Some((_, limit)) = target.and_then(|target| snapshot.oversized.get(&target)) {
+            limits.insert((directive.file, directive.range.start_offset), *limit);
+        }
+    }
+    for entry in entries {
+        let start = entry.range.map_or(0, |range| range.start_offset);
+        let limit = limits.get(&(entry.file.clone(), start));
+        if let Some(limit) = limit.filter(|_| entry.code.as_str() == "include-unreadable") {
+            entry.code = "include-budget".into();
+            entry.message = entry.message.replace(
+                "the file cannot be read.",
+                &format!("the included texts reach the size cap of {limit} bytes."),
+            );
+        }
+    }
+    Ok(())
+}
+
 fn is_include_finding(entry: &api::Entry) -> bool {
     entry.code.as_str().starts_with("include")
 }
 
 /// One row per file an include names, `resolved` when any directive read it.
 fn dependencies(tree: &api::Tree, scope: &IncludeScope) -> Vec<Value> {
+    let snapshot = scope.snapshot();
     let mut rows: Vec<Value> = Vec::new();
     for dependency in api::include_dependencies(tree) {
-        let read = dependency.file.is_some();
-        let Some(path) = dependency
-            .file
-            .or_else(|| scope.target(dependency.from.as_deref(), &dependency.path))
-        else {
+        // A file refused by its size was read, by the engine's rule too.
+        let Some((path, read)) = dependency.file.map(|file| (file, true)).or_else(|| {
+            let target = scope.target(dependency.from.as_deref(), &dependency.path)?;
+            Some(match snapshot.oversized.get(&target) {
+                Some((id, _)) => (id.clone(), true),
+                None => (target, false),
+            })
+        }) else {
             continue;
         };
         match rows.iter_mut().find(|row| row["path"] == path) {
@@ -739,6 +792,9 @@ pub(crate) fn lint_warnings(
             .map_err(|error| error.to_string())?;
         add_include_findings(&mut entries, parsed.diagnostics);
         add_include_paths(&mut entries, &parsed.tree)?;
+        if let Some(scope) = scope {
+            name_size_refusals(&mut entries, &parsed.tree, scope)?;
+        }
     }
     if options.includes.is_none() && entries.iter().any(is_include_finding) {
         let tree =

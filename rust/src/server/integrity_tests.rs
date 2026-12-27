@@ -901,27 +901,96 @@ fn an_oversized_include_is_refused_by_size_or_as_non_text() {
     );
 }
 
-#[test]
-fn a_snapshot_is_bounded_and_refused_files_leave_room() {
-    let (root, server) = project(&[("small.txt", "Small\n")], false);
+/// Includes of 4 MB and `large` times 7 MB, of which an expansion takes the first.
+fn fill_snapshot(root: &std::path::Path, large: usize) -> String {
     std::fs::write(root.join("first.txt"), "a ".repeat(2_000_000)).unwrap();
     let mut source = "{{ first.txt }}\n\n".to_owned();
-    for index in 0..6 {
+    for index in 0..large {
         let name = format!("part{index}.txt");
         std::fs::write(root.join(&name), "a ".repeat(3_500_000)).unwrap();
         source.push_str(&format!("{{{{ {name} }}}}\n\n"));
     }
+    source
+}
+
+#[test]
+fn a_full_snapshot_refuses_by_size_and_gives_every_pass_the_same_files() {
+    let (root, server) = project(&[("small.txt", "Small\n")], false);
+    let mut source = fill_snapshot(&root, 6);
     source.push_str("{{ small.txt }}\n");
     let scope = server.include_scope(Some(0), None).unwrap().unwrap();
+    let render = || {
+        let settings = RenderSettings::default();
+        crate::engine2::render_document(&source, "html", &settings, Some(&scope), None).unwrap()
+    };
+    let first = render();
+    assert_eq!(scope.kept_bytes(), 32_000_006);
+    let report = first.1.as_ref().unwrap();
+    assert_eq!(list(&report["warnings"], "rule"), ["include-budget"; 6]);
+    assert!(first.0["html"].as_str().unwrap().contains("<p>Small</p>"));
+    for name in ["first.txt", "part0.txt", "part5.txt", "small.txt"] {
+        std::fs::write(root.join(name), "Changed\n").unwrap();
+    }
+    assert_eq!(render(), first);
+}
+
+#[test]
+fn files_past_the_snapshot_are_refused_by_size_in_every_tool() {
+    let (root, server) = project(&[], false);
+    let mut source = fill_snapshot(&root, 4);
+    std::fs::write(root.join("rest.txt"), "a".repeat(1_554_432)).unwrap();
+    std::fs::write(root.join("late.txt"), "x").unwrap();
+    source.push_str("{{ rest.txt }}\n\n{{ late.txt }}\n\n{{ late.txt }}\n");
+    let input = json!({"source": source, "includeRootIndex": 0});
+    let parsed = ok(server.parse(call(input.clone())))["includes"].clone();
+    let linted = ok(server.lint(call(input)));
+    for warnings in [&parsed["warnings"], &linted["warnings"]] {
+        assert_eq!(list(warnings, "rule"), ["include-budget"; 6]);
+        assert_eq!(
+            warnings[5]["message"],
+            "Include \"late.txt\" was not expanded: the included texts reach the size cap of 33554432 bytes."
+        );
+    }
+    let last = parsed["dependencies"].as_array().unwrap().last().unwrap();
+    assert_eq!(*last, json!({"path": "late.txt", "resolved": true}));
+
+    let scope = server.include_scope(Some(0), None).unwrap().unwrap();
+    let render = || {
+        let settings = RenderSettings::default();
+        crate::engine2::render_document(&source, "html", &settings, Some(&scope), None).unwrap()
+    };
+    let first = render();
+    std::fs::write(root.join("late.txt"), "y").unwrap();
+    assert_eq!(render(), first);
+}
+
+#[test]
+fn a_binary_file_is_opened_once_for_all_its_includes() {
+    let (root, server) = project(&[], false);
+    std::fs::write(root.join("binary.txt"), vec![0; 8_000_000]).unwrap();
+    let scope = server.include_scope(Some(0), None).unwrap().unwrap();
+    let source = "{{ binary.txt }}\n\n".repeat(1_000);
     let parse = || {
         crate::engine2::parse_included(&source, &scope, &RenderSettings::default())
             .unwrap()
             .report
     };
-    let report = parse();
-    assert!(scope.kept_bytes() <= 33_554_432, "{}", scope.kept_bytes());
-    assert_eq!(report["warnings"].as_array().unwrap().len(), 6);
-    let small = report["dependencies"].as_array().unwrap().last().unwrap();
-    assert_eq!(*small, json!({"path": "small.txt", "resolved": true}));
-    assert_eq!(parse(), report);
+    let first = parse();
+    assert_eq!(first["warnings"][0]["rule"], "include-non-text");
+    assert_eq!((scope.opened_files(), scope.kept_bytes()), (1, 0));
+    std::fs::write(root.join("binary.txt"), "Text\n").unwrap();
+    assert_eq!(parse(), first);
+    assert_eq!(scope.opened_files(), 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_include_reads_a_file_whose_name_is_not_utf_8() {
+    use std::os::unix::ffi::OsStrExt;
+    let (root, server) = project(&[("part\u{fffd}.crv", "Other\n")], false);
+    let name = std::ffi::OsStr::from_bytes(b"part\xff.crv");
+    std::fs::write(root.join(name), "Linked\n").unwrap();
+    std::os::unix::fs::symlink(name, root.join("link.crv")).unwrap();
+    let input = json!({"source": "{{ link.crv }}\n", "target": "html", "includeRootIndex": 0});
+    assert_eq!(ok(server.render(call(input)))["value"], "<p>Linked</p>");
 }
