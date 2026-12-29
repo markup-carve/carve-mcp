@@ -707,3 +707,19 @@ fn normalized(label: &str) -> String {
     }
     caseless::default_case_fold_str(&label)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_a_source_only_to_replace_text() {
+        for (source, copied) in [
+            ("Text with a [link](a.md).\r\rMore text, é.\n", false),
+            ("[r]: a.md\n\n[r]\n", true),
+        ] {
+            let (_, edited) = read_definitions(source);
+            assert_eq!(matches!(edited.text, Cow::Owned(_)), copied, "{source:?}");
+        }
+    }
+}
