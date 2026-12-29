@@ -1316,6 +1316,28 @@ fn a_review_reads_the_definitions_that_commonmark_reads() {
             ),
             vec![],
         ),
+        // A line ending is one character of a label, also in two bytes.
+        (
+            format!(
+                "[t][{0}\r\nb]\r\n\r\n[{0}\r\nb]: gone.md\r\n",
+                "a".repeat(997)
+            ),
+            vec![(1, 1)],
+        ),
+        (
+            format!(
+                "[t][{0}\r\nb]\r\n\r\n[{0}\r\nb]: gone.md\r\n",
+                "a".repeat(998)
+            ),
+            vec![],
+        ),
+        (
+            format!("[t][{long}\r\nb]\r\n\r\n[{long}\r\nb]: gone.md\r\n"),
+            vec![(1, 1)],
+        ),
+        // No label folds to the characters that hide one.
+        ("[\u{101}]\n\n[\u{101}]: gone.md\n".to_owned(), vec![(1, 1)]),
+        ("[\u{5d0}]\n\n[\u{5d0}]: gone.md\n".to_owned(), vec![(1, 1)]),
         // Only a normal space is a space.
         ("[a\u{a0}b]\n\n[a b]: gone.md\n".to_owned(), vec![]),
         ("[a b]\n\n[a\u{a0}b]: gone.md\n".to_owned(), vec![]),
@@ -1357,6 +1379,8 @@ fn a_long_label_in_a_destination_is_kept() {
         long.clone(),
         format!("{long}\\\u{e9}"),
         format!("{long},{{}}$%"),
+        format!(",{long},{{}}$%0123456789z\u{e9}"),
+        format!("{long}\\\u{e9},$%0123456789z\u{e9}"),
         "a".repeat(1000),
     ] {
         for source in [
@@ -1367,6 +1391,46 @@ fn a_long_label_in_a_destination_is_kept() {
         ] {
             let target = format!("d[y][{label}].md");
             assert_eq!(crate::workspace::markdown_targets(&source), [target]);
+        }
+    }
+}
+
+#[test]
+fn entities_in_a_destination_are_decoded_and_kept() {
+    let long = "\u{e9}".repeat(600);
+    for (written, target) in [
+        ("m&#257;.md".to_owned(), "m\u{101}.md".to_owned()),
+        (
+            "m&#x590;&#x591;&#1426;.md".to_owned(),
+            "m\u{590}\u{591}\u{592}.md".to_owned(),
+        ),
+        (
+            format!("d[y][{long}&comma;&#36;\u{e9}&#x25;,0z\u{e9}].md"),
+            format!("d[y][{long},$\u{e9}%,0z\u{e9}].md"),
+        ),
+        (
+            format!("d[y][{long}&comma;&dollar;&percnt;&\u{e9}wj;].md"),
+            format!("d[y][{long},$%&\u{e9}wj;].md"),
+        ),
+        // A filler inside an entity is not in the decoded text.
+        (
+            format!("d[y][{long}\\\u{e9}&#x5d0;b\u{e8}].md"),
+            format!("d[y][{long}\\\u{e9}\u{5d0}b\u{e8}].md"),
+        ),
+        (
+            format!("d[y][{long}\\\u{e9}&#48;\\,\u{e9}].md"),
+            format!("d[y][{long}\\\u{e9}0,\u{e9}].md"),
+        ),
+    ] {
+        for source in [
+            format!("[x]({written})\n"),
+            format!("[x]\n\n[x]: {written}\n"),
+        ] {
+            assert_eq!(
+                crate::workspace::markdown_targets(&source),
+                [target.as_str()],
+                "{source}"
+            );
         }
     }
 }

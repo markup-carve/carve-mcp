@@ -11,10 +11,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const MAX_LABEL_CHARACTERS: usize = 999;
 const MAX_LABEL_BYTES: usize = 1000;
 
-/// Characters that can stand for the ones beyond ASCII in a shortened label.
-/// None starts a tag. A digit can start a list or be part of an entity, and the
-/// last one is not allowed in every destination.
-const FILLERS: &str = ",{}$%0123456789\u{1}";
+/// Characters that can stand for the ones beyond ASCII in a shortened label. The
+/// last one is allowed in every label, but not in every destination.
+const FILLERS: &str = ",$%0123456789zjkqvy\u{1}";
 
 /// Replacements by the byte offset where they start, with the offset where they end.
 type Edits = BTreeMap<usize, (usize, String)>;
@@ -245,7 +244,8 @@ fn label_edits(source: &str, stand_ins: &mut StandIns) -> Edits {
     edits
 }
 
-/// Characters that the source does not have, and what they stand for.
+/// Characters that the source does not have, also not after decoding its
+/// entities, and what they stand for.
 struct StandIns {
     /// Starts each hidden label.
     hidden: char,
@@ -260,9 +260,17 @@ struct StandIns {
 
 impl StandIns {
     fn new(source: &str) -> Self {
-        // Two bytes each: a label of 999 characters has one byte to spare.
-        let candidates = '\u{100}'..='\u{7ff}';
-        let used: HashSet<_> = source.chars().filter(|c| candidates.contains(c)).collect();
+        // Two bytes each: a label of 999 characters has one byte to spare. No named
+        // entity stands for one, and the first range has no case, so that folding
+        // cannot make a label of the source equal to a hidden one.
+        let candidates = ('\u{590}'..='\u{7ff}')
+            .chain('\u{460}'..='\u{58f}')
+            .chain('\u{250}'..='\u{2c6}');
+        let used: HashSet<_> = source
+            .chars()
+            .chain(numeric_entities(source))
+            .filter(|c| ('\u{250}'..='\u{7ff}').contains(c))
+            .collect();
         let unused: Vec<_> = candidates.filter(|c| !used.contains(c)).collect();
         let mut unused = unused.into_iter();
         Self {
@@ -292,19 +300,13 @@ impl StandIns {
     /// The label with one byte for each character and one byte more. `None` once
     /// no character is left, which takes more labels than a file has room for.
     fn shorten(&mut self, label: &str) -> Option<String> {
-        // A backslash would escape punctuation, but not the character it replaces.
-        let escapes = label
-            .split('\\')
-            .skip(1)
-            .any(|rest| rest.starts_with(|c: char| !c.is_ascii()));
-        // No destination has a line ending.
-        let counts = label.contains(['\r', '\n']) || label.contains("&#");
-        let filler = FILLERS.chars().find(|filler| {
-            !(label.contains(*filler)
-                || escapes && filler.is_ascii_punctuation()
-                || counts && filler.is_ascii_digit())
-        })?;
-        let replaced: Vec<_> = label.chars().filter(|c| !c.is_ascii()).collect();
+        let filler = filler_for(label)?;
+        let from = label.find(|c: char| !c.is_ascii())?;
+        // The filler itself is replaced too, so that the label may have it.
+        let replaced: Vec<_> = label[from..]
+            .chars()
+            .filter(|c| !c.is_ascii() || *c == filler)
+            .collect();
         let key = (filler, replaced);
         let first = match self.starts.get(&key) {
             Some(first) => *first,
@@ -348,6 +350,63 @@ impl StandIns {
     }
 }
 
+/// A character that changes no syntax where it stands for the ones beyond ASCII
+/// in a label, and that decoding neither adds to the label nor takes from it.
+fn filler_for(label: &str) -> Option<char> {
+    let beyond_ascii = |c: char| !c.is_ascii();
+    // A backslash would escape punctuation, but not the character it replaces.
+    let escapes = label
+        .split('\\')
+        .skip(1)
+        .any(|rest| rest.starts_with(beyond_ascii));
+    // What can be an entity, and whether a filler would follow.
+    let entities: Vec<_> = label
+        .split('&')
+        .skip(1)
+        .map(|rest| {
+            let end = rest.find(|c: char| c != '#' && !c.is_ascii_alphanumeric());
+            let (entity, rest) = rest.split_at(end.unwrap_or(rest.len()));
+            (entity, rest.starts_with(beyond_ascii))
+        })
+        .collect();
+    let extends = |numeric: bool| {
+        let mut entities = entities.iter();
+        entities.any(|(entity, followed)| *followed && entity.starts_with('#') == numeric)
+    };
+    // A digit can also start a list, and a letter be part of a tag.
+    let digits = !label.contains(['\r', '\n']) && !extends(true);
+    let letters = !label.contains('<') && !extends(false);
+    let named = [("comma", ','), ("dollar", '$'), ("percnt", '%')];
+    let named = named.iter().filter(|(name, _)| {
+        let mut entities = entities.iter();
+        entities.any(|(entity, _)| entity == name)
+    });
+    let decoded: HashSet<_> = numeric_entities(label)
+        .chain(named.map(|(_, character)| *character))
+        .collect();
+    FILLERS.chars().find(|filler| match filler {
+        '\u{1}' => true,
+        _ if decoded.contains(filler) => false,
+        _ if entities.iter().any(|(entity, _)| entity.contains(*filler)) => false,
+        '0'..='9' => digits,
+        'a'..='z' => letters,
+        _ => !escapes,
+    })
+}
+
+/// The characters that the numeric entities of a text can stand for.
+fn numeric_entities(text: &str) -> impl Iterator<Item = char> {
+    text.split("&#").skip(1).filter_map(|rest| {
+        let (digits, radix) = match rest.strip_prefix(['x', 'X']) {
+            Some(digits) => (digits, 16),
+            None => (rest, 10),
+        };
+        let end = digits.find(|c: char| !c.is_digit(radix));
+        let number = u32::from_str_radix(&digits[..end.unwrap_or(digits.len())], radix);
+        char::from_u32(number.ok()?)
+    })
+}
+
 /// Where the label that starts at an offset ends.
 fn label_end(source: &str, start: usize) -> Option<usize> {
     let bytes = source.as_bytes();
@@ -372,15 +431,17 @@ fn escaped_length(bytes: &[u8], at: usize) -> usize {
     1 + usize::from(escapes)
 }
 
-/// The bytes and characters of a label whose containers are not known yet.
+/// The bytes and characters of a label whose containers are not known yet. comrak
+/// reads every line ending as one character.
 fn label_size(label: &str) -> (usize, usize) {
+    let crlf = label.matches("\r\n").count();
     let mut size = (0, 0);
     for (index, line) in label.split_inclusive(['\r', '\n']).enumerate() {
         let markers: &[char] = if index == 0 { &[] } else { &[' ', '\t', '>'] };
         let line = line.trim_start_matches(markers);
         size = (size.0 + line.len(), size.1 + line.chars().count());
     }
-    size
+    (size.0 - crlf, size.1 - crlf)
 }
 
 /// A block that takes the start of each of its lines.
