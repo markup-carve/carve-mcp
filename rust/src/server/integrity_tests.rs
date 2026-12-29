@@ -1293,6 +1293,29 @@ fn a_review_reads_the_definitions_that_commonmark_reads() {
             "> [a\n>     > b]: gone.md\n> | x |\n> |---|\n\n[a > b] [a b]\n".to_owned(),
             vec![(6, 1)],
         ),
+        // Text in brackets that is no label keeps its meaning.
+        (
+            format!(
+                "[{}\n\n<\u{540d}\u{524d}>\n\u{540d}\u{540d}. x\n]: [x](gone.md)\n",
+                "\u{6f22}".repeat(400)
+            ),
+            vec![(5, 8)],
+        ),
+        (
+            format!(
+                "[t][{} <\u{540d}\u{524d} a='>] [x](gone.md) '>\n",
+                "\u{6f22}".repeat(400)
+            ),
+            vec![(1, 420)],
+        ),
+        // The marks of a quote are no part of a label.
+        (
+            format!(
+                "> [r]: gone.md\n>\n> [{}]: x.md \"see [r]\"\n",
+                vec!["ab"; 220].join("\n> ")
+            ),
+            vec![],
+        ),
         // Only a normal space is a space.
         ("[a\u{a0}b]\n\n[a b]: gone.md\n".to_owned(), vec![]),
         ("[a b]\n\n[a\u{a0}b]: gone.md\n".to_owned(), vec![]),

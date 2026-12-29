@@ -11,9 +11,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 const MAX_LABEL_CHARACTERS: usize = 999;
 const MAX_LABEL_BYTES: usize = 1000;
 
-/// Characters that can stand for the ones beyond ASCII in a shortened label. The
-/// last is not allowed everywhere, but serves a label with all the others.
-const FILLERS: &str = "QZXJKVWYqzxjkvwyABCDEFGHILMNOPRSTUabcdefghilmnoprstu0123456789\u{1}";
+/// Characters that can stand for the ones beyond ASCII in a shortened label.
+/// None starts a block, a tag or an entity. The last is not allowed in every
+/// destination, but nothing else gives it a meaning.
+const FILLERS: &str = ",{}$%\u{1}";
 
 /// Replacements by the byte offset where they start, with the offset where they end.
 type Edits = BTreeMap<usize, (usize, String)>;
@@ -96,24 +97,29 @@ pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
                 let from = data.sourcepos.start;
                 let start = edited.source_offset(from.line, from.column);
                 let end = label_end(source, start + 1);
-                let label = end.map(|end| {
-                    let containers = containers(node);
-                    source_label(&source[start + 1..end], &containers)
-                });
+                let containers = containers(node);
+                let label = end.map(|end| source_label(&source[start + 1..end], &containers));
                 let label = label.unwrap_or_else(|| definition.label.clone());
                 found.push((start, label, definition.url.clone()));
                 if let Some(end) = end {
-                    edits.insert(start + 1, (end, stand_ins.hidden(&source[start + 1..end])));
+                    edits.insert(
+                        start + 1,
+                        (end, stand_ins.hidden(&source[start + 1..end], &containers)),
+                    );
                 }
             }
             NodeValue::Table(_) => {
+                let containers = containers(node);
                 for (start, end, label, url) in definitions_before(node, source, &edited) {
                     found.push((start, label, url));
                     let inside: Vec<_> = edits.range(start..end).map(|(&at, _)| at).collect();
                     for at in inside {
                         edits.remove(&at);
                     }
-                    edits.insert(start, (end, stand_ins.hidden(&source[start..end])));
+                    edits.insert(
+                        start,
+                        (end, stand_ins.hidden(&source[start..end], &containers)),
+                    );
                 }
             }
             _ => {}
@@ -265,21 +271,32 @@ impl StandIns {
         }
     }
 
-    /// Text that is no label of the document, with the same lines.
-    fn hidden(&self, text: &str) -> String {
+    /// Text that is no label of the document, with the same lines and what the
+    /// containers take of them.
+    fn hidden(&self, text: &str, containers: &[Container]) -> String {
         let mut next = self.hidden;
-        text.chars()
-            .map(|character| match character {
+        let mut hidden = String::with_capacity(text.len() + 1);
+        for (taken, line) in lines_in(text, containers) {
+            hidden.push_str(taken);
+            hidden.extend(line.chars().map(|character| match character {
                 ' ' | '\t' | '\r' | '\n' => character,
                 _ => std::mem::replace(&mut next, '\u{1}'),
-            })
-            .collect()
+            }));
+        }
+        hidden
     }
 
     /// The label with one byte for each character and one byte more. `None` once
     /// no character is left, which takes more labels than a file has room for.
     fn shorten(&mut self, label: &str) -> Option<String> {
-        let filler = FILLERS.chars().find(|filler| !label.contains(*filler))?;
+        // A backslash would escape punctuation, but not the character it replaces.
+        let escapes = label
+            .split('\\')
+            .skip(1)
+            .any(|rest| rest.starts_with(|c: char| !c.is_ascii()));
+        let filler = FILLERS.chars().find(|filler| {
+            !label.contains(*filler) && !(escapes && filler.is_ascii_punctuation())
+        })?;
         let replaced: Vec<_> = label.chars().filter(|c| !c.is_ascii()).collect();
         let key = (filler, replaced);
         let first = match self.starts.get(&key) {
@@ -420,18 +437,25 @@ fn content_start(line: &str, containers: &[Container]) -> usize {
     text_from(at, column).0
 }
 
-/// A label without what the containers take of its later lines.
-fn source_label(label: &str, containers: &[Container]) -> String {
-    let mut text = String::with_capacity(label.len());
-    for (index, line) in label.split_inclusive(['\r', '\n']).enumerate() {
-        let start = if index == 0 {
+/// The lines of a text in a paragraph, each after what the containers take of it.
+fn lines_in<'t>(
+    text: &'t str,
+    containers: &[Container],
+) -> impl Iterator<Item = (&'t str, &'t str)> {
+    let lines = text.split_inclusive(['\r', '\n']).enumerate();
+    lines.map(move |(index, line)| {
+        let first = index == 0;
+        line.split_at(if first {
             0
         } else {
             content_start(line, containers)
-        };
-        text.push_str(&line[start..]);
-    }
-    text
+        })
+    })
+}
+
+/// A label without what the containers take of its later lines.
+fn source_label(label: &str, containers: &[Container]) -> String {
+    lines_in(label, containers).map(|(_, line)| line).collect()
 }
 
 /// A label as CommonMark compares it: only spaces, tabs and line endings are
