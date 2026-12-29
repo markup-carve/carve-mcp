@@ -276,6 +276,8 @@ fn long_labels<'t>(source: &'t str, defined: &HashSet<String>) -> Vec<LongLabel<
         let stop = bracket_after(source, start);
         let text = &source[start..stop];
         let before = (follows_text && last.1 + 1 == at && !last.2).then_some(last.0);
+        // Empty brackets are no label, but make one of the brackets before them.
+        let before = before.filter(|&text| !source[text..last.1].trim().is_empty());
         // Brackets with others inside can also have this label.
         let labels_link =
             follows_text && !last.2 && !defined.is_empty() && defined.contains(&label_key(text));

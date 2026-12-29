@@ -1276,6 +1276,7 @@ fn a_review_reads_the_definitions_that_commonmark_reads() {
             format!("[z][a][b][{other}]\n\n[a]: ok.md\n[b]: gone.md\n"),
             vec![],
         ),
+        (format!("[b][][{other}]\n\n[b]: gone.md\n"), vec![(1, 1)]),
         (format!("[b][{long}\n]\n\n[b]: gone.md\n"), vec![]),
         // A label can end with a line ending.
         (
