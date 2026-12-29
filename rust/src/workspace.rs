@@ -1130,7 +1130,7 @@ pub(crate) fn markdown_targets(source: &str) -> Vec<String> {
 }
 
 /// Line and UTF-16 column by byte offset, without a new scan per lookup.
-pub(crate) struct Lines {
+struct Lines {
     starts: Vec<usize>,
     /// UTF-16 units before each byte.
     units: Vec<u32>,
@@ -1152,26 +1152,7 @@ impl Lines {
         Self { starts, units }
     }
 
-    /// Lines as Markdown counts them: a carriage return alone ends one too.
-    pub(crate) fn of_markdown(source: &str) -> Self {
-        let bytes = source.as_bytes();
-        let ends = |at: &usize| {
-            bytes[*at] == b'\n' || bytes[*at] == b'\r' && bytes.get(at + 1) != Some(&b'\n')
-        };
-        let starts = std::iter::once(0).chain((0..bytes.len()).filter(ends).map(|at| at + 1));
-        Self {
-            starts: starts.collect(),
-            ..Self::new(source)
-        }
-    }
-
-    /// The byte offset of a one-based line and byte column.
-    pub(crate) fn offset(&self, line: usize, column: usize) -> usize {
-        let start = self.starts.get(line.saturating_sub(1)).copied();
-        (start.unwrap_or(0) + column.saturating_sub(1)).min(self.units.len() - 1)
-    }
-
-    pub(crate) fn at(&self, offset: usize) -> (usize, usize) {
+    fn at(&self, offset: usize) -> (usize, usize) {
         let line = self.starts.partition_point(|start| *start <= offset);
         let column = self.units[offset] - self.units[self.starts[line - 1]] + 1;
         (line, column as usize)

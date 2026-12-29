@@ -2,10 +2,11 @@
 //! comrak loses a definition that a table follows in the same paragraph, limits
 //! a label by bytes and takes any Unicode space in a label for a space.
 
-use crate::workspace::{Lines, markdown_options};
+use crate::workspace::markdown_options;
 use comrak::nodes::NodeValue;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::RangeInclusive;
 
 /// The characters CommonMark allows in a label, and the bytes comrak allows.
 const MAX_LABEL_CHARACTERS: usize = 999;
@@ -19,33 +20,49 @@ const FILLERS: &str = ",$%0123456789zjkqvy\u{1}";
 type Edits = BTreeMap<usize, (usize, String)>;
 
 /// A copy of a source with replacements, and the way back to its offsets.
-pub(crate) struct Edited {
-    pub text: String,
-    lines: Lines,
+pub(crate) struct Edited<'s> {
+    pub text: Cow<'s, str>,
+    /// Where each line of the copy starts, as Markdown counts lines.
+    starts: Vec<usize>,
     /// Where each replacement stands in the copy, and in the source.
     spans: Vec<[(usize, usize); 2]>,
 }
 
-impl Edited {
-    fn new(source: &str, edits: &Edits) -> Self {
-        let mut text = String::with_capacity(source.len());
+impl<'s> Edited<'s> {
+    fn new(source: &'s str, edits: &Edits) -> Self {
         let mut spans = Vec::with_capacity(edits.len());
-        let mut at = 0;
-        for (&start, (end, replacement)) in edits {
-            text.push_str(&source[at..start]);
-            let from = text.len();
-            text.push_str(replacement);
-            spans.push([(from, text.len()), (start, *end)]);
-            at = *end;
+        let text = if edits.is_empty() {
+            Cow::Borrowed(source)
+        } else {
+            let mut text = String::with_capacity(source.len());
+            let mut at = 0;
+            for (&start, (end, replacement)) in edits {
+                text.push_str(&source[at..start]);
+                let from = text.len();
+                text.push_str(replacement);
+                spans.push([(from, text.len()), (start, *end)]);
+                at = *end;
+            }
+            text.push_str(&source[at..]);
+            Cow::Owned(text)
+        };
+        let starts = line_starts(&text);
+        Self {
+            text,
+            starts,
+            spans,
         }
-        text.push_str(&source[at..]);
-        let lines = Lines::of_markdown(&text);
-        Self { text, lines, spans }
+    }
+
+    /// The offset in the copy of a one-based line and byte column.
+    fn offset(&self, line: usize, column: usize) -> usize {
+        let start = self.starts.get(line.saturating_sub(1)).copied();
+        (start.unwrap_or(0) + column.saturating_sub(1)).min(self.text.len())
     }
 
     /// The offset in the source of a one-based line and byte column of the copy.
     pub fn source_offset(&self, line: usize, column: usize) -> usize {
-        let at = self.lines.offset(line, column);
+        let at = self.offset(line, column);
         let next = self.spans.partition_point(|[copy, _]| copy.0 <= at);
         match next.checked_sub(1).map(|index| self.spans[index]) {
             None => at,
@@ -53,6 +70,22 @@ impl Edited {
             Some([copy, source]) => source.1 + at - copy.1,
         }
     }
+}
+
+/// A carriage return alone ends a line too.
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    // The search for one character is much faster than a look at each byte.
+    if text.contains('\r') {
+        let bytes = text.as_bytes();
+        let ends = |at: &usize| {
+            bytes[*at] == b'\n' || bytes[*at] == b'\r' && bytes.get(at + 1) != Some(&b'\n')
+        };
+        starts.extend((0..bytes.len()).filter(ends).map(|at| at + 1));
+    } else {
+        starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
+    }
+    starts
 }
 
 /// The link definitions of a document.
@@ -82,9 +115,10 @@ impl Definitions {
 }
 
 /// The definitions, and a copy in which none has its label.
-pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
+pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited<'_>) {
     let mut stand_ins = StandIns::new(source);
-    let edited = Edited::new(source, &definition_edits(source, &mut stand_ins));
+    let long = long_labels(source, &HashSet::new());
+    let edited = Edited::new(source, &definition_edits(&long, &mut stand_ins));
     let mut options = markdown_options();
     options.parse.leave_link_reference_definitions = true;
     // The width of an item is lost when it becomes a task.
@@ -122,8 +156,12 @@ pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
             _ => {}
         }
     }
-    let labels = found.iter().map(|(_, label, _)| label.as_str());
-    let mut edits = reference_edits(source, &mut stand_ins, labels);
+    let mut edits = if long.is_empty() {
+        Edits::new()
+    } else {
+        let labels = found.iter().map(|(_, label, _)| label.as_str());
+        reference_edits(source, &mut stand_ins, labels)
+    };
     for (start, (end, text)) in hidden {
         let inside: Vec<_> = edits.range(start..end).map(|(&at, _)| at).collect();
         for at in inside {
@@ -149,7 +187,13 @@ pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
                 destinations.len() - 1
             });
     }
-    (definitions, Edited::new(source, &edits))
+    // Without replacements in either, both copies are the source.
+    let edited = if edits.is_empty() && edited.spans.is_empty() {
+        edited
+    } else {
+        Edited::new(source, &edits)
+    };
+    (definitions, edited)
 }
 
 /// The definitions in the paragraph that the header of a table ends, which
@@ -157,7 +201,7 @@ pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
 fn definitions_before(
     table: comrak::Node<'_>,
     source: &str,
-    edited: &Edited,
+    edited: &Edited<'_>,
     containers: &[Container],
 ) -> Vec<(usize, usize, String, String)> {
     let Some(paragraph) = table.previous_sibling() else {
@@ -167,7 +211,7 @@ fn definitions_before(
     let (first, last) = (data.sourcepos.start, data.sourcepos.end);
     if !matches!(data.value, NodeValue::Paragraph)
         || last.line + 1 != table.data.borrow().sourcepos.start.line
-        || !edited.text[edited.lines.offset(first.line, first.column)..].starts_with('[')
+        || !edited.text[edited.offset(first.line, first.column)..].starts_with('[')
     {
         return Vec::new();
     }
@@ -176,8 +220,8 @@ fn definitions_before(
     let mut text = String::new();
     let mut columns = Vec::new();
     for line in first.line..=last.line {
-        let start = edited.lines.offset(line, 1);
-        let end = edited.lines.offset(line + 1, 1);
+        let start = edited.offset(line, 1);
+        let end = edited.offset(line + 1, 1);
         let content = &edited.text[start..end];
         let column = if line == first.line {
             first.column
@@ -215,9 +259,8 @@ fn definitions_before(
 
 /// Replacements that make comrak accept the labels of definitions that CommonMark
 /// accepts, and no others. Not each of these labels has a definition.
-fn definition_edits(source: &str, stand_ins: &mut StandIns) -> Edits {
-    long_labels(source, &HashSet::new())
-        .iter()
+fn definition_edits(long: &[LongLabel], stand_ins: &mut StandIns) -> Edits {
+    long.iter()
         .filter(|label| label.defines)
         .filter_map(|label| stand_ins.fit(label))
         .collect()
@@ -230,9 +273,6 @@ fn reference_edits<'a>(
     stand_ins: &mut StandIns,
     defined: impl Iterator<Item = &'a str>,
 ) -> Edits {
-    if long_labels(source, &HashSet::new()).is_empty() {
-        return Edits::new();
-    }
     let defined = defined.map(label_key).collect();
     let mut edits = Edits::new();
     for label in long_labels(source, &defined) {
@@ -316,7 +356,9 @@ struct StandIns {
     hidden: char,
     /// Makes a label longer than comrak allows.
     padding: char,
-    unused: std::vec::IntoIter<char>,
+    /// The characters of the source that could be stand-ins.
+    used: HashSet<char>,
+    candidates: std::iter::Flatten<std::array::IntoIter<RangeInclusive<char>, 3>>,
     /// The character that starts what a shortened label replaced.
     starts: HashMap<(char, Vec<char>), char>,
     /// The filler for the later characters, and all the characters replaced.
@@ -328,23 +370,33 @@ impl StandIns {
         // Two bytes each: a label of 999 characters has one byte to spare. No named
         // entity stands for one, and the first range has no case, so that folding
         // cannot make a label of the source equal to a hidden one.
-        let candidates = ('\u{590}'..='\u{7ff}')
-            .chain('\u{460}'..='\u{58f}')
-            .chain('\u{250}'..='\u{2c5}');
-        let used: HashSet<_> = source
+        let candidates = [
+            '\u{590}'..='\u{7ff}',
+            '\u{460}'..='\u{58f}',
+            '\u{250}'..='\u{2c5}',
+        ];
+        // The scan of an ASCII source would find nothing.
+        let characters = if source.is_ascii() { "" } else { source };
+        let used = characters
             .chars()
             .chain(numeric_entities(source))
             .filter(|c| ('\u{250}'..='\u{7ff}').contains(c))
             .collect();
-        let unused: Vec<_> = candidates.filter(|c| !used.contains(c)).collect();
-        let mut unused = unused.into_iter();
-        Self {
-            hidden: unused.next().unwrap_or('\u{1}'),
-            padding: unused.next().unwrap_or('\u{1}'),
-            unused,
+        let mut stand_ins = Self {
+            hidden: '\u{1}',
+            padding: '\u{1}',
+            used,
+            candidates: candidates.into_iter().flatten(),
             starts: HashMap::new(),
             replaced: HashMap::new(),
-        }
+        };
+        stand_ins.hidden = stand_ins.next_unused().unwrap_or('\u{1}');
+        stand_ins.padding = stand_ins.next_unused().unwrap_or('\u{1}');
+        stand_ins
+    }
+
+    fn next_unused(&mut self) -> Option<char> {
+        self.candidates.find(|c| !self.used.contains(c))
     }
 
     /// Text that is no label of the document, with the same lines and what the
@@ -390,7 +442,7 @@ impl StandIns {
         let first = match self.starts.get(&key) {
             Some(first) => *first,
             None => {
-                let first = self.unused.next()?;
+                let first = self.next_unused()?;
                 self.replaced.insert(first, key.clone());
                 self.starts.insert(key, first);
                 first
@@ -476,7 +528,8 @@ fn filler_for(label: &str) -> Option<char> {
 
 /// The characters that the numeric entities of a text can stand for.
 fn numeric_entities(text: &str) -> impl Iterator<Item = char> {
-    text.split("&#").skip(1).filter_map(|rest| {
+    text.split('&').skip(1).filter_map(|rest| {
+        let rest = rest.strip_prefix('#')?;
         let (digits, radix) = match rest.strip_prefix(['x', 'X']) {
             Some(digits) => (digits, 16),
             None => (rest, 10),
@@ -652,5 +705,34 @@ fn source_label(label: &str, containers: &[Container]) -> String {
 fn normalized(label: &str) -> String {
     let words = label.split([' ', '\t', '\r', '\n']);
     let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
-    caseless::default_case_fold_str(&words.join(" "))
+    let mut label = words.join(" ");
+    if label.is_ascii() {
+        label.make_ascii_lowercase();
+        return label;
+    }
+    caseless::default_case_fold_str(&label)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copies_a_source_only_to_replace_text() {
+        for (source, copied) in [
+            ("Text with a [link](a.md).\r\rMore text, é.\n", false),
+            ("[r]: a.md\n\n[r]\n", true),
+        ] {
+            let (_, edited) = read_definitions(source);
+            assert_eq!(matches!(edited.text, Cow::Owned(_)), copied, "{source:?}");
+        }
+    }
+
+    #[test]
+    fn finds_line_starts_and_numeric_entities() {
+        assert_eq!(line_starts("a\n\nb\n"), [0, 2, 3, 5]);
+        assert_eq!(line_starts("a\r\nb\rc\n\r"), [0, 3, 5, 7, 8]);
+        let entities = numeric_entities("&#1424;&&#x591;&amp;#65; &#&#66 # &#zz;");
+        assert_eq!(entities.collect::<String>(), "\u{590}\u{591}B");
+    }
 }
