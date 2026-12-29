@@ -66,6 +66,9 @@ pub(crate) struct Definitions {
 impl Definitions {
     /// The destination that a label in the copy refers to.
     pub fn find(&self, label: &str) -> Option<usize> {
+        if label.contains(self.stand_ins.padding) {
+            return None;
+        }
         let label = self.stand_ins.restore(label);
         (label.chars().count() <= MAX_LABEL_CHARACTERS)
             .then(|| self.labels.get(&normalized(&label)).copied())
@@ -210,12 +213,51 @@ fn definitions_before(
 }
 
 /// Replacements that make comrak accept the labels CommonMark accepts, and no
-/// others.
+/// others. A label that no definition can have is not shortened, since its text
+/// can have links of its own.
 fn label_edits(source: &str, stand_ins: &mut StandIns) -> Edits {
-    let bytes = source.as_bytes();
+    let labels = long_labels(source);
+    let key = |label: &LongLabel| normalized(&label_lines(label.text).concat());
+    let defined: HashSet<_> = labels.iter().filter(|l| l.defines).map(key).collect();
     let mut edits = Edits::new();
+    for label in labels {
+        let (length, characters) = label_size(label.text);
+        let long = characters > MAX_LABEL_CHARACTERS;
+        if long == (length > MAX_LABEL_BYTES) {
+            continue;
+        }
+        if long {
+            edits.insert(label.start, (label.start, stand_ins.padding.to_string()));
+        } else if defined.contains(&key(&label)) {
+            if let Some(short) = stand_ins.shorten(label.text) {
+                edits.insert(label.start, (label.start + label.text.len(), short));
+            }
+        } else if let Some(before) = label.before {
+            // comrak would take the brackets before it for a label.
+            edits.insert(before, (before, stand_ins.padding.to_string()));
+        }
+    }
+    edits
+}
+
+/// A text in brackets that can be a label, and is long enough for the limits.
+struct LongLabel<'t> {
+    start: usize,
+    text: &'t str,
+    /// Whether a colon follows, as in a definition.
+    defines: bool,
+    /// Where the text of the brackets right before it starts, if these are no
+    /// label of others.
+    before: Option<usize>,
+}
+
+fn long_labels(source: &str) -> Vec<LongLabel<'_>> {
+    let bytes = source.as_bytes();
+    let mut labels = Vec::new();
     let mut at = 0;
     let mut after_text = false;
+    // The last brackets, and whether they follow others.
+    let mut last = (0, 0, false);
     while let Some(&byte) = bytes.get(at) {
         let follows_text = std::mem::replace(&mut after_text, byte == b']');
         if byte != b'[' {
@@ -224,24 +266,28 @@ fn label_edits(source: &str, stand_ins: &mut StandIns) -> Edits {
         }
         let start = at + 1;
         let stop = bracket_after(source, start);
+        let (text, end, follows) = std::mem::replace(&mut last, (start, stop, follows_text));
+        let before = (follows_text && end + 1 == at && !follows).then_some(text);
         at = stop;
+        let defines = bytes.get(stop + 1) == Some(&b':');
         // comrak has no limit for a label that is also the text of its link.
-        let labels =
-            bytes.get(stop) == Some(&b']') && (follows_text || bytes.get(stop + 1) == Some(&b':'));
-        if !labels || stop - start < MAX_LABEL_BYTES {
-            continue;
-        }
-        let (length, characters) = label_size(&source[start..stop]);
-        let long = characters > MAX_LABEL_CHARACTERS;
-        if long && length <= MAX_LABEL_BYTES {
-            edits.insert(start, (start, stand_ins.padding.to_string()));
-        } else if !long && length > MAX_LABEL_BYTES {
-            if let Some(short) = stand_ins.shorten(&source[start..stop]) {
-                edits.insert(start, (stop, short));
-            }
+        let labels_link = bytes.get(stop) == Some(&b']') && (follows_text || defines);
+        if labels_link && stop - start >= MAX_LABEL_BYTES && !has_blank_line(&source[start..stop]) {
+            labels.push(LongLabel {
+                start,
+                text: &source[start..stop],
+                defines,
+                before,
+            });
         }
     }
-    edits
+    labels
+}
+
+/// Whether a line of a label is blank, which ends the paragraph.
+fn has_blank_line(label: &str) -> bool {
+    let mut lines = label_lines(label).into_iter().skip(1);
+    lines.any(|line| line.trim_end_matches(['\r', '\n']).is_empty())
 }
 
 /// Characters that the source does not have, also not after decoding its
@@ -265,7 +311,7 @@ impl StandIns {
         // cannot make a label of the source equal to a hidden one.
         let candidates = ('\u{590}'..='\u{7ff}')
             .chain('\u{460}'..='\u{58f}')
-            .chain('\u{250}'..='\u{2c6}');
+            .chain('\u{250}'..='\u{2c5}');
         let used: HashSet<_> = source
             .chars()
             .chain(numeric_entities(source))
@@ -373,9 +419,10 @@ fn filler_for(label: &str) -> Option<char> {
         let mut entities = entities.iter();
         entities.any(|(entity, followed)| *followed && entity.starts_with('#') == numeric)
     };
-    // A digit can also start a list, and a letter be part of a tag.
-    let digits = !label.contains(['\r', '\n']) && !extends(true);
-    let letters = !label.contains('<') && !extends(false);
+    // Both can also be part of a tag, and a digit can start a list.
+    let tags = label.contains('<');
+    let digits = !tags && !label.contains(['\r', '\n']) && !extends(true);
+    let letters = !tags && !extends(false);
     let named = [("comma", ','), ("dollar", '$'), ("percnt", '%')];
     let named = named.iter().filter(|(name, _)| {
         let mut entities = entities.iter();
@@ -431,17 +478,35 @@ fn escaped_length(bytes: &[u8], at: usize) -> usize {
     1 + usize::from(escapes)
 }
 
-/// The bytes and characters of a label whose containers are not known yet. comrak
-/// reads every line ending as one character.
-fn label_size(label: &str) -> (usize, usize) {
-    let crlf = label.matches("\r\n").count();
-    let mut size = (0, 0);
-    for (index, line) in label.split_inclusive(['\r', '\n']).enumerate() {
-        let markers: &[char] = if index == 0 { &[] } else { &[' ', '\t', '>'] };
-        let line = line.trim_start_matches(markers);
-        size = (size.0 + line.len(), size.1 + line.chars().count());
+/// The lines of a label whose containers are not known yet, without what those
+/// may take.
+fn label_lines(label: &str) -> Vec<&str> {
+    let mut lines = Vec::new();
+    let mut rest = label;
+    while let Some(end) = rest.find(['\r', '\n']) {
+        let length = if rest[end..].starts_with("\r\n") {
+            2
+        } else {
+            1
+        };
+        let (line, next) = rest.split_at(end + length);
+        lines.push(line);
+        rest = next.trim_start_matches([' ', '\t', '>']);
     }
-    (size.0 - crlf, size.1 - crlf)
+    lines.push(rest);
+    lines
+}
+
+/// The bytes and characters of such a label. comrak reads every line ending as
+/// one character.
+fn label_size(label: &str) -> (usize, usize) {
+    label_lines(label).iter().fold((0, 0), |size, line| {
+        let crlf = usize::from(line.ends_with("\r\n"));
+        (
+            size.0 + line.len() - crlf,
+            size.1 + line.chars().count() - crlf,
+        )
+    })
 }
 
 /// A block that takes the start of each of its lines.

@@ -1267,6 +1267,11 @@ fn a_review_reads_the_definitions_that_commonmark_reads() {
             }),
             (0..40).map(|n| (n * 4 + 1, 1)).collect(),
         ),
+        // Brackets before a label are no label themselves.
+        (
+            format!("[b][{other}] ![b][{other}] [a][b][{other}]\n\n[b]: gone.md\n"),
+            vec![(1, 1214)],
+        ),
         // The header of a table keeps its place.
         (
             "[a](ok.md) t\n    | [z](gone.md) |\n|---|\n".to_owned(),
@@ -1396,6 +1401,39 @@ fn a_long_label_in_a_destination_is_kept() {
 }
 
 #[test]
+fn text_in_long_brackets_that_no_definition_has_is_kept() {
+    let long = "\u{e9}".repeat(600);
+    for (source, targets) in [
+        (
+            format!("[t][{long} <https://x.example/\u{e9}.md>]\n"),
+            vec!["https://x.example/\u{e9}.md"],
+        ),
+        (
+            format!("[<https://y.example/a.>][{long}]\n"),
+            vec!["https://y.example/a."],
+        ),
+        (
+            format!("a[i][ b\n\n{long}\n\nhttps://x.example/\u{e9}.md\n\nand ].\n"),
+            vec!["https://x.example/\u{e9}.md"],
+        ),
+        (
+            format!("a [ b\n>\n> {long}\n>\n> https://x.example/\u{e9}.md\n>\n> and ]: c\n"),
+            vec!["https://x.example/\u{e9}.md"],
+        ),
+        (
+            format!("[x][{long}\\\u{e9} <a\u{e9} b=\"](a.md) [y](z.md)\">\n"),
+            vec!["a.md", "z.md"],
+        ),
+    ] {
+        assert_eq!(
+            crate::workspace::markdown_targets(&source),
+            targets,
+            "{source}"
+        );
+    }
+}
+
+#[test]
 fn entities_in_a_destination_are_decoded_and_kept() {
     let long = "\u{e9}".repeat(600);
     for (written, target) in [
@@ -1425,6 +1463,14 @@ fn entities_in_a_destination_are_decoded_and_kept() {
         for source in [
             format!("[x]({written})\n"),
             format!("[x]\n\n[x]: {written}\n"),
+            // The text in brackets is also the label of a definition.
+            match written.split_once("[y]") {
+                Some((_, label)) => format!(
+                    "[x]({written})\n\n{}: b.md\n",
+                    label.strip_suffix(".md").unwrap()
+                ),
+                None => format!("[x]({written} \"t\")\n"),
+            },
         ] {
             assert_eq!(
                 crate::workspace::markdown_targets(&source),
