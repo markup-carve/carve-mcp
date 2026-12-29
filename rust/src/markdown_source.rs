@@ -90,6 +90,7 @@ pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
     options.extension.tasklist = false;
     let arena = comrak::Arena::new();
     let mut found = Vec::new();
+    let mut around = Around::default();
     for node in comrak::parse_document(&arena, &edited.text, &options).descendants() {
         let data = node.data.borrow();
         match &data.value {
@@ -97,20 +98,22 @@ pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
                 let from = data.sourcepos.start;
                 let start = edited.source_offset(from.line, from.column);
                 let end = label_end(source, start + 1);
-                let containers = containers(node);
-                let label = end.map(|end| source_label(&source[start + 1..end], &containers));
+                let containers = around.containers(node);
+                let label = end.map(|end| source_label(&source[start + 1..end], containers));
                 let label = label.unwrap_or_else(|| definition.label.clone());
                 found.push((start, label, definition.url.clone()));
                 if let Some(end) = end {
                     edits.insert(
                         start + 1,
-                        (end, stand_ins.hidden(&source[start + 1..end], &containers)),
+                        (end, stand_ins.hidden(&source[start + 1..end], containers)),
                     );
                 }
             }
             NodeValue::Table(_) => {
-                let containers = containers(node);
-                for (start, end, label, url) in definitions_before(node, source, &edited) {
+                let containers = around.containers(node);
+                for (start, end, label, url) in
+                    definitions_before(node, source, &edited, containers)
+                {
                     found.push((start, label, url));
                     let inside: Vec<_> = edits.range(start..end).map(|(&at, _)| at).collect();
                     for at in inside {
@@ -118,7 +121,7 @@ pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
                     }
                     edits.insert(
                         start,
-                        (end, stand_ins.hidden(&source[start..end], &containers)),
+                        (end, stand_ins.hidden(&source[start..end], containers)),
                     );
                 }
             }
@@ -152,6 +155,7 @@ fn definitions_before(
     table: comrak::Node<'_>,
     source: &str,
     edited: &Edited,
+    containers: &[Container],
 ) -> Vec<(usize, usize, String, String)> {
     let Some(paragraph) = table.previous_sibling() else {
         return Vec::new();
@@ -166,7 +170,6 @@ fn definitions_before(
     }
     // The paragraph alone. No line after its first can start another block.
     const INDENT: &str = "    ";
-    let containers = containers(paragraph);
     let mut text = String::new();
     let mut columns = Vec::new();
     for line in first.line..=last.line {
@@ -177,7 +180,7 @@ fn definitions_before(
             first.column
         } else {
             text.push_str(INDENT);
-            content_start(content, &containers) + 1
+            content_start(content, containers) + 1
         };
         text.push_str(&content[column - 1..]);
         columns.push(column);
@@ -201,7 +204,7 @@ fn definitions_before(
             let mut end = data.sourcepos.end;
             end.column += 1;
             let label = label_end(source, start + 1)?;
-            let label = source_label(&source[start + 1..label], &containers);
+            let label = source_label(&source[start + 1..label], containers);
             Some((start, place(end), label, definition.url.clone()))
         })
         .collect()
@@ -381,6 +384,29 @@ enum Container {
     Quote,
     /// Takes this many columns of indentation.
     Indented(usize),
+}
+
+/// The containers around the last block asked for. Blocks next to each other
+/// have the same ones, and reading them takes as long as they are deep.
+#[derive(Default)]
+struct Around<'a> {
+    parent: Option<comrak::Node<'a>>,
+    containers: Vec<Container>,
+}
+
+impl<'a> Around<'a> {
+    fn containers(&mut self, node: comrak::Node<'a>) -> &[Container] {
+        let parent = node.parent();
+        let same = match (parent, self.parent) {
+            (Some(parent), Some(last)) => parent.same_node(last),
+            _ => false,
+        };
+        if !same {
+            self.containers = containers(node);
+            self.parent = parent;
+        }
+        &self.containers
+    }
 }
 
 fn containers(node: comrak::Node<'_>) -> Vec<Container> {

@@ -1343,6 +1343,14 @@ fn a_review_reads_the_definitions_that_commonmark_reads() {
 }
 
 #[test]
+fn definitions_in_deep_quotes_take_time_by_size_only() {
+    let source = format!("{}{}\n[a]\n", ">".repeat(40_000), "[a]: b\n".repeat(40_000));
+    let started = std::time::Instant::now();
+    assert_eq!(crate::workspace::markdown_targets(&source), ["b"]);
+    assert!(started.elapsed().as_secs() < 20);
+}
+
+#[test]
 fn a_long_label_in_a_destination_is_kept() {
     for label in ["\u{e9}".repeat(600), "a".repeat(1000)] {
         for source in [
