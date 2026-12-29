@@ -4,15 +4,16 @@
 
 use crate::workspace::{Lines, markdown_options};
 use comrak::nodes::NodeValue;
-use std::collections::{BTreeMap, HashMap};
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// The characters CommonMark allows in a label, and the bytes comrak allows.
 const MAX_LABEL_CHARACTERS: usize = 999;
 const MAX_LABEL_BYTES: usize = 1000;
 
-/// Characters that stand for the ones beyond ASCII in a shortened label. None
-/// has a meaning in Markdown.
-const FILLERS: &[u8] = b"\x01\x02\x03\x04\x05\x06\x07\x08\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f";
+/// Characters that can stand for the ones beyond ASCII in a shortened label. The
+/// last is not allowed everywhere, but serves a label with all the others.
+const FILLERS: &str = "QZXJKVWYqzxjkvwyABCDEFGHILMNOPRSTUabcdefghilmnoprstu0123456789\u{1}";
 
 /// Replacements by the byte offset where they start, with the offset where they end.
 type Edits = BTreeMap<usize, (usize, String)>;
@@ -55,121 +56,156 @@ impl Edited {
 }
 
 /// The link definitions of a document.
-#[derive(Default)]
 pub(crate) struct Definitions {
     pub destinations: Vec<String>,
     /// The destination of each normalized label.
     labels: HashMap<String, usize>,
+    stand_ins: StandIns,
 }
 
 impl Definitions {
     /// The destination that a label in the copy refers to.
     pub fn find(&self, label: &str) -> Option<usize> {
+        let label = self.stand_ins.restore(label);
         (label.chars().count() <= MAX_LABEL_CHARACTERS)
-            .then(|| self.labels.get(&normalized(label)).copied())
+            .then(|| self.labels.get(&normalized(&label)).copied())
             .flatten()
+    }
+
+    /// Text of the copy as the source has it.
+    pub fn restore<'t>(&self, text: &'t str) -> Cow<'t, str> {
+        self.stand_ins.restore(text)
     }
 }
 
 /// The definitions, and a copy in which none has its label.
 pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
+    let mut stand_ins = StandIns::new(source);
+    let mut edits = label_edits(source, &mut stand_ins);
+    let edited = Edited::new(source, &edits);
     let mut options = markdown_options();
     options.parse.leave_link_reference_definitions = true;
-    let (mut edits, shortened) = label_edits(source);
-    let mut edited = Edited::new(source, &edits);
-    let source_lines = Lines::of_markdown(source);
-    let mut separated = false;
-    loop {
-        let arena = comrak::Arena::new();
-        let root = comrak::parse_document(&arena, &edited.text, &options);
-        if !separated && separate_tables(root, source, &source_lines, &edited, &mut edits) {
-            separated = true;
-            edited = Edited::new(source, &edits);
-            continue;
-        }
-        let mut definitions = Definitions::default();
-        for node in root.descendants() {
-            let node = node.data.borrow();
-            let NodeValue::LinkReferenceDefinition(definition) = &node.value else {
-                continue;
-            };
-            let from = node.sourcepos.start;
-            let start = edited.source_offset(from.line, from.column) + 1;
-            let label = label_end(source, start).map(|end| (end, &source[start..end]));
-            let key = label.map_or_else(
-                || normalized(&definition.label),
-                |(_, label)| normalized(&without_markers(label)),
-            );
-            definitions.labels.entry(key).or_insert_with(|| {
-                definitions.destinations.push(definition.url.clone());
-                definitions.destinations.len() - 1
-            });
-            if let Some((end, label)) = label {
-                let hide = |character: char| match character {
-                    ' ' | '\t' | '\r' | '\n' => character,
-                    _ => '\u{1}',
-                };
-                edits.insert(start, (end, label.chars().map(hide).collect()));
+    // The width of an item is lost when it becomes a task.
+    options.extension.tasklist = false;
+    let arena = comrak::Arena::new();
+    let mut found = Vec::new();
+    for node in comrak::parse_document(&arena, &edited.text, &options).descendants() {
+        let data = node.data.borrow();
+        match &data.value {
+            NodeValue::LinkReferenceDefinition(definition) => {
+                let from = data.sourcepos.start;
+                let start = edited.source_offset(from.line, from.column);
+                let end = label_end(source, start + 1);
+                let label = end.map(|end| {
+                    let containers = containers(node);
+                    source_label(&source[start + 1..end], &containers)
+                });
+                let label = label.unwrap_or_else(|| definition.label.clone());
+                found.push((start, label, definition.url.clone()));
+                if let Some(end) = end {
+                    edits.insert(start + 1, (end, stand_ins.hidden(&source[start + 1..end])));
+                }
             }
-        }
-        for (short, key) in shortened {
-            if let Some(&index) = definitions.labels.get(&key) {
-                definitions.labels.entry(short).or_insert(index);
+            NodeValue::Table(_) => {
+                for (start, end, label, url) in definitions_before(node, source, &edited) {
+                    found.push((start, label, url));
+                    let inside: Vec<_> = edits.range(start..end).map(|(&at, _)| at).collect();
+                    for at in inside {
+                        edits.remove(&at);
+                    }
+                    edits.insert(start, (end, stand_ins.hidden(&source[start..end])));
+                }
             }
+            _ => {}
         }
-        return (definitions, Edited::new(source, &edits));
     }
+    // The first definition of a label wins.
+    found.sort_by_key(|(start, ..)| *start);
+    let mut definitions = Definitions {
+        destinations: Vec::new(),
+        labels: HashMap::new(),
+        stand_ins,
+    };
+    for (_, label, url) in found {
+        let url = definitions.restore(&url).into_owned();
+        let destinations = &mut definitions.destinations;
+        definitions
+            .labels
+            .entry(normalized(&label))
+            .or_insert_with(|| {
+                destinations.push(url);
+                destinations.len() - 1
+            });
+    }
+    (definitions, Edited::new(source, &edits))
 }
 
-/// Ends the paragraph before each table that may start with a definition.
-/// Returns whether there is one.
-fn separate_tables(
-    root: comrak::Node<'_>,
+/// The definitions in the paragraph that the header of a table ends, which
+/// comrak takes for text: where each starts and ends, its label and destination.
+fn definitions_before(
+    table: comrak::Node<'_>,
     source: &str,
-    lines: &Lines,
     edited: &Edited,
-    edits: &mut Edits,
-) -> bool {
-    let mut any = false;
-    for node in root.descendants() {
-        let table = node.data.borrow();
-        let (NodeValue::Table(_), Some(previous)) = (&table.value, node.previous_sibling()) else {
-            continue;
-        };
-        let previous = previous.data.borrow();
-        let (first, last) = (previous.sourcepos.start, previous.sourcepos.end);
-        let row = table.sourcepos.start;
-        if !matches!(previous.value, NodeValue::Paragraph) || last.line + 1 != row.line {
-            continue;
-        }
-        let start = edited.source_offset(first.line, first.column);
-        if source.as_bytes().get(start) != Some(&b'[') {
-            continue;
-        }
-        let line = lines.at(edited.source_offset(row.line, row.column)).0;
-        let start = lines.offset(line, 1);
-        // Brackets on both sides of the line are not those of a label.
-        if let Some((&label, _)) = edits
-            .range(..start)
-            .next_back()
-            .filter(|(_, e)| e.0 > start)
-        {
-            edits.remove(&label);
-        }
-        // A line feed would join a carriage return before it.
-        edits.insert(start, (start, "\r".to_owned()));
-        any = true;
+) -> Vec<(usize, usize, String, String)> {
+    let Some(paragraph) = table.previous_sibling() else {
+        return Vec::new();
+    };
+    let data = paragraph.data.borrow();
+    let (first, last) = (data.sourcepos.start, data.sourcepos.end);
+    if !matches!(data.value, NodeValue::Paragraph)
+        || last.line + 1 != table.data.borrow().sourcepos.start.line
+        || !edited.text[edited.lines.offset(first.line, first.column)..].starts_with('[')
+    {
+        return Vec::new();
     }
-    any
+    // The paragraph alone. No line after its first can start another block.
+    const INDENT: &str = "    ";
+    let containers = containers(paragraph);
+    let mut text = String::new();
+    let mut columns = Vec::new();
+    for line in first.line..=last.line {
+        let start = edited.lines.offset(line, 1);
+        let end = edited.lines.offset(line + 1, 1);
+        let content = &edited.text[start..end];
+        let column = if line == first.line {
+            first.column
+        } else {
+            text.push_str(INDENT);
+            content_start(content, &containers) + 1
+        };
+        text.push_str(&content[column - 1..]);
+        columns.push(column);
+    }
+    let mut options = comrak::Options::default();
+    options.parse.leave_link_reference_definitions = true;
+    let arena = comrak::Arena::new();
+    let root = comrak::parse_document(&arena, &text, &options);
+    let place = |at: comrak::nodes::LineColumn| {
+        let indent = if at.line == 1 { 0 } else { INDENT.len() };
+        let column = (at.column + columns[at.line - 1]).saturating_sub(indent + 1);
+        edited.source_offset(first.line + at.line - 1, column)
+    };
+    root.children()
+        .map_while(|node| {
+            let data = node.data.borrow();
+            let NodeValue::LinkReferenceDefinition(definition) = &data.value else {
+                return None;
+            };
+            let start = place(data.sourcepos.start);
+            let mut end = data.sourcepos.end;
+            end.column += 1;
+            let label = label_end(source, start + 1)?;
+            let label = source_label(&source[start + 1..label], &containers);
+            Some((start, place(end), label, definition.url.clone()))
+        })
+        .collect()
 }
 
 /// Replacements that make comrak accept the labels CommonMark accepts, and no
-/// others. The second value has the normalized label for each shortened one.
-fn label_edits(source: &str) -> (Edits, Vec<(String, String)>) {
+/// others.
+fn label_edits(source: &str, stand_ins: &mut StandIns) -> Edits {
     let bytes = source.as_bytes();
     let mut edits = Edits::new();
-    let mut shortened = HashMap::<String, usize>::new();
-    let mut pairs = Vec::new();
     let mut at = 0;
     let mut after_text = false;
     while let Some(&byte) = bytes.get(at) {
@@ -187,41 +223,105 @@ fn label_edits(source: &str) -> (Edits, Vec<(String, String)>) {
         if !labels || stop - start < MAX_LABEL_BYTES {
             continue;
         }
-        let label = without_markers(&source[start..stop]);
-        let long = label.chars().count() > MAX_LABEL_CHARACTERS;
-        if long && label.len() <= MAX_LABEL_BYTES {
-            edits.insert(start, (start, "\u{1}".to_owned()));
-        } else if !long && label.len() > MAX_LABEL_BYTES {
-            let key = normalized(&label);
-            // Number zero spells a hidden label.
-            let next = shortened.len() + 1;
-            let number = *shortened.entry(key.clone()).or_insert(next);
-            if let Some(short) = numbered(&source[start..stop], number) {
-                if number == next {
-                    pairs.push((normalized(&without_markers(&short)), key));
-                }
+        let (length, characters) = label_size(&source[start..stop]);
+        let long = characters > MAX_LABEL_CHARACTERS;
+        if long && length <= MAX_LABEL_BYTES {
+            edits.insert(start, (start, stand_ins.padding.to_string()));
+        } else if !long && length > MAX_LABEL_BYTES {
+            if let Some(short) = stand_ins.shorten(&source[start..stop]) {
                 edits.insert(start, (stop, short));
             }
         }
     }
-    (edits, pairs)
+    edits
 }
 
-/// The label with one byte for each character. The ones that replace a longer
-/// character spell the number, so that different labels stay apart.
-fn numbered(label: &str, mut number: usize) -> Option<String> {
-    let short = label
-        .chars()
-        .map(|character| {
-            if character.is_ascii() {
-                return character;
+/// Characters that the source does not have, and what they stand for.
+struct StandIns {
+    /// Starts each hidden label.
+    hidden: char,
+    /// Makes a label longer than comrak allows.
+    padding: char,
+    unused: std::vec::IntoIter<char>,
+    /// The character that starts what a shortened label replaced.
+    starts: HashMap<(char, Vec<char>), char>,
+    /// The filler for the later characters, and all the characters replaced.
+    replaced: HashMap<char, (char, Vec<char>)>,
+}
+
+impl StandIns {
+    fn new(source: &str) -> Self {
+        // Two bytes each: a label of 999 characters has one byte to spare.
+        let candidates = '\u{100}'..='\u{7ff}';
+        let used: HashSet<_> = source.chars().filter(|c| candidates.contains(c)).collect();
+        let unused: Vec<_> = candidates.filter(|c| !used.contains(c)).collect();
+        let mut unused = unused.into_iter();
+        Self {
+            hidden: unused.next().unwrap_or('\u{1}'),
+            padding: unused.next().unwrap_or('\u{1}'),
+            unused,
+            starts: HashMap::new(),
+            replaced: HashMap::new(),
+        }
+    }
+
+    /// Text that is no label of the document, with the same lines.
+    fn hidden(&self, text: &str) -> String {
+        let mut next = self.hidden;
+        text.chars()
+            .map(|character| match character {
+                ' ' | '\t' | '\r' | '\n' => character,
+                _ => std::mem::replace(&mut next, '\u{1}'),
+            })
+            .collect()
+    }
+
+    /// The label with one byte for each character and one byte more. `None` once
+    /// no character is left, which takes more labels than a file has room for.
+    fn shorten(&mut self, label: &str) -> Option<String> {
+        let filler = FILLERS.chars().find(|filler| !label.contains(*filler))?;
+        let replaced: Vec<_> = label.chars().filter(|c| !c.is_ascii()).collect();
+        let key = (filler, replaced);
+        let first = match self.starts.get(&key) {
+            Some(first) => *first,
+            None => {
+                let first = self.unused.next()?;
+                self.replaced.insert(first, key.clone());
+                self.starts.insert(key, first);
+                first
             }
-            let filler = FILLERS[number % FILLERS.len()];
-            number /= FILLERS.len();
-            char::from(filler)
-        })
-        .collect();
-    (number == 0).then_some(short)
+        };
+        let mut next = first;
+        let short = label.chars().map(|character| {
+            if character.is_ascii() {
+                character
+            } else {
+                std::mem::replace(&mut next, filler)
+            }
+        });
+        Some(short.collect())
+    }
+
+    fn restore<'t>(&self, text: &'t str) -> Cow<'t, str> {
+        let stands = |c: char| c == self.padding || self.replaced.contains_key(&c);
+        if !text.contains(stands) {
+            return Cow::Borrowed(text);
+        }
+        let mut restored = String::with_capacity(text.len());
+        let mut filler = self.padding;
+        let mut rest = [].iter();
+        for character in text.chars() {
+            if let Some((next, replaced)) = self.replaced.get(&character) {
+                filler = *next;
+                rest = replaced.iter();
+                restored.extend(rest.next());
+            } else if character != self.padding {
+                let original = (character == filler).then(|| rest.next()).flatten();
+                restored.push(*original.unwrap_or(&character));
+            }
+        }
+        Cow::Owned(restored)
+    }
 }
 
 /// Where the label that starts at an offset ends.
@@ -248,12 +348,88 @@ fn escaped_length(bytes: &[u8], at: usize) -> usize {
     1 + usize::from(escapes)
 }
 
-/// A label without the indentation and block quote markers of its later lines.
-fn without_markers(label: &str) -> String {
-    let mut text = String::with_capacity(label.len());
+/// The bytes and characters of a label whose containers are not known yet.
+fn label_size(label: &str) -> (usize, usize) {
+    let mut size = (0, 0);
     for (index, line) in label.split_inclusive(['\r', '\n']).enumerate() {
         let markers: &[char] = if index == 0 { &[] } else { &[' ', '\t', '>'] };
-        text.push_str(line.trim_start_matches(markers));
+        let line = line.trim_start_matches(markers);
+        size = (size.0 + line.len(), size.1 + line.chars().count());
+    }
+    size
+}
+
+/// A block that takes the start of each of its lines.
+enum Container {
+    Quote,
+    /// Takes this many columns of indentation.
+    Indented(usize),
+}
+
+fn containers(node: comrak::Node<'_>) -> Vec<Container> {
+    let mut containers: Vec<_> = node
+        .ancestors()
+        .filter_map(|node| match &node.data.borrow().value {
+            NodeValue::BlockQuote => Some(Container::Quote),
+            NodeValue::Item(item) => Some(Container::Indented(item.marker_offset + item.padding)),
+            NodeValue::FootnoteDefinition(_) => Some(Container::Indented(4)),
+            _ => None,
+        })
+        .collect();
+    containers.reverse();
+    containers
+}
+
+/// Where the text of a line starts that continues a paragraph. A line may leave
+/// out the markers of the inner containers.
+fn content_start(line: &str, containers: &[Container]) -> usize {
+    let bytes = line.as_bytes();
+    // The next tab stop, or the column after a space.
+    let after = |at: usize, column: usize| match bytes.get(at) {
+        Some(b' ') => Some(column + 1),
+        Some(b'\t') => Some((column / 4 + 1) * 4),
+        _ => None,
+    };
+    let text_from = |mut at: usize, mut column: usize| {
+        while let Some(next) = after(at, column) {
+            (at, column) = (at + 1, next);
+        }
+        (at, column)
+    };
+    let (mut at, mut column) = (0, 0);
+    for container in containers {
+        let (text, text_column) = text_from(at, column);
+        let columns = match container {
+            Container::Quote if text_column - column < 4 && bytes.get(text) == Some(&b'>') => {
+                (at, column) = (text + 1, text_column + 1);
+                1
+            }
+            Container::Indented(width) if text_column - column >= *width => *width,
+            _ => break,
+        };
+        // A tab may reach past the container.
+        let end = column + columns;
+        while let Some(next) = after(at, column).filter(|_| column < end) {
+            if next > end {
+                column = end;
+            } else {
+                (at, column) = (at + 1, next);
+            }
+        }
+    }
+    text_from(at, column).0
+}
+
+/// A label without what the containers take of its later lines.
+fn source_label(label: &str, containers: &[Container]) -> String {
+    let mut text = String::with_capacity(label.len());
+    for (index, line) in label.split_inclusive(['\r', '\n']).enumerate() {
+        let start = if index == 0 {
+            0
+        } else {
+            content_start(line, containers)
+        };
+        text.push_str(&line[start..]);
     }
     text
 }

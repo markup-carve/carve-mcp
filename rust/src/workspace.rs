@@ -1090,7 +1090,6 @@ fn markdown_links(source: &str) -> Vec<DocumentLink> {
         let (first, last) = (data.sourcepos.start, data.sourcepos.end);
         let start = edited.source_offset(first.line, first.column);
         let (raw, at) = if link.reference.is_some() {
-            // Only a hidden label is found without asking.
             let index = Some(&link.url).filter(|_| link.title == FOUND);
             let Some(index) = index.and_then(|url| url.parse::<usize>().ok()) else {
                 continue;
@@ -1104,8 +1103,9 @@ fn markdown_links(source: &str) -> Vec<DocumentLink> {
             if !reported.insert(index) && referenced > MAX_REFERENCED_BYTES {
                 continue;
             }
-            (raw, start)
+            (raw.clone(), start)
         } else {
+            let raw = definitions.restore(&link.url).into_owned();
             let end = edited.source_offset(last.line, last.column + 1);
             // The destination of an image in the text comes first.
             let text = node.last_child().map_or(start, |child| {
@@ -1114,15 +1114,11 @@ fn markdown_links(source: &str) -> Vec<DocumentLink> {
             });
             let destination = source
                 .get(text..end)
-                .and_then(|rest| Some(text + destination_at(rest, &link.url)?));
-            (&link.url, destination.unwrap_or(start))
+                .and_then(|rest| Some(text + destination_at(rest, &raw)?));
+            (raw, destination.unwrap_or(start))
         };
         let (line, column) = lines.at(at);
-        links.push(DocumentLink {
-            raw: raw.clone(),
-            line,
-            column,
-        });
+        links.push(DocumentLink { raw, line, column });
     }
     links
 }

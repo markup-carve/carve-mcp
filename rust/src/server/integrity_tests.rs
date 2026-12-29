@@ -1257,6 +1257,42 @@ fn a_review_reads_the_definitions_that_commonmark_reads() {
             format!("[{0}] [b][{0}]\n\n[{0}]: gone.md\n", "a".repeat(1000)),
             vec![],
         ),
+        (
+            // More labels than there are fillers.
+            (0..40).fold(String::new(), |text, n| {
+                let label = format!("{n}{}\u{20ac}", "a".repeat(990));
+                let label = format!("{label}{}", char::from_u32(0x4e00 + n).unwrap());
+                let label = format!("{label}{}", "b".repeat(999 - label.chars().count()));
+                format!("{text}[t][{label}]\n\n[{label}]: gone.md\n\n")
+            }),
+            (0..40).map(|n| (n * 4 + 1, 1)).collect(),
+        ),
+        // The header of a table keeps its place.
+        (
+            "[a](ok.md) t\n    | [z](gone.md) |\n|---|\n".to_owned(),
+            vec![(2, 11)],
+        ),
+        (
+            "> [a](ok.md) t\n> 2. x | y\n> ---|---\n[r]: gone.md\n\n[r]\n".to_owned(),
+            vec![(6, 1)],
+        ),
+        (
+            "> - [r]: gone.md\n>     | [r] |\n>     |---|\n>     | [r] |\n".to_owned(),
+            vec![(2, 9), (4, 9)],
+        ),
+        (
+            "- [r]: gone.md\n\t\t| [r] |\n  |---|\n  | [r] |\n".to_owned(),
+            vec![(2, 5), (4, 5)],
+        ),
+        // A mark that no quote takes is part of the label.
+        (
+            "[a\n    > b]: gone.md\n\n[a > b] [a b]\n".to_owned(),
+            vec![(4, 1)],
+        ),
+        (
+            "> [a\n>     > b]: gone.md\n> | x |\n> |---|\n\n[a > b] [a b]\n".to_owned(),
+            vec![(6, 1)],
+        ),
         // Only a normal space is a space.
         ("[a\u{a0}b]\n\n[a b]: gone.md\n".to_owned(), vec![]),
         ("[a b]\n\n[a\u{a0}b]: gone.md\n".to_owned(), vec![]),
@@ -1280,6 +1316,21 @@ fn a_review_reads_the_definitions_that_commonmark_reads() {
             })
             .collect();
         assert_eq!(places, found, "{source}");
+    }
+}
+
+#[test]
+fn a_long_label_in_a_destination_is_kept() {
+    for label in ["\u{e9}".repeat(600), "a".repeat(1000)] {
+        for source in [
+            format!("[x](<d[y][{label}].md>)\n"),
+            format!("[x](d[y][{label}].md)\n"),
+            format!("[x]\n\n[x]:\nd[y][{label}].md\n"),
+            format!("[x]\n\n[x]: <d[y][{label}].md>\n"),
+        ] {
+            let target = format!("d[y][{label}].md");
+            assert_eq!(crate::workspace::markdown_targets(&source), [target]);
+        }
     }
 }
 
