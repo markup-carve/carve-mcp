@@ -1203,6 +1203,308 @@ fn a_review_reads_markdown_as_markdown() {
 }
 
 #[test]
+fn a_review_reads_the_definitions_that_commonmark_reads() {
+    let long = "\u{e9}".repeat(600);
+    let other = "\u{e8}".repeat(600);
+    let table = "| a | b |\n|---|---|\n| x | y |\n";
+    for (source, found) in [
+        // A table that follows in the same paragraph.
+        (format!("[r]: gone.md\n{table}\n[r]\n"), vec![(6, 1)]),
+        (
+            format!("[r]: gone.md \"[r]\"\r\n[s]: ok.md\r\n{table}\n[r] [s]\n"),
+            vec![(7, 1)],
+        ),
+        (
+            "[r]: gone.md\r| a |\r|---|\r| [r] |\r".to_owned(),
+            vec![(1, 28)],
+        ),
+        (
+            "> [r]: gone.md\n> | a |\n> |---|\n> | [r] |\n".to_owned(),
+            vec![(4, 5)],
+        ),
+        (
+            "- [r]: gone.md\n  | a |\n  |---|\n  | [r] |\n".to_owned(),
+            vec![(4, 5)],
+        ),
+        // The header of a table is no definition.
+        ("[r]: gone.md|b\n---|---\n\n[r]\n".to_owned(), vec![]),
+        ("[r]:\ngone.md|b\n---|---\n\n[r]\n".to_owned(), vec![]),
+        (format!("Text\n[r]: gone.md\n{table}\n[r]\n"), vec![]),
+        // A label has 999 characters at most.
+        (format!("[{long}]\n\n[{long}]: gone.md\n"), vec![(1, 1)]),
+        (
+            format!("a [b][{long}] [c]\n\n[{long}]: gone.md\n[c]: gone.md\n"),
+            vec![(1, 3), (1, 609)],
+        ),
+        (
+            format!("[b][{other}]\n\n[{long}]: gone.md\n[b]: gone.md\n"),
+            vec![],
+        ),
+        (
+            format!("[b][{long}]\n\n[{other}]: ok.md\n[{long}]: gone.md\n[b]: ok.md\n"),
+            vec![(1, 1)],
+        ),
+        (format!("![b][{long}]\n\n[{long}]: gone.md\n"), vec![]),
+        (
+            format!("> [b][{long}\n> x]\n>\n> [{long}\n> x]: gone.md\n"),
+            vec![(1, 3)],
+        ),
+        (
+            format!("[{0}]\n\n[{0}]: gone.md\n", "a".repeat(999)),
+            vec![(1, 1)],
+        ),
+        (
+            format!("[{0}] [b][{0}]\n\n[{0}]: gone.md\n", "a".repeat(1000)),
+            vec![],
+        ),
+        (
+            // More labels than there are fillers.
+            (0..40).fold(String::new(), |text, n| {
+                let label = format!("{n}{}\u{20ac}", "a".repeat(990));
+                let label = format!("{label}{}", char::from_u32(0x4e00 + n).unwrap());
+                let label = format!("{label}{}", "b".repeat(999 - label.chars().count()));
+                format!("{text}[t][{label}]\n\n[{label}]: gone.md\n\n")
+            }),
+            (0..40).map(|n| (n * 4 + 1, 1)).collect(),
+        ),
+        // Brackets before a label are no label themselves.
+        (
+            format!("[b][{other}] ![b][{other}] [a][b][{other}]\n\n[b]: gone.md\n"),
+            vec![(1, 1214)],
+        ),
+        (
+            format!("[z][a][b][{other}]\n\n[a]: ok.md\n[b]: gone.md\n"),
+            vec![],
+        ),
+        (format!("[b][][{other}]\n\n[b]: gone.md\n"), vec![(1, 1)]),
+        (format!("[b][{long}\n]\n\n[b]: gone.md\n"), vec![]),
+        // A label can end with a line ending.
+        (
+            format!("[t][{long}]\n\n[{long}\n]: gone.md\n"),
+            vec![(1, 1)],
+        ),
+        (
+            format!("> [t][{long}\r\n> ]\r\n\r\n[{long}]: gone.md\r\n"),
+            vec![(1, 3)],
+        ),
+        // The header of a table keeps its place.
+        (
+            "[a](ok.md) t\n    | [z](gone.md) |\n|---|\n".to_owned(),
+            vec![(2, 11)],
+        ),
+        (
+            "> [a](ok.md) t\n> 2. x | y\n> ---|---\n[r]: gone.md\n\n[r]\n".to_owned(),
+            vec![(6, 1)],
+        ),
+        (
+            "> - [r]: gone.md\n>     | [r] |\n>     |---|\n>     | [r] |\n".to_owned(),
+            vec![(2, 9), (4, 9)],
+        ),
+        (
+            "- [r]: gone.md\n\t\t| [r] |\n  |---|\n  | [r] |\n".to_owned(),
+            vec![(2, 5), (4, 5)],
+        ),
+        // A mark that no quote takes is part of the label.
+        (
+            "[a\n    > b]: gone.md\n\n[a > b] [a b]\n".to_owned(),
+            vec![(4, 1)],
+        ),
+        (
+            "> [a\n>     > b]: gone.md\n> | x |\n> |---|\n\n[a > b] [a b]\n".to_owned(),
+            vec![(6, 1)],
+        ),
+        // Text in brackets that is no label keeps its meaning.
+        (
+            format!(
+                "[{}\n\n<\u{540d}\u{524d}>\n\u{540d}\u{540d}. x\n]: [x](gone.md)\n",
+                "\u{6f22}".repeat(400)
+            ),
+            vec![(5, 8)],
+        ),
+        (
+            format!(
+                "[t][{} <\u{540d}\u{524d} a='>] [x](gone.md) '>\n",
+                "\u{6f22}".repeat(400)
+            ),
+            vec![(1, 420)],
+        ),
+        // The marks of a quote are no part of a label.
+        (
+            format!(
+                "> [r]: gone.md\n>\n> [{}]: x.md \"see [r]\"\n",
+                vec!["ab"; 220].join("\n> ")
+            ),
+            vec![],
+        ),
+        // A line ending is one character of a label, also in two bytes.
+        (
+            format!(
+                "[t][{0}\r\nb]\r\n\r\n[{0}\r\nb]: gone.md\r\n",
+                "a".repeat(997)
+            ),
+            vec![(1, 1)],
+        ),
+        (
+            format!(
+                "[t][{0}\r\nb]\r\n\r\n[{0}\r\nb]: gone.md\r\n",
+                "a".repeat(998)
+            ),
+            vec![],
+        ),
+        (
+            format!("[t][{long}\r\nb]\r\n\r\n[{long}\r\nb]: gone.md\r\n"),
+            vec![(1, 1)],
+        ),
+        // No label folds to the characters that hide one.
+        ("[\u{101}]\n\n[\u{101}]: gone.md\n".to_owned(), vec![(1, 1)]),
+        ("[\u{5d0}]\n\n[\u{5d0}]: gone.md\n".to_owned(), vec![(1, 1)]),
+        // Only a normal space is a space.
+        ("[a\u{a0}b]\n\n[a b]: gone.md\n".to_owned(), vec![]),
+        ("[a b]\n\n[a\u{a0}b]: gone.md\n".to_owned(), vec![]),
+        (
+            "[t][a\u{a0}B]\n\n[a b]: ok.md\n[A\u{a0}b]: gone.md\n".to_owned(),
+            vec![(1, 1)],
+        ),
+    ] {
+        let (_, server) = project(&[("guide.md", &source), ("ok.md", "")], false);
+        let value = review(&server, json!({"rootIndex": 0}));
+        let warnings = value["projectWarnings"].as_array().unwrap();
+        let places: Vec<_> = warnings
+            .iter()
+            .map(|row| {
+                assert_eq!(row["rule"], "missing-local-file", "{row}");
+                assert_eq!(row["target"], "gone.md");
+                (
+                    row["line"].as_u64().unwrap(),
+                    row["column"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(places, found, "{source}");
+    }
+}
+
+#[test]
+fn definitions_in_deep_quotes_take_time_by_size_only() {
+    let source = format!("{}{}\n[a]\n", ">".repeat(40_000), "[a]: b\n".repeat(40_000));
+    let started = std::time::Instant::now();
+    assert_eq!(crate::workspace::markdown_targets(&source), ["b"]);
+    assert!(started.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn a_long_label_in_a_destination_is_kept() {
+    let long = "\u{e9}".repeat(600);
+    for label in [
+        long.clone(),
+        format!("{long}\\\u{e9}"),
+        format!("{long},{{}}$%"),
+        format!(",{long},{{}}$%0123456789z\u{e9}"),
+        format!("{long}\\\u{e9},$%0123456789z\u{e9}"),
+        "a".repeat(1000),
+    ] {
+        for source in [
+            format!("[x](<d[y][{label}].md>)\n"),
+            format!("[x](d[y][{label}].md)\n"),
+            format!("[x]\n\n[x]:\nd[y][{label}].md\n"),
+            format!("[x]\n\n[x]: <d[y][{label}].md>\n"),
+        ] {
+            let target = format!("d[y][{label}].md");
+            assert_eq!(crate::workspace::markdown_targets(&source), [target]);
+        }
+    }
+}
+
+#[test]
+fn text_in_long_brackets_that_no_definition_has_is_kept() {
+    let long = "\u{e9}".repeat(600);
+    for (source, targets) in [
+        (
+            format!("[t][{long} <https://x.example/\u{e9}.md>]\n"),
+            vec!["https://x.example/\u{e9}.md"],
+        ),
+        (
+            format!("[<https://y.example/a.>][{long}]\n"),
+            vec!["https://y.example/a."],
+        ),
+        (
+            format!("[{long} <https://x.example/\u{e9}.md>]: see this text\n"),
+            vec!["https://x.example/\u{e9}.md"],
+        ),
+        (
+            format!("See [t][{long} <https://x.example/\u{e9}.md>]: c\n"),
+            vec!["https://x.example/\u{e9}.md"],
+        ),
+        (
+            format!("a[i][ b\n\n{long}\n\nhttps://x.example/\u{e9}.md\n\nand ].\n"),
+            vec!["https://x.example/\u{e9}.md"],
+        ),
+        (
+            format!("a [ b\n>\n> {long}\n>\n> https://x.example/\u{e9}.md\n>\n> and ]: c\n"),
+            vec!["https://x.example/\u{e9}.md"],
+        ),
+        (
+            format!("[x][{long}\\\u{e9} <a\u{e9} b=\"](a.md) [y](z.md)\">\n"),
+            vec!["a.md", "z.md"],
+        ),
+    ] {
+        assert_eq!(
+            crate::workspace::markdown_targets(&source),
+            targets,
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn entities_in_a_destination_are_decoded_and_kept() {
+    let long = "\u{e9}".repeat(600);
+    for (written, target) in [
+        ("m&#257;.md".to_owned(), "m\u{101}.md".to_owned()),
+        (
+            "m&#x590;&#x591;&#1426;.md".to_owned(),
+            "m\u{590}\u{591}\u{592}.md".to_owned(),
+        ),
+        (
+            format!("d[y][{long}&comma;&#36;\u{e9}&#x25;,0z\u{e9}].md"),
+            format!("d[y][{long},$\u{e9}%,0z\u{e9}].md"),
+        ),
+        (
+            format!("d[y][{long}&comma;&dollar;&percnt;&\u{e9}wj;].md"),
+            format!("d[y][{long},$%&\u{e9}wj;].md"),
+        ),
+        // A filler inside an entity is not in the decoded text.
+        (
+            format!("d[y][{long}\\\u{e9}&#x5d0;b\u{e8}].md"),
+            format!("d[y][{long}\\\u{e9}\u{5d0}b\u{e8}].md"),
+        ),
+        (
+            format!("d[y][{long}\\\u{e9}&#48;\\,\u{e9}].md"),
+            format!("d[y][{long}\\\u{e9}0,\u{e9}].md"),
+        ),
+    ] {
+        for source in [
+            format!("[x]({written})\n"),
+            format!("[x]\n\n[x]: {written}\n"),
+            // The text in brackets is also the label of a definition.
+            match written.split_once("[y]") {
+                Some((_, label)) => format!(
+                    "[x]({written})\n\n{}: b.md\n",
+                    label.strip_suffix(".md").unwrap()
+                ),
+                None => format!("[x]({written} \"t\")\n"),
+            },
+        ] {
+            assert_eq!(
+                crate::workspace::markdown_targets(&source),
+                [target.as_str()],
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
 fn many_references_neither_hide_a_broken_link_nor_copy_without_bound() {
     let source = format!(
         "{}\n\nSee [guide].\n\n[r]: https://example.com/{}\n[guide]: gone.md\n",

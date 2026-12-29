@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Fixes
+
+- The native server's workspace review finds a Markdown link definition that a table follows in the same paragraph, accepts link labels of up to 999 characters instead of 1000 bytes, and no longer takes a non-breaking space in a label for a normal space (#180).
+
 ## 0.2.3 - 2026-12-19
 
 Both MCP servers run the Carve 0.2.3 engines. Style lint rules such as `heading-marker-mixed` and `plus-attach` are now off by default, and `carve_lint` takes a `rules` map to turn them on.
