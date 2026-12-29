@@ -1012,7 +1012,11 @@ fn is_markdown(path: &str) -> bool {
 /// How much text the destinations of reference links may take in one file.
 const MAX_REFERENCED_BYTES: usize = 4 << 20;
 
-fn markdown_options() -> comrak::Options<'static> {
+/// The title of a reference that this server resolved. No title of a document
+/// has this character after parsing.
+const FOUND: &str = "\0";
+
+pub(crate) fn markdown_options() -> comrak::Options<'static> {
     let mut options = comrak::Options::default();
     options.extension.autolink = true;
     options.extension.footnotes = true;
@@ -1021,42 +1025,6 @@ fn markdown_options() -> comrak::Options<'static> {
     options.extension.tasklist = true;
     options.parse.leave_footnote_definitions = true;
     options
-}
-
-/// The destination of each label, and the source with other labels in place.
-/// comrak drops references past 100 KB of destinations; it asks for the ones it
-/// has no definition for instead.
-fn markdown_definitions(source: &str, lines: &Lines) -> (BTreeMap<String, String>, String) {
-    let mut options = markdown_options();
-    options.parse.leave_link_reference_definitions = true;
-    let arena = comrak::Arena::new();
-    let mut destinations = BTreeMap::new();
-    let mut hidden = source.as_bytes().to_vec();
-    for node in comrak::parse_document(&arena, source, &options).descendants() {
-        let node = node.data.borrow();
-        let comrak::nodes::NodeValue::LinkReferenceDefinition(definition) = &node.value else {
-            continue;
-        };
-        destinations
-            .entry(definition.normalized_label.clone())
-            .or_insert_with(|| definition.url.clone());
-        let start = lines.offset(node.sourcepos.start.line, node.sourcepos.start.column);
-        if hidden.get(start) != Some(&b'[') {
-            continue;
-        }
-        let mut escaped = false;
-        for byte in &mut hidden[start + 1..] {
-            if *byte == b']' && !escaped {
-                break;
-            }
-            escaped = *byte == b'\\' && !escaped;
-            if !byte.is_ascii_whitespace() {
-                *byte = 1;
-            }
-        }
-    }
-    let hidden = String::from_utf8(hidden).unwrap_or_else(|_| source.to_owned());
-    (destinations, hidden)
 }
 
 /// Whether a reference is the box of a task, which comrak reads as a link when
@@ -1081,19 +1049,19 @@ fn is_task_box(link: comrak::Node<'_>, source: &str) -> bool {
 
 /// The links of a GFM document, reference links with the destination of their
 /// definition. An inline link stands at its destination, any other where it opens.
+/// comrak drops references past 100 KB of destinations; it asks for the ones it
+/// has no definition for instead.
 fn markdown_links(source: &str) -> Vec<DocumentLink> {
     use comrak::{arena_tree::NodeEdge, nodes::NodeValue};
     let lines = Lines::new(source);
-    let markdown_lines = Lines::of_markdown(source);
-    let (destinations, hidden) = markdown_definitions(source, &markdown_lines);
-    let destinations = Arc::new(destinations);
-    let known = destinations.clone();
+    let (definitions, edited) = crate::markdown_source::read_definitions(source);
+    let definitions = Arc::new(definitions);
+    let known = definitions.clone();
     let mut options = markdown_options();
     options.parse.broken_link_callback = Some(Arc::new(
         move |link: comrak::options::BrokenLinkReference| {
-            known
-                .contains_key(link.normalized)
-                .then(|| comrak::ResolvedReference::new("", ""))
+            let index = known.find(link.original)?;
+            Some(comrak::ResolvedReference::new(&index.to_string(), FOUND))
         },
     ));
     let arena = comrak::Arena::new();
@@ -1101,7 +1069,7 @@ fn markdown_links(source: &str) -> Vec<DocumentLink> {
     let mut images = 0;
     let mut referenced = 0;
     let mut reported = BTreeSet::new();
-    for edge in comrak::parse_document(&arena, &hidden, &options).traverse() {
+    for edge in comrak::parse_document(&arena, &edited.text, &options).traverse() {
         let node = match edge {
             NodeEdge::Start(node) => node,
             NodeEdge::End(node) => {
@@ -1120,27 +1088,29 @@ fn markdown_links(source: &str) -> Vec<DocumentLink> {
             _ => continue,
         };
         let (first, last) = (data.sourcepos.start, data.sourcepos.end);
-        let start = markdown_lines.offset(first.line, first.column);
-        let (raw, at) = if let Some(label) = &link.reference {
-            // Only a hidden label is not in the list.
-            let Some((label, raw)) = destinations.get_key_value(label) else {
+        let start = edited.source_offset(first.line, first.column);
+        let (raw, at) = if link.reference.is_some() {
+            // Only a hidden label is found without asking.
+            let index = Some(&link.url).filter(|_| link.title == FOUND);
+            let Some(index) = index.and_then(|url| url.parse::<usize>().ok()) else {
                 continue;
             };
+            let raw = &definitions.destinations[index];
             if is_task_box(node, &source[start..]) {
                 continue;
             }
             referenced += raw.len();
             // Past the limit a definition is still reported once.
-            if !reported.insert(label) && referenced > MAX_REFERENCED_BYTES {
+            if !reported.insert(index) && referenced > MAX_REFERENCED_BYTES {
                 continue;
             }
             (raw, start)
         } else {
-            let end = markdown_lines.offset(last.line, last.column + 1);
+            let end = edited.source_offset(last.line, last.column + 1);
             // The destination of an image in the text comes first.
             let text = node.last_child().map_or(start, |child| {
                 let last = child.data.borrow().sourcepos.end;
-                markdown_lines.offset(last.line, last.column + 1)
+                edited.source_offset(last.line, last.column + 1)
             });
             let destination = source
                 .get(text..end)
@@ -1164,7 +1134,7 @@ pub(crate) fn markdown_targets(source: &str) -> Vec<String> {
 }
 
 /// Line and UTF-16 column by byte offset, without a new scan per lookup.
-struct Lines {
+pub(crate) struct Lines {
     starts: Vec<usize>,
     /// UTF-16 units before each byte.
     units: Vec<u32>,
@@ -1187,7 +1157,7 @@ impl Lines {
     }
 
     /// Lines as Markdown counts them: a carriage return alone ends one too.
-    fn of_markdown(source: &str) -> Self {
+    pub(crate) fn of_markdown(source: &str) -> Self {
         let bytes = source.as_bytes();
         let ends = |at: &usize| {
             bytes[*at] == b'\n' || bytes[*at] == b'\r' && bytes.get(at + 1) != Some(&b'\n')
@@ -1200,12 +1170,12 @@ impl Lines {
     }
 
     /// The byte offset of a one-based line and byte column.
-    fn offset(&self, line: usize, column: usize) -> usize {
+    pub(crate) fn offset(&self, line: usize, column: usize) -> usize {
         let start = self.starts.get(line.saturating_sub(1)).copied();
         (start.unwrap_or(0) + column.saturating_sub(1)).min(self.units.len() - 1)
     }
 
-    fn at(&self, offset: usize) -> (usize, usize) {
+    pub(crate) fn at(&self, offset: usize) -> (usize, usize) {
         let line = self.starts.partition_point(|start| *start <= offset);
         let column = self.units[offset] - self.units[self.starts[line - 1]] + 1;
         (line, column as usize)

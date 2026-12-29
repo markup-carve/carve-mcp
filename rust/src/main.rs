@@ -9,6 +9,7 @@ mod config;
 mod engine2;
 mod failure;
 mod lint_summary;
+mod markdown_source;
 mod reference_graph;
 mod resources;
 mod reviewed_edit;

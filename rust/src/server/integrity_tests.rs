@@ -1203,6 +1203,87 @@ fn a_review_reads_markdown_as_markdown() {
 }
 
 #[test]
+fn a_review_reads_the_definitions_that_commonmark_reads() {
+    let long = "\u{e9}".repeat(600);
+    let other = "\u{e8}".repeat(600);
+    let table = "| a | b |\n|---|---|\n| x | y |\n";
+    for (source, found) in [
+        // A table that follows in the same paragraph.
+        (format!("[r]: gone.md\n{table}\n[r]\n"), vec![(6, 1)]),
+        (
+            format!("[r]: gone.md \"[r]\"\r\n[s]: ok.md\r\n{table}\n[r] [s]\n"),
+            vec![(7, 1)],
+        ),
+        (
+            "[r]: gone.md\r| a |\r|---|\r| [r] |\r".to_owned(),
+            vec![(1, 28)],
+        ),
+        (
+            "> [r]: gone.md\n> | a |\n> |---|\n> | [r] |\n".to_owned(),
+            vec![(4, 5)],
+        ),
+        (
+            "- [r]: gone.md\n  | a |\n  |---|\n  | [r] |\n".to_owned(),
+            vec![(4, 5)],
+        ),
+        // The header of a table is no definition.
+        ("[r]: gone.md|b\n---|---\n\n[r]\n".to_owned(), vec![]),
+        ("[r]:\ngone.md|b\n---|---\n\n[r]\n".to_owned(), vec![]),
+        (format!("Text\n[r]: gone.md\n{table}\n[r]\n"), vec![]),
+        // A label has 999 characters at most.
+        (format!("[{long}]\n\n[{long}]: gone.md\n"), vec![(1, 1)]),
+        (
+            format!("a [b][{long}] [c]\n\n[{long}]: gone.md\n[c]: gone.md\n"),
+            vec![(1, 3), (1, 609)],
+        ),
+        (
+            format!("[b][{other}]\n\n[{long}]: gone.md\n[b]: gone.md\n"),
+            vec![],
+        ),
+        (
+            format!("[b][{long}]\n\n[{other}]: ok.md\n[{long}]: gone.md\n[b]: ok.md\n"),
+            vec![(1, 1)],
+        ),
+        (format!("![b][{long}]\n\n[{long}]: gone.md\n"), vec![]),
+        (
+            format!("> [b][{long}\n> x]\n>\n> [{long}\n> x]: gone.md\n"),
+            vec![(1, 3)],
+        ),
+        (
+            format!("[{0}]\n\n[{0}]: gone.md\n", "a".repeat(999)),
+            vec![(1, 1)],
+        ),
+        (
+            format!("[{0}] [b][{0}]\n\n[{0}]: gone.md\n", "a".repeat(1000)),
+            vec![],
+        ),
+        // Only a normal space is a space.
+        ("[a\u{a0}b]\n\n[a b]: gone.md\n".to_owned(), vec![]),
+        ("[a b]\n\n[a\u{a0}b]: gone.md\n".to_owned(), vec![]),
+        (
+            "[t][a\u{a0}B]\n\n[a b]: ok.md\n[A\u{a0}b]: gone.md\n".to_owned(),
+            vec![(1, 1)],
+        ),
+    ] {
+        let (_, server) = project(&[("guide.md", &source), ("ok.md", "")], false);
+        let value = review(&server, json!({"rootIndex": 0}));
+        let warnings = value["projectWarnings"].as_array().unwrap();
+        let places: Vec<_> = warnings
+            .iter()
+            .map(|row| {
+                assert_eq!(row["rule"], "missing-local-file", "{row}");
+                assert_eq!(row["target"], "gone.md");
+                (
+                    row["line"].as_u64().unwrap(),
+                    row["column"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(places, found, "{source}");
+    }
+}
+
+#[test]
 fn many_references_neither_hide_a_broken_link_nor_copy_without_bound() {
     let source = format!(
         "{}\n\nSee [guide].\n\n[r]: https://example.com/{}\n[guide]: gone.md\n",
