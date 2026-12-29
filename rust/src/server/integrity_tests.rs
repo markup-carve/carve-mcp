@@ -1352,7 +1352,13 @@ fn definitions_in_deep_quotes_take_time_by_size_only() {
 
 #[test]
 fn a_long_label_in_a_destination_is_kept() {
-    for label in ["\u{e9}".repeat(600), "a".repeat(1000)] {
+    let long = "\u{e9}".repeat(600);
+    for label in [
+        long.clone(),
+        format!("{long}\\\u{e9}"),
+        format!("{long},{{}}$%"),
+        "a".repeat(1000),
+    ] {
         for source in [
             format!("[x](<d[y][{label}].md>)\n"),
             format!("[x](d[y][{label}].md)\n"),

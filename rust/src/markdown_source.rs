@@ -12,9 +12,9 @@ const MAX_LABEL_CHARACTERS: usize = 999;
 const MAX_LABEL_BYTES: usize = 1000;
 
 /// Characters that can stand for the ones beyond ASCII in a shortened label.
-/// None starts a block, a tag or an entity. The last is not allowed in every
-/// destination, but nothing else gives it a meaning.
-const FILLERS: &str = ",{}$%\u{1}";
+/// None starts a tag. A digit can start a list or be part of an entity, and the
+/// last one is not allowed in every destination.
+const FILLERS: &str = ",{}$%0123456789\u{1}";
 
 /// Replacements by the byte offset where they start, with the offset where they end.
 type Edits = BTreeMap<usize, (usize, String)>;
@@ -297,8 +297,12 @@ impl StandIns {
             .split('\\')
             .skip(1)
             .any(|rest| rest.starts_with(|c: char| !c.is_ascii()));
+        // No destination has a line ending.
+        let counts = label.contains(['\r', '\n']) || label.contains("&#");
         let filler = FILLERS.chars().find(|filler| {
-            !label.contains(*filler) && !(escapes && filler.is_ascii_punctuation())
+            !(label.contains(*filler)
+                || escapes && filler.is_ascii_punctuation()
+                || counts && filler.is_ascii_digit())
         })?;
         let replaced: Vec<_> = label.chars().filter(|c| !c.is_ascii()).collect();
         let key = (filler, replaced);
