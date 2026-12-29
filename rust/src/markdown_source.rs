@@ -74,14 +74,18 @@ impl<'s> Edited<'s> {
 
 /// A carriage return alone ends a line too.
 fn line_starts(text: &str) -> Vec<usize> {
-    let bytes = text.as_bytes();
-    let ends = |&(at, byte): &(usize, &u8)| {
-        *byte == b'\n' || *byte == b'\r' && bytes.get(at + 1) != Some(&b'\n')
-    };
-    let ends = bytes.iter().enumerate().filter(ends);
-    std::iter::once(0)
-        .chain(ends.map(|(at, _)| at + 1))
-        .collect()
+    let mut starts = vec![0];
+    // The search for one character is much faster than a look at each byte.
+    if text.contains('\r') {
+        let bytes = text.as_bytes();
+        let ends = |at: &usize| {
+            bytes[*at] == b'\n' || bytes[*at] == b'\r' && bytes.get(at + 1) != Some(&b'\n')
+        };
+        starts.extend((0..bytes.len()).filter(ends).map(|at| at + 1));
+    } else {
+        starts.extend(text.match_indices('\n').map(|(at, _)| at + 1));
+    }
+    starts
 }
 
 /// The link definitions of a document.
@@ -524,7 +528,8 @@ fn filler_for(label: &str) -> Option<char> {
 
 /// The characters that the numeric entities of a text can stand for.
 fn numeric_entities(text: &str) -> impl Iterator<Item = char> {
-    text.split("&#").skip(1).filter_map(|rest| {
+    text.split('&').skip(1).filter_map(|rest| {
+        let rest = rest.strip_prefix('#')?;
         let (digits, radix) = match rest.strip_prefix(['x', 'X']) {
             Some(digits) => (digits, 16),
             None => (rest, 10),
@@ -721,5 +726,13 @@ mod tests {
             let (_, edited) = read_definitions(source);
             assert_eq!(matches!(edited.text, Cow::Owned(_)), copied, "{source:?}");
         }
+    }
+
+    #[test]
+    fn finds_line_starts_and_numeric_entities() {
+        assert_eq!(line_starts("a\n\nb\n"), [0, 2, 3, 5]);
+        assert_eq!(line_starts("a\r\nb\rc\n\r"), [0, 3, 5, 7, 8]);
+        let entities = numeric_entities("&#1424;&&#x591;&amp;#65; &#&#66 # &#zz;");
+        assert_eq!(entities.collect::<String>(), "\u{590}\u{591}B");
     }
 }
