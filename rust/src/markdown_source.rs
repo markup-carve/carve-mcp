@@ -84,14 +84,14 @@ impl Definitions {
 /// The definitions, and a copy in which none has its label.
 pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
     let mut stand_ins = StandIns::new(source);
-    let mut edits = label_edits(source, &mut stand_ins);
-    let edited = Edited::new(source, &edits);
+    let edited = Edited::new(source, &definition_edits(source, &mut stand_ins));
     let mut options = markdown_options();
     options.parse.leave_link_reference_definitions = true;
     // The width of an item is lost when it becomes a task.
     options.extension.tasklist = false;
     let arena = comrak::Arena::new();
     let mut found = Vec::new();
+    let mut hidden = Edits::new();
     let mut around = Around::default();
     for node in comrak::parse_document(&arena, &edited.text, &options).descendants() {
         let data = node.data.borrow();
@@ -105,10 +105,8 @@ pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
                 let label = label.unwrap_or_else(|| definition.label.clone());
                 found.push((start, label, definition.url.clone()));
                 if let Some(end) = end {
-                    edits.insert(
-                        start + 1,
-                        (end, stand_ins.hidden(&source[start + 1..end], containers)),
-                    );
+                    let label = stand_ins.hidden(&source[start + 1..end], containers);
+                    hidden.insert(start + 1, (end, label));
                 }
             }
             NodeValue::Table(_) => {
@@ -117,18 +115,21 @@ pub(crate) fn read_definitions(source: &str) -> (Definitions, Edited) {
                     definitions_before(node, source, &edited, containers)
                 {
                     found.push((start, label, url));
-                    let inside: Vec<_> = edits.range(start..end).map(|(&at, _)| at).collect();
-                    for at in inside {
-                        edits.remove(&at);
-                    }
-                    edits.insert(
-                        start,
-                        (end, stand_ins.hidden(&source[start..end], containers)),
-                    );
+                    let text = stand_ins.hidden(&source[start..end], containers);
+                    hidden.insert(start, (end, text));
                 }
             }
             _ => {}
         }
+    }
+    let labels = found.iter().map(|(_, label, _)| label.as_str());
+    let mut edits = reference_edits(source, &mut stand_ins, labels);
+    for (start, (end, text)) in hidden {
+        let inside: Vec<_> = edits.range(start..end).map(|(&at, _)| at).collect();
+        for at in inside {
+            edits.remove(&at);
+        }
+        edits.insert(start, (end, text));
     }
     // The first definition of a label wins.
     found.sort_by_key(|(start, ..)| *start);
@@ -212,27 +213,34 @@ fn definitions_before(
         .collect()
 }
 
-/// Replacements that make comrak accept the labels CommonMark accepts, and no
-/// others. A label that no definition can have is not shortened, since its text
-/// can have links of its own.
-fn label_edits(source: &str, stand_ins: &mut StandIns) -> Edits {
-    let labels = long_labels(source);
-    let key = |label: &LongLabel| normalized(&label_lines(label.text).concat());
-    let defined: HashSet<_> = labels.iter().filter(|l| l.defines).map(key).collect();
+/// Replacements that make comrak accept the labels of definitions that CommonMark
+/// accepts, and no others. Not each of these labels has a definition.
+fn definition_edits(source: &str, stand_ins: &mut StandIns) -> Edits {
+    long_labels(source, &HashSet::new())
+        .iter()
+        .filter(|label| label.defines)
+        .filter_map(|label| stand_ins.fit(label))
+        .collect()
+}
+
+/// The same for the labels of references. A label without a definition is not
+/// shortened, since its text can have links of its own.
+fn reference_edits<'a>(
+    source: &str,
+    stand_ins: &mut StandIns,
+    defined: impl Iterator<Item = &'a str>,
+) -> Edits {
+    if long_labels(source, &HashSet::new()).is_empty() {
+        return Edits::new();
+    }
+    let defined = defined.map(label_key).collect();
     let mut edits = Edits::new();
-    for label in labels {
+    for label in long_labels(source, &defined) {
         let (length, characters) = label_size(label.text);
         let long = characters > MAX_LABEL_CHARACTERS;
-        if long == (length > MAX_LABEL_BYTES) {
-            continue;
-        }
-        if long {
-            edits.insert(label.start, (label.start, stand_ins.padding.to_string()));
-        } else if defined.contains(&key(&label)) {
-            if let Some(short) = stand_ins.shorten(label.text) {
-                edits.insert(label.start, (label.start + label.text.len(), short));
-            }
-        } else if let Some(before) = label.before {
+        if long || defined.contains(&label_key(label.text)) {
+            edits.extend(stand_ins.fit(&label));
+        } else if let Some(before) = label.before.filter(|_| length > MAX_LABEL_BYTES) {
             // comrak would take the brackets before it for a label.
             edits.insert(before, (before, stand_ins.padding.to_string()));
         }
@@ -246,17 +254,17 @@ struct LongLabel<'t> {
     text: &'t str,
     /// Whether a colon follows, as in a definition.
     defines: bool,
-    /// Where the text of the brackets right before it starts, if these are no
-    /// label of others.
+    /// Where the text of the brackets right before it starts, if these are not
+    /// the label of a link.
     before: Option<usize>,
 }
 
-fn long_labels(source: &str) -> Vec<LongLabel<'_>> {
+fn long_labels<'t>(source: &'t str, defined: &HashSet<String>) -> Vec<LongLabel<'t>> {
     let bytes = source.as_bytes();
     let mut labels = Vec::new();
     let mut at = 0;
     let mut after_text = false;
-    // The last brackets, and whether they follow others.
+    // The last brackets, and whether they are the label of a link.
     let mut last = (0, 0, false);
     while let Some(&byte) = bytes.get(at) {
         let follows_text = std::mem::replace(&mut after_text, byte == b']');
@@ -266,16 +274,20 @@ fn long_labels(source: &str) -> Vec<LongLabel<'_>> {
         }
         let start = at + 1;
         let stop = bracket_after(source, start);
-        let (text, end, follows) = std::mem::replace(&mut last, (start, stop, follows_text));
-        let before = (follows_text && end + 1 == at && !follows).then_some(text);
+        let text = &source[start..stop];
+        let before = (follows_text && last.1 + 1 == at && !last.2).then_some(last.0);
+        // Brackets with others inside can also have this label.
+        let labels_link =
+            follows_text && !last.2 && !defined.is_empty() && defined.contains(&label_key(text));
+        last = (start, stop, labels_link);
         at = stop;
         let defines = bytes.get(stop + 1) == Some(&b':');
         // comrak has no limit for a label that is also the text of its link.
-        let labels_link = bytes.get(stop) == Some(&b']') && (follows_text || defines);
-        if labels_link && stop - start >= MAX_LABEL_BYTES && !has_blank_line(&source[start..stop]) {
+        let label = bytes.get(stop) == Some(&b']') && (follows_text || defines);
+        if label && stop - start >= MAX_LABEL_BYTES && !has_blank_line(text) {
             labels.push(LongLabel {
                 start,
-                text: &source[start..stop],
+                text,
                 defines,
                 before,
             });
@@ -284,10 +296,15 @@ fn long_labels(source: &str) -> Vec<LongLabel<'_>> {
     labels
 }
 
+/// A label for comparison when its containers are not known yet.
+fn label_key(label: &str) -> String {
+    normalized(&label_lines(label).concat())
+}
+
 /// Whether a line of a label is blank, which ends the paragraph.
 fn has_blank_line(label: &str) -> bool {
     let mut lines = label_lines(label).into_iter().skip(1);
-    lines.any(|line| line.trim_end_matches(['\r', '\n']).is_empty())
+    lines.any(|line| !line.is_empty() && line.trim_end_matches(['\r', '\n']).is_empty())
 }
 
 /// Characters that the source does not have, also not after decoding its
@@ -341,6 +358,20 @@ impl StandIns {
             }));
         }
         hidden
+    }
+
+    /// The replacement for a label that comrak and CommonMark limit differently.
+    fn fit(&mut self, label: &LongLabel) -> Option<(usize, (usize, String))> {
+        let (length, characters) = label_size(label.text);
+        let long = characters > MAX_LABEL_CHARACTERS;
+        if long && length <= MAX_LABEL_BYTES {
+            Some((label.start, (label.start, self.padding.to_string())))
+        } else if !long && length > MAX_LABEL_BYTES {
+            let short = self.shorten(label.text)?;
+            Some((label.start, (label.start + label.text.len(), short)))
+        } else {
+            None
+        }
     }
 
     /// The label with one byte for each character and one byte more. `None` once

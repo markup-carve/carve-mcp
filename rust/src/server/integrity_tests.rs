@@ -1272,6 +1272,20 @@ fn a_review_reads_the_definitions_that_commonmark_reads() {
             format!("[b][{other}] ![b][{other}] [a][b][{other}]\n\n[b]: gone.md\n"),
             vec![(1, 1214)],
         ),
+        (
+            format!("[z][a][b][{other}]\n\n[a]: ok.md\n[b]: gone.md\n"),
+            vec![],
+        ),
+        (format!("[b][{long}\n]\n\n[b]: gone.md\n"), vec![]),
+        // A label can end with a line ending.
+        (
+            format!("[t][{long}]\n\n[{long}\n]: gone.md\n"),
+            vec![(1, 1)],
+        ),
+        (
+            format!("> [t][{long}\r\n> ]\r\n\r\n[{long}]: gone.md\r\n"),
+            vec![(1, 3)],
+        ),
         // The header of a table keeps its place.
         (
             "[a](ok.md) t\n    | [z](gone.md) |\n|---|\n".to_owned(),
@@ -1411,6 +1425,14 @@ fn text_in_long_brackets_that_no_definition_has_is_kept() {
         (
             format!("[<https://y.example/a.>][{long}]\n"),
             vec!["https://y.example/a."],
+        ),
+        (
+            format!("[{long} <https://x.example/\u{e9}.md>]: see this text\n"),
+            vec!["https://x.example/\u{e9}.md"],
+        ),
+        (
+            format!("See [t][{long} <https://x.example/\u{e9}.md>]: c\n"),
+            vec!["https://x.example/\u{e9}.md"],
         ),
         (
             format!("a[i][ b\n\n{long}\n\nhttps://x.example/\u{e9}.md\n\nand ].\n"),
