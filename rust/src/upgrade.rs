@@ -2,12 +2,51 @@
 use serde_json::{Value, json};
 use std::{
     ffi::OsString,
+    fs::{self, OpenOptions},
     io::{ErrorKind, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 const INSTALL_HINT: &str = "carve_upgrade needs the JavaScript Carve CLI; install it with \"npm install -g @markup-carve/carve\" and put it first on PATH.";
+
+/// A copy of the source only this user can read, gone when dropped.
+struct PrivateCopy(PathBuf);
+
+impl PrivateCopy {
+    fn create(source: &str) -> std::io::Result<Self> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |time| time.as_nanos());
+        let name = format!(
+            "carve-mcp-{}-{time}-{}.crv",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let path = std::env::temp_dir().join(name);
+        let mut file = options.open(&path)?;
+        let copy = Self(path);
+        file.write_all(source.as_bytes())?;
+        Ok(copy)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for PrivateCopy {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
 
 struct UpgradeCli {
     program: OsString,
@@ -103,6 +142,20 @@ impl UpgradeCli {
             .then_some(version)
     }
 
+    /// Whether `upgrade --write` takes the result. The JSON report does not say it for an
+    /// explained difference: the CLI also explains previews that it never writes.
+    fn writes(&self, source: &str, value: &str) -> Result<bool, String> {
+        let failed = |error| format!("carve upgrade could not be checked: {error}");
+        let copy = PrivateCopy::create(source).map_err(failed)?;
+        self.command()
+            .args(["upgrade", "--json", "--write"])
+            .arg(copy.path())
+            .output()
+            .map_err(failed)?;
+        let written = fs::read(copy.path()).map_err(failed)?;
+        Ok(written == value.as_bytes())
+    }
+
     fn upgrade(&self, source: &str) -> Result<Value, String> {
         let rewritten = self.run(source, false)?;
         let report = self.run(source, true)?;
@@ -112,18 +165,17 @@ impl UpgradeCli {
                     "The carve command on PATH is {engine}, which has no upgrade command. {INSTALL_HINT}"
                 ));
             }
-            let failed = if rewritten.is_result() {
-                &report
-            } else {
-                &rewritten
-            };
-            let reason = match failed.stderr.trim() {
-                "" => format!("the command ended with status {}.", failed.status),
-                stderr => stderr.to_owned(),
-            };
-            return Err(format!("carve upgrade failed: {reason}"));
+            return Err(failure(&[&rewritten, &report]));
         }
-        read_report(&report.stdout, &rewritten.stdout)
+        let mut result = read_report(&report.stdout, &rewritten.stdout)
+            .ok_or_else(|| failure(&[&report, &rewritten]))?;
+        let writable = match result["check"].as_str() {
+            Some("pass") => true,
+            Some("explained") => self.writes(source, &rewritten.stdout)?,
+            _ => false,
+        };
+        result["writable"] = json!(writable);
+        Ok(result)
     }
 }
 
@@ -131,20 +183,34 @@ pub(crate) fn upgrade(source: &str) -> Result<Value, String> {
     UpgradeCli::locate().upgrade(source)
 }
 
-fn read_report(report: &str, value: &str) -> Result<Value, String> {
-    let parsed: Value = serde_json::from_str(report)
-        .map_err(|_| "carve upgrade returned no JSON report.".to_string())?;
-    let file = parsed["files"]
-        .as_array()
-        .and_then(|files| files.first())
-        .ok_or("carve upgrade returned an empty report.")?;
-    let check = file["check"].as_str().unwrap_or("unknown");
-    Ok(
-        json!({"value":value,"changed":file["changed"]==true,"check":check,
-        "writable":check=="pass"||check=="explained",
-        "records":file["records"].as_array().cloned().unwrap_or_default(),
-        "engine01":parsed["engine01"].as_str().unwrap_or("")}),
-    )
+/// The first message of the runs, or the status of the first that failed.
+fn failure(runs: &[&CliOutput]) -> String {
+    let message = runs
+        .iter()
+        .filter(|run| !run.is_result())
+        .chain(runs)
+        .map(|run| run.stderr.trim())
+        .find(|message| !message.is_empty());
+    if let Some(message) = message {
+        return format!("carve upgrade failed: {message}");
+    }
+    let status = runs
+        .iter()
+        .find(|run| !run.is_result())
+        .map_or(0, |run| run.status);
+    format!("carve upgrade failed: the command ended with status {status} and no usable output.")
+}
+
+fn read_report(report: &str, value: &str) -> Option<Value> {
+    let parsed: Value = serde_json::from_str(report).ok()?;
+    let file = parsed["files"].as_array()?.first()?;
+    Some(json!({
+        "value": value,
+        "changed": file["changed"] == true,
+        "check": file["check"].as_str().unwrap_or("unknown"),
+        "records": file["records"].as_array().cloned().unwrap_or_default(),
+        "engine01": parsed["engine01"].as_str().unwrap_or(""),
+    }))
 }
 
 #[cfg(all(test, unix))]
@@ -209,6 +275,38 @@ mod tests {
             );
             let error = cli.upgrade(&"a".repeat(900_000)).unwrap_err();
             assert!(error.starts_with("carve upgrade failed: "), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_report_that_is_no_json_shows_why_the_cli_stopped() {
+        let cli = cli(
+            "no-json",
+            "if [ \"$1\" = --version ]; then echo 'carve-js 0.2.3'; exit 0; fi\n\
+             cat >/dev/null; echo 'Cannot find module' >&2; exit 1\n",
+        );
+        assert_eq!(
+            cli.upgrade("a\n").unwrap_err(),
+            "carve upgrade failed: Cannot find module"
+        );
+    }
+
+    #[test]
+    fn an_explained_result_is_writable_only_when_the_cli_writes_it() {
+        for (write, writable) in [("printf 'new\\n' > \"$4\"", true), (":", false)] {
+            let cli = cli(
+                &format!("explained-{writable}"),
+                &format!(
+                    "case \"$*\" in\n\
+                     *--write*) {write};;\n\
+                     *--json*) cat >/dev/null; echo '{{\"files\":[{{\"changed\":true,\"check\":\"explained\"}}]}}';;\n\
+                     *) cat >/dev/null; echo new;;\n\
+                     esac\nexit 1\n"
+                ),
+            );
+            let result = cli.upgrade("old\n").expect("a result");
+            assert_eq!(result["writable"], json!(writable));
+            assert_eq!(result["value"], json!("new\n"));
         }
     }
 
