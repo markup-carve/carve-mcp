@@ -11,6 +11,7 @@ Edits, include reports and link checks are more exact in both MCP servers, and t
 ### Breaking
 
 - The npm package requires Node.js 20.19 or later. On Node.js 20.0 to 20.18, update Node.js first, or use the native binary (#184).
+- One document expands at most 1,000 includes, refused ones counted too. Further includes stay unexpanded and are reported as `include-budget`, so split a document that needs more (#185).
 
 ### Fixes
 
@@ -29,9 +30,12 @@ Edits, include reports and link checks are more exact in both MCP servers, and t
 - The TypeScript server exits on SIGTERM and SIGINT while a client keeps its pipe open (#178).
 - `carve-mcp --help` and `carve-mcp --version` print their text instead of an unknown-argument error (#177). `carve-mcp-review` answers both as well (#184).
 - The container and lockfile use hono 4.13.28, which fixes [GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m) (#184).
+- The npm package uses parse5 8.1.1, which fixes [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84) (#185).
 
 ### Improvements
 
+- Both servers use the published carve-js and carve-rs 0.2.4 engines and serve the 0.2.4 specification, rule index and upgrade map (#185).
+- `carve_lint` reports the separator row of a pasted Markdown table with the new default rule `markdown-table-separator-row` (#185).
 - The native server applies `headingShift` and `profile`, supports citations and image fences, imports BBCode, and accepts `strict: true` in `carve_review_workspace` (#178).
 
 **Full Changelog**: https://github.com/markup-carve/carve-mcp/compare/0.2.3...0.2.4

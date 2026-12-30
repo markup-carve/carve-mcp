@@ -548,7 +548,7 @@ More prose.
 
 **C2-B-029** The content of a fence, the body of a code fence or a comment block, is stripped by at most the indent of its opener, also where the comment block stands in a line block (C2-B-123). Where the opener stands left of the content column of its item, the body is stripped by at most the opener's column.
 
-**C2-B-030** A marker left of the list's column, directly after item text, is a sibling item (C2-B-015, C2-B-054), so markers that are right-aligned, as ` 9.` above `10.`, form one list. The list's column is then the column of that sibling's marker: after ` - a` and `- b`, the line ` 2. c` stands past the column of the list and is a lazy line of `b`. `ordered-marker-right-aligned` reports an ordered marker of such a sibling that ends where the list's markers end, `uneven-list-indent` reports the other uneven columns (C2-B-054), and the formatter writes all markers at one column.
+**C2-B-030** A marker left of the list's column, directly after item text, is a sibling item (C2-B-015, C2-B-054), so markers that are right-aligned, as ` 9.` above `10.`, form one list. The list's column is then the column of that sibling's marker: after ` - a` and `- b`, the line ` 2. c` stands past the column of the list and is a lazy line of `b`. `ordered-marker-right-aligned` reports an ordered marker of such a sibling that ends where the list's markers end, `uneven-list-indent` reports the other uneven columns (C2-B-054), and the formatter writes all markers at one column, except in a list on the marker line of a footnote (C2-W-024).
 
 Example 17 (unverified)
 
@@ -1735,9 +1735,11 @@ Example 57 (generated)
 
 **C2-B-251** Build the host's continuation prefix through every open ancestor from outside in (C2-B-008). Start at column 0. For a quote, emit `> ` and reset the column; for an item, description or footnote body, emit spaces to its content column (C2-B-025, C2-B-027). A div and list wrapper emit nothing. A task box does not widen an item's content column (C2-B-027). The prefix contains no tabs. Thus `- a` gives two spaces, `10. a` gives four, `> - a` gives `>   `, and a quote in a footnote keeps the footnote's indentation before `> `. Tabs in a region line use stops from the virtual line's start (C2-B-004, C2-B-005).
 
-**C2-B-252** Construct the plus-free form `D'` with the host prefix `P` of C2-B-251 and `B`, which is `P` without trailing spaces and tabs. Replace an effective standalone plus line's content with `B`. For a marker-line plus, merge all bytes before its `+` with the target's first physical line, keep that target line's terminator and drop the marker line's terminator. Prepend `P` to every other nonblank region line and replace each blank region line's content with `B`; keep their terminators. `- +` / `text` becomes `- text`, and `> a` / `+` / `> b` becomes `> a` / `>` / `> > b`.
+**C2-B-252** Construct the plus-free form `D'` with the host prefix `P` of C2-B-251 and `B`, which is `P` without trailing spaces and tabs. Replace an effective standalone plus line's content with `B`, below a closer where the plus ends a body (C2-B-256). For a marker-line plus, merge all bytes before its `+` with the target's first physical line, keep that target line's terminator and drop the marker line's terminator. Prepend `P` to every other nonblank region line and replace each blank region line's content with `B`; keep their terminators. `- +` / `text` becomes `- text`, and `> a` / `+` / `> b` becomes `> a` / `>` / `> > b`.
 
 **C2-B-253** A `+` produced in `D'`, including one on a merged marker line, is escaped as `\+` if it would otherwise take effect under C2-B-240 to C2-B-244. It remains text. After removing `pos`, `segments` and `srcByteLength` from both trees, `parse(D)` and `parse(D')` agree on every remaining field, including resolution fields and `paragraph.role`.
+
+**C2-B-256** An effective standalone plus whose host is a list item ends an open code fence or comment block whose opener stands left of the item's content column (C2-B-029). The body ends unclosed (C2-B-111), and the plus then reads as the blank line of C2-B-245. `D'` writes two lines for the plus line, each with its terminator: `P` followed by a run of the opener's character and length, which closes the body, and then `B`. A body whose opener stands at the content column or right of it goes on below the plus. So below `- a` and a blank line, a fence at column 1 followed by `+` and `x` gives an empty code block and the paragraph `x`. With the fence at column 2 the code holds an empty line and `x`.
 
 ## Tightness
 
@@ -3213,7 +3215,7 @@ after
 
 **C2-B-110** The closer of a code fence and of a comment block is a bare run: a run followed by other text is content of the body.
 
-**C2-B-111** An unclosed code fence, div or comment block ends with its container and never turns back into text, and `unclosed-code-fence`, `unclosed-container-fence` or `unclosed-comment-fence` reports it with severity error.
+**C2-B-111** An unclosed code fence, div or comment block ends with its container and never turns back into text, and `unclosed-code-fence`, `unclosed-container-fence` or `unclosed-comment-fence` reports it with severity error. A standalone plus can end a code fence or comment block before its container ends (C2-B-256).
 
 **C2-B-112** The body of a code fence is code and the body of a comment block is hidden: neither is read for blocks or inline content.
 
@@ -5902,7 +5904,7 @@ A vertical mark without a horizontal mark or `?` before it is no mark: `{^}` is 
 
 **C2-B-183** Spans resolve backward only: a span mark never joins a cell to its right or below.
 
-**C2-B-184** Each fragment of a continuation row joins the cell of its column in the row above, and an empty fragment adds nothing. Each fragment is an inline content by itself (C2-B-223), so every inline form opens and closes inside one physical row, and an opener whose closer is not in its own fragment is text, as at the end of a cell. The cell holds the nodes of its fragments in order, with one space of text between two fragments: `` `a `` continued by `` b` `` is the text `` `a b` ``. Span marks are read from the first line of the row; a fragment whose column holds a span mark joins the cell that covers that column once spans are resolved, and under a span mark that joins nothing it joins the cell that holds the mark (C2-B-173). A cell that covers several grid positions holds its fragments position by position: the positions it covers in row-major order, its own first, and the fragments of one position in the order of their rows, as in 0.1. So `| a | < |` continued by `+ b | c |` and `+ d | e |` gives the cell `a b d c e`.
+**C2-B-184** Each fragment of a continuation row joins the cell of its column in the row above, and an empty fragment adds nothing. Each fragment is an inline content by itself (C2-B-223), so every inline form opens and closes inside one physical row, and an opener whose closer is not in its own fragment is text, as at the end of a cell. The cell holds the nodes of its fragments in order, with one space of text between two fragments: `` `a `` continued by `` b` `` is the text `` `a b` ``. Where the earlier fragment ends in a hard break (C2-I-102), no space stands between the two: `a\` continued by `b` is `a`, a hard break and `b`. Span marks are read from the first line of the row; a fragment whose column holds a span mark joins the cell that covers that column once spans are resolved, and under a span mark that joins nothing it joins the cell that holds the mark (C2-B-173). A cell that covers several grid positions holds its fragments position by position: the positions it covers in row-major order, its own first, and the fragments of one position in the order of their rows, as in 0.1. So `| a | < |` continued by `+ b | c |` and `+ d | e |` gives the cell `a b d c e`.
 
 **C2-B-185** A fragment of a continuation row reads no cell prefix, no span mark and no row attribute.
 
@@ -7122,7 +7124,7 @@ Budget: at most 25 exceptions. Every normative statement of the chapter has a cl
 | Task items | 3 | 0 | 1 | 5 |
 | Siblings, adjacency and the three-blank-line boundary | 7 | 1 | 6 | 1 |
 | Nested lists and the marker line | 5 | 0 | 5 | 1 |
-| Attaching a block with plus | 14 | 0 | 0 | 0 |
+| Attaching a block with plus | 15 | 0 | 0 | 0 |
 | Tightness | 3 | 0 | 2 | 3 |
 | Description lists | 14 | 0 | 12 | 5 |
 | Definitions | 9 | 0 | 7 | 12 |
@@ -7139,9 +7141,9 @@ Budget: at most 25 exceptions. Every normative statement of the chapter has a cl
 | Tables | 35 | 0 | 22 | 21 |
 | The fallback rule | 2 | 0 | 3 | 1 |
 | Facts set at close | 1 | 0 | 2 | 0 |
-| **Total** | **234** | **8** | **169** | **131** |
+| **Total** | **235** | **8** | **169** | **131** |
 
-The chapter has 234 clauses, and 8 exceptions against a budget of 25. The clause count includes the exceptions. Clause ids are stable: a clause added after id 191 takes the next free number and stands at the end of its section, so ids are not in document order from there on. Freeze candidate 4 deleted C2-B-006, C2-B-023, C2-B-047, C2-B-056, C2-B-134, C2-B-139, C2-B-142, C2-B-143 and C2-B-177, and freeze candidate 5 deleted C2-B-086, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-B-002, C2-B-063, C2-B-064, C2-B-094, C2-B-099, C2-B-103, C2-B-114, C2-B-129, C2-B-144 and C2-B-150, whose rule other clauses state or give; their ids are not reused.
+The chapter has 235 clauses, and 8 exceptions against a budget of 25. The clause count includes the exceptions. Clause ids are stable: a clause added after id 191 takes the next free number and stands at the end of its section, so ids are not in document order from there on. Freeze candidate 4 deleted C2-B-006, C2-B-023, C2-B-047, C2-B-056, C2-B-134, C2-B-139, C2-B-142, C2-B-143 and C2-B-177, and freeze candidate 5 deleted C2-B-086, whose general rules give the same result; their ids are not reused. The reduction of 17 November 2026 deleted C2-B-002, C2-B-063, C2-B-064, C2-B-094, C2-B-099, C2-B-103, C2-B-114, C2-B-129, C2-B-144 and C2-B-150, whose rule other clauses state or give; their ids are not reused.
 
 ## Not covered
 

@@ -10,7 +10,7 @@ Conventions:
 - A clause that starts with the word "Exception" is a carve-out from a more general clause. Exceptions are counted at the end.
 - An example names the files a resolver serves, each in a fenced block below a line `File`, then a `compare` container with the entry document and the expected HTML, and where the tree matters the tree in JSON. The resolver of an example serves exactly those files under the names shown and returns each name as its id. Every example is *unverified*: the fixture trees come from the reference engine, and the HTML is written by hand and not machine-checked.
 - JSON examples leave out `pos` unless the example is about positions, and leave out the nodes the example is not about.
-- The tables that decide a rule are data files: `data/includes.json` lists the failure causes and the option combinations, `data/include-options.json` the options, and `data/limits.json` the two limits.
+- The tables that decide a rule are data files: `data/includes.json` lists the failure causes and the option combinations, `data/include-options.json` the options, and `data/limits.json` the three limits.
 
 ## Scope and defaults
 
@@ -45,7 +45,7 @@ Text
 
 :::
 
-**C2-N-003** The `includes` option holds a resolver (C2-N-007) and the two limits (C2-N-064, C2-N-065). A library call that gives no resolver expands nothing: every include stays unexpanded and is reported with `include-no-resolver` (C2-N-061).
+**C2-N-003** The `includes` option holds a resolver (C2-N-007) and the three limits (C2-N-064, C2-N-065, C2-N-067). A library call that gives no resolver expands nothing: every include stays unexpanded and is reported with `include-no-resolver` (C2-N-061).
 
 **C2-N-004** A command-line tool expands includes by default when it reads its entry document from a file and writes any target other than Carve source. It uses the resolver of C2-N-012 with the containment root set to the directory of the entry file, as a canonical path with every symbolic link resolved. The tool offers a way to turn expansion off and a way to name another root. With the entry read from standard input there is no entry file and so no default root: the tool expands nothing unless the caller names a root. A tool that expands nothing, with expansion turned off or with standard input and no root, has no resolver, and each include is reported with `include-no-resolver` (C2-N-003). With a named root, an include of standard input resolves against that root.
 
@@ -134,7 +134,7 @@ Reported: `unclosed-code-fence`.
 
 **C2-N-017** An include node carries `file`, the id the resolver returned, whenever the resolver returned a text for it, and `children` exactly when it was expanded. An unexpanded include has no `children`; an include of an empty file, or of a selection that holds no block, has an empty `children` list. A node that has `children` also has `file`. Both fields are resolution results (C2-A-133): tree equality skips them.
 
-**C2-N-018** Expansion is recursive: the includes in an included file are expanded the same way, each relative to its own including file. Directives are expanded in tree order, a node before the nodes inside it, so the resolver is called and the size cap is charged (C2-N-065) in that order.
+**C2-N-018** Expansion is recursive: the includes in an included file are expanded the same way, each relative to its own including file. Directives are expanded in tree order, a node before the nodes inside it, so the resolver is called, the size cap is charged (C2-N-065) and the includes are counted (C2-N-067) in that order.
 
 Example 3 (unverified)
 
@@ -1106,11 +1106,13 @@ Reported: `duplicate-id`.
 
 **C2-N-060** Within one file a second definition of a key is a duplicate (C2-B-085). A key that two files each define once is no duplicate and reports nothing.
 
+**C2-N-098** The Markdown, plain-text and ANSI exports (C2-T-003) write notes into one name space, so each note of the expanded tree takes a label of its own there. A file included twice gives two notes. A second definition of a key within one file (C2-N-060) is no note. The notes take their labels in the order of C2-H-087, and after them every other definition takes one, in document order. A note keeps its key when no earlier note in that order has the same key. Otherwise it takes its key with the suffix `-2`, then `-3`, and so on: the first one that is neither the key of a note of the document nor already given. The suffix follows the whole key, so a second `1-2` becomes `1-2-2`. Each reference is written with the label of the note it reaches (C2-N-055). One that reaches no note stays text (C2-H-086), also when a note of another file has its key. An inline footnote has no key. Markdown writes it with the next positive integer that is the key of no definition and no reference, and no note takes that label. The Markdown export then replaces each label that a GFM reader does not read as one of its own. These labels do not stay: an empty one; one longer than 999 code points; one that holds a space, a tab, a line ending, `[`, `]`, a backslash, a backtick, `&`, `<`, `>`, a character from U+007F to U+009F or a bidirectional control that the export removes; and one that equals the label of an earlier note, in the order above, that stays. Two labels are equal here when the Unicode default mapping to lower case and then to upper case makes them so: `A` equals `a`, and `ß` equals `ss`. The labels that do not stay become `note_1`, `note_2` and so on, in that order. When a label that stays starts with `note_` and a digit, in any case, the series is `note2_1`, `note2_2`; when one also starts with `note2_` and a digit, it is `note3_1`, and so on. The definitions keep their places, and plain text and ANSI keep the label. Nothing is reported, since no note is lost.
+
 ## Failures and limits
 
 **C2-N-061** Every failure leaves the include unexpanded and reports one code, the code of its cause, at the include node in the parse channel with severity warning. The causes, their codes and the order in which they are tested are the rows of `causes` in `data/includes.json`; the first cause that applies is reported and no later one is tested. No failure removes the directive, and no failure is silent: past the cap `include_diagnostics` of `data/limits.json`, 100 entries, a failure is counted and not listed (C2-T-024).
 
-**C2-N-062** The causes that are tested before the resolver is called, `no-resolver`, `option-invalid`, `conflict`, `depth` and `size-spent`, never call it, and the node has no `file`. A cause the resolver returns leaves the node without `file`. A cause tested after the resolver returned a text, `cycle`, `size-exceeded` and every selection cause, leaves `file` on the node: the file was read.
+**C2-N-062** The causes that are tested before the resolver is called, `no-resolver`, `option-invalid`, `conflict`, `depth`, `size-spent` and `count-spent`, never call it, and the node has no `file`. A cause the resolver returns leaves the node without `file`. A cause tested after the resolver returned a text, `cycle`, `size-exceeded` and every selection cause, leaves `file` on the node: the file was read.
 
 **C2-N-063** A failure in an included file is reported at the include node in that file. The range of a finding is counted in the file of the node its path names (C2-A-173, C2-N-053). An entry with `file` also carries `includedBy`, the chain of include nodes that read that file, from the top-level document inward, each with its `file` and `range`, of the first reach where there are several (C2-T-020, C2-N-087).
 
@@ -1175,7 +1177,7 @@ File `b.crv`:
 
 :::
 
-**C2-N-067** The two limits also bound the work: each directive is at least seven bytes of source, so the number of resolver calls is at most the length of the top-level input and of the returned texts divided by seven. There is no separate bound on resolver calls.
+**C2-N-067** The count cap `include_count` of `data/limits.json`, 1000, bounds the number of includes that are tested in one expansion. Every include the expansion reaches counts once, in the order of C2-N-018 and over all files: an include of a file that was read before counts again, and an include that any cause refuses counts too. Once the count has reached the cap, every later include is refused with `include-budget` before its resolver is called (`count-spent`), unless a cause of an earlier row applies to it. A host may lower the cap and may not raise it. A snippet use is no include (C2-N-002) and does not count.
 
 **C2-N-068** A message names the path as the directive wrote it and the cause. It never repeats an error text or a path that the resolver produced, so an absolute path of the host does not reach the output.
 
@@ -1468,7 +1470,7 @@ The dependencies are four include nodes in this order: `a.crv` read, `b.crv` rea
 
 **C2-N-096** `unused-snippet` reports, as a hint, a winning snippet definition that no use of the authored tree names, at the `$` and the name of its marker. A use inside another definition counts, also when its expansion fails. A definition that loses to an earlier one of its name reports `duplicate-snippet` and no hint.
 
-**C2-N-097** `snippet-in-heading-id` reports, as a warning, a heading with no authored id whose text holds a snippet use, at the first such use, once per heading. The generated id of the heading is the slug of the expanded text (C2-H-022), so it changes when the value of the snippet changes, and references to it break. A use inside a node that gives the slug no text, such as an inline footnote or an index entry, does not count (C2-H-143). With `headingIds` `off` the rule reports nothing.
+**C2-N-097** `snippet-in-heading-id` reports, as a warning, a heading with no authored id whose text holds a snippet use, at the first such use, once per heading. The generated id of the heading is the slug of the expanded text (C2-H-022), so it changes when the value of the snippet changes, and references to it break. A use inside a node that gives the slug no text, such as an inline footnote or an index entry, does not count (C2-H-143). With `headingIds` `off` the rule reports nothing. Its fix inserts an attribute line with an id directly above the heading, below any attribute lines the heading has. The id is the one the heading text gives without its snippet uses. Links, link definitions and cross-references of the document that name the old id change with it. The finding stays and nothing is rewritten where the remaining text has no character of the Unicode categories L or N, where another node already has that id or the fix of an earlier heading took it, where the old id or another generated id carries a counter that the change could move, as with two headings of the same text, where the document has an include, where raw HTML names the old id, or where a reference to the old id cannot be rewritten safely.
 
 ## What 0.1 rules became
 
@@ -1483,7 +1485,7 @@ The dependencies are four include nodes in this order: `a.crv` read, `b.crv` rea
 | I3 resolution model | C2-N-003, C2-N-007, C2-N-008, C2-N-011 |
 | I4 mechanism | C2-N-015 to C2-N-019 |
 | I5 collisions | C2-N-053 to C2-N-060; rename dropped |
-| I6 limits | C2-N-064 to C2-N-067; the resolver-call bound dropped |
+| I6 limits | C2-N-064 to C2-N-067; the resolver-call bound counts refused includes too |
 | I7 errors | C2-N-061 to C2-N-063, C2-N-068, C2-N-069 |
 | I8 shift | C2-N-048 to C2-N-051 |
 | I9 verbatim | C2-N-002, C2-N-042 |
@@ -1504,7 +1506,7 @@ I13 and I14 were unassigned in 0.1.
 | The resolver | 8 | 0 | 1 |
 | Expansion | 9 | 0 | 8 |
 | Selection, transforms and mode | 29 | 0 | 17 |
-| References across files | 8 | 0 | 4 |
+| References across files | 9 | 0 | 4 |
 | Failures and limits | 10 | 0 | 3 |
 | Attributes and captions | 4 | 2 | 3 |
 | Rendering | 5 | 0 | 3 |
@@ -1512,6 +1514,6 @@ I13 and I14 were unassigned in 0.1.
 | Dependencies | 2 | 0 | 1 |
 | Lint | 4 | 0 | 0 |
 | Snippets | 8 | 0 | 0 |
-| **Total** | **97** | **2** | **41** |
+| **Total** | **98** | **2** | **41** |
 
-The document has 97 clauses, 2 of them marked with the word "Exception", and 41 examples, all unverified. The clause count includes the exceptions. Clause ids are stable: a clause added later takes the next free number and stands at the end of its section.
+The document has 98 clauses, 2 of them marked with the word "Exception", and 41 examples, all unverified. The clause count includes the exceptions. Clause ids are stable: a clause added later takes the next free number and stands at the end of its section.

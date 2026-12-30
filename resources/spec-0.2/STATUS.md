@@ -4,6 +4,20 @@ Carve 0.2.0 was released on 4 December 2026. The text of `spec/0.2/` at tag `0.2
 
 **Ruling of 5-6 December 2026, maintainer, [carve#7679](https://github.com/markup-carve/carve/issues/7679).** A narrow column-0 plus form attaches the next block to a list item or quote. C2-B-240 to C2-B-253 define the reading and its plus-free equivalent. C2-W-161 to C2-W-163 define writer escapes, lint and fix; C2-L-025, C2-L-028 and C2-L-052 keep authored positions and layout. The 0.1 upgrade rewrites remain in force.
 
+**Ruling of 30 December 2026, maintainer, [carve#9001](https://github.com/markup-carve/carve/issues/9001).** A report path that leads to the file of an input, of `--output` or of the other report flag ends the run with the category `usage` before any input is read (C2-T-015, C2-T-053, CC-9597 to CC-9609). Links are resolved, also those whose target does not exist yet. Devices and pipes are not compared by file, and neither is a report path or an `--output` path that names an open stream. `--output` may still name an input. The cases cannot hold links, so the engines test links themselves. A report path that names an included file is not decided.
+
+**Ruling of 27 December 2026, maintainer, [carve#8915](https://github.com/markup-carve/carve/issues/8915).** An optional standard extension, `carve.tableChart`, draws a chart from a pipe table with the attribute `chart` (C2-X-091). It is off by default and needs no new syntax. A table that it cannot draw stays a table and gets a report, and no value is guessed.
+
+**Ruling of 27 December 2026, maintainer, [carve#8904](https://github.com/markup-carve/carve/issues/8904).** A run that stops with status 2 does not write its partial product over an input that it did not convert (C2-T-053, CC-9460 to CC-9464). The same holds for an input that is refused with status 1, such as one with a loss under `--strict-losses`. Any other output still gets the products of the files that have one.
+
+**Ruling of 23 December 2026, [carve#8586](https://github.com/markup-carve/carve/issues/8586).** A task box that starts the line below a marker-line plus is the box of the item, as on the merged line (C2-B-046, C2-B-245). No clause changes; EQ-85 to EQ-87 pin it.
+
+**Ruling of 22 December 2026, maintainer, [carve#8476](https://github.com/markup-carve/carve/issues/8476).** A plus ends a code fence or comment block that opened left of its item's content column (C2-B-256). Read on, every line of the body would hold prefix spaces that stand nowhere in the source.
+
+## Engine gaps for lint gaps and joined table rows
+
+For [#8452](https://github.com/markup-carve/carve/issues/8452), the pinned JavaScript and PHP linters read the byte order mark as a gap in CC-8501, CC-8503 and CC-8504, and the pinned Rust linter reports the next line character in CC-8502. The pinned PHP engine does not resolve references and footnotes in a row that a continuation row joined, see CC-8505 to CC-8507 and [#8454](https://github.com/markup-carve/carve/issues/8454). It also reports the findings of a file whose section lookup failed in CC-8508, see [#8389](https://github.com/markup-carve/carve/issues/8389).
+
 ## Engine gaps for unread shortcuts
 
 The pinned JavaScript and Rust writers reject the supplied AST version in CC-8295 and CC-8296. The pinned PHP writer escapes both brackets and omits the loss. C2-W-124 places it at the missing link in [carve-js#6647](https://github.com/markup-carve/carve-js/issues/6647) and [carve-php#7539](https://github.com/markup-carve/carve-php/issues/7539).
@@ -92,23 +106,9 @@ The ruling of 21 November on `headingShift` (#6325) makes the heading shift a co
 
 ## Documents
 
-Every column is written by `node scripts/spec2-status-counts.mjs --write`, and `--check` fails when the table differs from the chapters. Clauses are the paragraphs that start with a clause id, with or without the word "Exception", as each chapter counts them at its end. *Labeled* is the number of those that start with "Exception". Rules and Exceptions follow one mechanical rubric for all documents: a rule is a sentence of a clause, split after a semicolon and after an end mark or colon before a capital, a digit or a code span; an exception is a rule of a labeled clause or a rule that names a carve-out (except, unless, other than, but not, otherwise, whatever, only when, only if, instead of, may). Examples are the lines that start an example.
+`npm run spec2:status` prints the counts of each document: Clauses, Rules, Exceptions, Labeled and Examples. They are not kept here, because every change of a chapter moves them and parallel changes would conflict. Clauses are the paragraphs that start with a clause id, with or without the word "Exception", as each chapter counts them at its end. *Labeled* is the number of those that start with "Exception". Rules and Exceptions follow one mechanical rubric for all documents: a rule is a sentence of a clause, split after a semicolon and after an end mark or colon before a capital, a digit or a code span; an exception is a rule of a labeled clause or a rule that names a carve-out (except, unless, other than, but not, otherwise, whatever, only when, only if, instead of, may). Examples are the lines that start an example.
 
 The recount of #7395 replaces the hand readings of candidates 1 to 18, so its Rules and Exceptions are not comparable with theirs: on `tooling.md` at candidate 8 the script reads 98 rules and 7 exceptions, where the hand recount read 105 and 7. The paragraph below records how the hand-read columns moved before the recount.
-
-| Document | Prefix | Clauses | Rules | Exceptions | Labeled | Examples |
-|---|---|---|---|---|---|---|
-| `syntax-blocks.md` | C2-B | 234 | 694 | 88 | 8 | 300 |
-| `syntax-inline.md` | C2-I | 110 | 344 | 63 | 14 | 135 |
-| `ast.md` | C2-A | 212 | 661 | 76 | 3 | 0 |
-| `html.md` | C2-H | 219 | 973 | 63 | 6 | 87 |
-| `writer.md` | C2-W | 155 | 856 | 74 | 6 | 52 |
-| `source-layout.md` | C2-L | 54 | 155 | 8 | 0 | 0 |
-| `includes.md` | C2-N | 97 | 333 | 25 | 2 | 41 |
-| `extensions.md` | C2-X | 87 | 374 | 28 | 0 | 0 |
-| `import-html.md` | C2-M | 104 | 448 | 29 | 1 | 69 |
-| `tooling.md` | C2-T | 83 | 554 | 42 | 0 | 0 |
-| **Total** | | **1,355** | **5,392** | **496** | **40** | **684** |
 
 In candidates 4 and 5 the columns Rules and Exceptions are the counts of the candidate before moved by the change of each commit of the round, not a recount. Revision 1 of candidate 5 adds no clause and does not move these two columns. Candidate 6 adds one clause, C2-B-230, and amends others; it does not move these two columns either, so they wait for a recount. Candidate 7 adds C2-H-201 and the forty clauses of `tooling.md`; its row of Rules and Exceptions is the count of that document's author, not a rubric reading, and the other rows do not move. The reduction of 17 November 2026 deletes clauses whose rule other clauses state or give; it moves the columns Clauses and Labeled, not Rules and Exceptions, since the rules stay. Candidate 8 recounts the row of `tooling.md`: one rule per sentence of its clauses and one exception per carve-out (C2-T-002, C2-T-009, C2-T-010, C2-T-016, C2-T-031, C2-T-032, C2-T-038), which corrects the author's count of candidate 7. Candidate 9 adds C2-W-138 and C2-L-059 and amends other clauses; it moves the column Clauses, and Rules and Exceptions wait for a recount.
 
@@ -144,7 +144,7 @@ Measured at 08:44 UTC with `npm --prefix scripts run readiness:next2 -- --write-
 ## What is frozen
 
 - The syntax: `syntax-blocks.md` and `syntax-inline.md`.
-- Tree contract 2.0: `ast.md` with its schema.
+- Tree contract 3.0 since 0.2.1 (2.0 in 0.2.0), defined in `ast.md` and its schema.
 - HTML rendering and URL policy: `html.md` with `data/url-policy.json`.
 - The canonical writer and `carve fmt`: `writer.md`.
 - Lint ids, triggers, severities and meanings: `writer.md` with `data/lint-rules.json`.
@@ -152,7 +152,7 @@ Measured at 08:44 UTC with `npm --prefix scripts run readiness:next2 -- --write-
 - Includes: `includes.md`.
 - HTML import: `import-html.md`.
 - The extension mechanism, as of 0.2.1: `extensions.md` (registration, matchers, transforms, the node fields and slots, resolution, the render host and the structured renderer output of C2-X-033 to C2-X-087, and the source record). The standard extension catalog stays open: a 0.2.x release may add an extension or a host option to it.
-- Tooling, library calls and command line behavior: `tooling.md` with `data/cli.json`; C2-T-063 to C2-T-069 restore typed tree merge and version 2 source patches. The 80 new cases in `conformance/merge-source-patch.json` are staged until the engine ports adopt them.
+- Tooling, library calls and command line behavior: `tooling.md` with `data/cli.json`; C2-T-063 to C2-T-069 restore typed tree merge and version 2 source patches. The 81 cases in `conformance/merge-source-patch.json` are staged until the engine ports adopt them.
 
 ## What is not frozen
 
@@ -213,7 +213,7 @@ What stays unverified: the 328 unverified examples (written by hand from the cla
 - **O10.** Annotation ranges (C2-A-204) are anchored for an unchanged tree only; how their paths follow an edit is not part of 0.2.0.
 - **O12 resolved.** The renderer output is structured and checked by the host (C2-X-034, C2-X-083 to C2-X-086, ruling of 8 December on #7839). The slots of a supplied node are walked in declaration order (C2-X-020), and the annotation ids are checked when the range sidecar is supplied (C2-A-203, C2-T-005, CC-1447 to CC-1449).
 - **O22.** Points the restore round of candidate 6 left for a ruling, each restored as narrowly as the ruling required: header rows inside a body take `scope="row"` (U-271, against T-053 and C2-A-092), and a pipe table with `body-rows` keeps its 0.2 head (C2-B-178, U-058); inside a code span a backslash and a trailing space stay (the ruling of 16 November, C2-I-002); and the writer half of F33 (C2-W-098) now writes a row attribute value with a pipe in quotes, which the maintainer should confirm.
-- **O24.** The editor adapters of the importer are the import option `adapter` (C2-M-102 to C2-M-110, rows `adapters` of `data/import-html.json`, ruling of 20 November on #6235): `word` and `google-docs` run the note pass, the other values change nothing, as in 0.1. `allowAbsolute` (C2-N-012) has no clause case: the corpus resolver serves names, not paths.
+- **O24.** The editor adapters of the importer are the import option `adapter` (C2-M-102 to C2-M-110 and C2-M-122 to C2-M-124, rows `adapters` of `data/import-html.json`, rulings of 20 November on #6235 and of 24 December on #8617): `word` and `google-docs` run the note pass and the page pass, the other values change nothing, as in 0.1. `allowAbsolute` (C2-N-012) has no clause case: the corpus resolver serves names, not paths.
 - **O25 resolved.** The 19 November rulings classify a caret line by shape before its host test (C2-B-146), write authored tabs wrapper attributes and give code groups their own id scheme (C2-X-047, C2-X-048), render every entry of a claimed references directive (C2-X-058), carry the three export targets with engine-defined output and loss codes (C2-T-003, C2-W-106), and merge renderer-generated style through the host helper (C2-X-033). See #6121 to #6125.
 
 The O25 cases on the 19 November `next2` engine heads have no readiness regression. CC-1371 passes all three engines. CC-1372 passes `carve-js` and differs in the `carve-php` and `carve-rs` HTML wrappers. CC-1373 passes `carve-rs`; the `carve.codeGroup` registration used by that case is refused by `carve-js` and `carve-php`.
@@ -771,7 +771,7 @@ The amendment of the same day (#6788) reads a ranged comment, the `comment-start
 
 The ruling on #6793, as amended the same day, makes a page break a thematic break with the class `page-break` (`html.md`, "Page breaks", non-normative) and adds one sentence to C2-A-199: an importer that reads a page break from its source writes that thematic break, not `carve.style.pageBreakBefore`. The writer does not convert `pageBreakBefore`; C2-A-193 and CC-499 are unchanged. The convention already works in `carve-js` `next2` `71e03e1`, `carve-php` `next2` `6d209bb` and `carve-rs` `next2` `df4b350` (attach, `fmt`, render, HTML import of `<hr class="page-break">`).
 
-- No engine port remains from the spec side. HTML import of `break-before: page` and `page-break-before: always` has no clause yet.
+- No engine port remains from the spec side. HTML import of `break-before: page` and `page-break-before: always` is C2-M-122 (#8617).
 
 ## Engine gaps from the unknown image alt ruling of 26 November (#6804)
 
@@ -1320,3 +1320,649 @@ The JavaScript, PHP and Rust readiness baselines omit container prefixes on cont
 ## Engine gaps for math across stanza lines
 
 In CC-8310 and CC-8311 the PHP baseline drops continuation prefixes. The JavaScript and Rust baselines can report a wrapper instead of the math span. See [#8341](https://github.com/markup-carve/carve/issues/8341).
+
+All three baselines report the math of CC-8310, CC-8311, CC-9352 and CC-9353 without the marks around it. See [#8855](https://github.com/markup-carve/carve/issues/8855).
+
+## Engine gaps for held blanks and writer escapes
+
+The PHP and Rust readiness baselines miss the metadata block after an unclosed item fence in CC-8314 and CC-8315 (#8347, #8348, #8349). All three baselines miss the delimiter repair in CC-8316 (#8350). The PHP baseline misses the second line escape in CC-8317 (#8351) and the paragraph boundary after a comment fence in CC-8318 (#8349).
+
+## Engine gaps for backslashes before nested small caps
+
+In CC-8319 (#8356), the PHP baseline doubles the backslashes before letters. The JavaScript and Rust readiness baselines reject this supplied tree with CarveTreeError.
+
+## Engine gaps for deeply nested snippet copies
+
+In CC-8321 ([#8359](https://github.com/markup-carve/carve/issues/8359)), the JavaScript baseline can overflow the call stack. The Rust baseline truncates the nested spans and loses the innermost text.
+
+## Engine gaps for lazy comments and writer readback
+
+The PHP baseline ends the list before the lazy comment in CC-8323 (#8366). All three readiness baselines retain unreadable code breaks in CC-8325 (#8368) and change the authored emphasis spelling in CC-8327 (#8370).
+
+## Engine gaps for imported code continuations
+
+The PHP readiness baseline misses the structural loss at the code node in CC-8328 (#8372). All three readiness baselines write different source from the expected spelling in CC-8329 (#8373).
+
+## Engine gaps for literal text reported by lint
+
+The JavaScript, PHP and Rust readiness baselines predate the writer ruling in [#8355](https://github.com/markup-carve/carve/issues/8355). It changes the escapes in CC-1662, CC-2632, CC-2745, CC-2905, CC-3095, CC-3105, CC-3313, CC-3441, CC-3502 and CC-8326. The same slash escape applies to `import-markdown-angle-autolink-template-7476`, `import-gfm-angle-autolink-template-7476` and `import-gfm-escaped-title-definition-rs5387`.
+
+CC-8330, CC-8331, CC-8332, CC-8333 and CC-8334 cover the five reported text shapes. CC-8335, CC-8336, CC-8337 and CC-8338 cover retrying a failed round, competing pairs and an escaped attribute prefix. The three readiness baselines still use the earlier spellings.
+
+## Engine gaps for authored caption paragraphs
+
+The JavaScript and PHP readiness baselines skip the authored paragraph of the table caption in CC-8339 ([#8383](https://github.com/markup-carve/carve/issues/8383)). Removing the escape merges a literal hyphen with a long arrow.
+
+## Engine gaps for other authored inline content
+
+The JavaScript and Rust readiness baselines miss the inline title (CC-8340), leaf extension label (CC-8341), stanza line (CC-8342) and snippet value (CC-8343) in [#8387](https://github.com/markup-carve/carve/issues/8387). PHP already preserves the extension label and misses the other three.
+
+## Divs with source lines
+
+The PHP readiness baseline writes `data-carve-div` alongside `data-source-line` in CC-8344 ([carve-php#7583](https://github.com/markup-carve/carve-php/issues/7583)). C2-H-114 reserves the carrier for a div with no other written attributes.
+
+## Quote layout after profile degradation
+
+The PHP readiness baseline counts the empty div in CC-8345 even after the comment profile drops it ([carve-php#7585](https://github.com/markup-carve/carve-php/issues/7585)). C2-H-006 counts only visible children.
+
+## A literal angle before an em dash
+
+The JavaScript, PHP and Rust readiness baselines miss the escape before the angle in CC-8346 ([carve-php#7586](https://github.com/markup-carve/carve-php/issues/7586)). The escape preserves the text and the following smart punctuation.
+
+## Parentheses after an inline note
+
+The PHP readiness baseline escapes a parenthesis after the note in CC-8379 ([carve-php#7588](https://github.com/markup-carve/carve-php/issues/7588)). Its internal brackets are balanced, so the parenthesis opens no link tail.
+
+## Engine gaps for source diagnostics and writer readback
+
+The readiness baseline predates [carve-js#6689](https://github.com/markup-carve/carve-js/pull/6689) and [carve-js#6690](https://github.com/markup-carve/carve-js/pull/6690). CC-8351 checks one document. The JavaScript test also checks reuse after formatting another document.
+
+The following differences were observed on the pinned engine revisions. They include supplied trees that older readers reject before reaching the writer.
+
+- JavaScript differs on CC-8347, CC-8348, CC-8349, CC-8350, CC-8352, CC-8353, CC-8354, CC-8355, CC-8356, CC-8357, CC-8358, CC-8359, CC-8361, CC-8363, CC-8364, CC-8365, CC-8366, CC-8367, CC-8368, CC-8369, CC-8370, CC-8371, CC-8375, CC-8376, CC-8377, CC-8380, CC-8381, CC-8382.
+- PHP differs on CC-8353, CC-8354, CC-8356, CC-8357, CC-8358, CC-8359, CC-8361, CC-8363, CC-8364, CC-8365, CC-8366, CC-8367, CC-8368, CC-8375, CC-8376, CC-8377, CC-8381, CC-8382.
+- Rust differs on CC-8349, CC-8353, CC-8354, CC-8355, CC-8356, CC-8357, CC-8358, CC-8359, CC-8361, CC-8364, CC-8365, CC-8366, CC-8367, CC-8368, CC-8369, CC-8370, CC-8371, CC-8374, CC-8375, CC-8376, CC-8377, CC-8381, CC-8382.
+
+## Engine gaps for version tokens
+
+The JavaScript and PHP readiness baselines miss the warning on a retained byte order mark in CC-8383. All three miss it on a form feed in CC-8384 ([#8447](https://github.com/markup-carve/carve/issues/8447)).
+
+## Engine gaps for tag name separators
+
+The JavaScript and PHP readiness baselines report a bare HTML tag for CC-8385 and CC-8387. Rust reports one only for CC-8387. All three baselines pass the related format cases CC-8386 and CC-8388 because the baselines predate the writer changes for [#8355](https://github.com/markup-carve/carve/issues/8355). The current engine work is tracked in [#8448](https://github.com/markup-carve/carve/issues/8448).
+
+## Engine gaps for the leading pipe of a restored block
+
+carve-js main writes a backslash before the pipe in CC-8482 and CC-8483 ([#8490](https://github.com/markup-carve/carve/issues/8490)). carve-php and carve-rs main pass CC-8482 to CC-8490.
+
+## Engine gaps for a pair that holds its own braced opener
+
+Measured on engine main for [#8499](https://github.com/markup-carve/carve/issues/8499).
+
+- carve-js differs on CC-8494 and CC-8495.
+- carve-php differs on CC-8493 and CC-8495.
+- carve-rs differs on CC-8491, CC-8492, CC-8496 and CC-8497.
+
+## Engine gaps for joined cells, claimed openers and writer whitespace
+
+CC-8514 to CC-8526 pin the tickets [#8420](https://github.com/markup-carve/carve/issues/8420), [#8433](https://github.com/markup-carve/carve/issues/8433), [#8439](https://github.com/markup-carve/carve/issues/8439), [#8445](https://github.com/markup-carve/carve/issues/8445) and [#8491](https://github.com/markup-carve/carve/issues/8491). Each ticket lists the engines that still differ. carve-js changes with [carve-js#6730](https://github.com/markup-carve/carve-js/pull/6730).
+
+## Engine gaps for joined text losses, extension languages and joining characters
+
+CC-8527 to CC-8541 pin the tickets [#8434](https://github.com/markup-carve/carve/issues/8434), [#8438](https://github.com/markup-carve/carve/issues/8438), [#8450](https://github.com/markup-carve/carve/issues/8450), [#8453](https://github.com/markup-carve/carve/issues/8453), [#8460](https://github.com/markup-carve/carve/issues/8460), [#8461](https://github.com/markup-carve/carve/issues/8461), [#8463](https://github.com/markup-carve/carve/issues/8463) and [#8464](https://github.com/markup-carve/carve/issues/8464). Each ticket lists the engines that still differ. carve-js changes with [carve-js#6737](https://github.com/markup-carve/carve-js/pull/6737).
+
+## Engine gaps for the comment above the caption of a quote
+
+CC-8545 to CC-8547 pin [#8511](https://github.com/markup-carve/carve/issues/8511), which lists the engines that still differ. CC-8557 pins the comment below a quote fence that ends in a list, where carve-rs refuses to format ([carve-rs#6162](https://github.com/markup-carve/carve-rs/issues/6162)). CC-8548 pins a plus region whose target opens at a bare quote mark, and CC-8549 the end of an unclosed div around a captioned code block. carve-js changes with [carve-js#6740](https://github.com/markup-carve/carve-js/pull/6740).
+
+## Engine gap for a brace that swallows a code span
+
+CC-8558 and CC-8559 pin [#8435](https://github.com/markup-carve/carve/issues/8435). The ticket lists the engines that still differ. carve-rs changes with [carve-rs#6164](https://github.com/markup-carve/carve-rs/pull/6164).
+
+## Engine gaps for the order and the count of losses
+
+CC-8560 pins the place of a loss inside a long description ([carve-js#6728](https://github.com/markup-carve/carve-js/issues/6728)). CC-8561 and CC-8562 pin [#8505](https://github.com/markup-carve/carve/issues/8505), which lists the engines that still differ. carve-js changes with [carve-js#6742](https://github.com/markup-carve/carve-js/pull/6742).
+
+## Engine gap for an extension source behind a letter
+
+CC-8566 to CC-8568 pin an extension whose inline source stands behind a letter or a colon ([carve-php#7670](https://github.com/markup-carve/carve-php/issues/7670)). carve-php changes with [carve-php#7687](https://github.com/markup-carve/carve-php/pull/7687). CC-8563, CC-8566 and CC-8568 pin the fallback that the writer writes where the source form does not read back, as ruled in [#8532](https://github.com/markup-carve/carve/issues/8532), which lists the engines that still differ.
+
+CC-8604 pins the fallback for a source whose body ends early ([carve-js#6746](https://github.com/markup-carve/carve-js/issues/6746)). carve-js changes with [carve-js#6750](https://github.com/markup-carve/carve-js/pull/6750).
+
+## Engine gap for the caption of a quote below a plus
+
+CC-8580 pins [carve-rs#6161](https://github.com/markup-carve/carve-rs/issues/6161), where carve-rs ends the region at the caption of the quote. CC-8581 pins the second caption, which ends the region in every engine. carve-rs changes with [carve-rs#6167](https://github.com/markup-carve/carve-rs/pull/6167).
+
+## Engine gaps for a literal attribute block, a collapsed label and lines of one CR
+
+CC-8573 pins [#8440](https://github.com/markup-carve/carve/issues/8440), CC-8574 and CC-8575 pin [#8441](https://github.com/markup-carve/carve/issues/8441), and CC-8576 to CC-8579 pin [#8428](https://github.com/markup-carve/carve/issues/8428). The tickets list the engines that still differ. carve-js changes with [carve-js#6747](https://github.com/markup-carve/carve-js/pull/6747).
+
+## Engine gaps for a caret link behind a text note and for a backslash before a lost CR
+
+CC-8582 to CC-8587 pin [#8535](https://github.com/markup-carve/carve/issues/8535) as ruled there: case eight of C2-W-125 applies where the pending `^[` lets the caret pair of the link form, as for `[^](u)`, and not to the link text `^b`: behind a pending `^[`, `[^b](u)` is still no link. CC-8588 pins [#8536](https://github.com/markup-carve/carve/issues/8536). CC-8620 pins the pending note that no closer ends early: the kind of a later bracket reaches its opener, so the lone caret behind it takes a backslash as well. Both tickets list the engines that still differ. carve-rs changes with [carve-rs#6175](https://github.com/markup-carve/carve-rs/pull/6175).
+
+CC-8627 and CC-8628 pin [#8514](https://github.com/markup-carve/carve/issues/8514). CC-8629 pins the input of [#8521](https://github.com/markup-carve/carve/issues/8521) that its ruling keeps. carve-js passes all three; carve-php passes them with [carve-php#7701](https://github.com/markup-carve/carve-php/pull/7701).
+
+CC-8651 to CC-8653 pin item 3 of [#8554](https://github.com/markup-carve/carve/issues/8554): a hard break behind the caret is written with a backslash, which is a label (C2-I-087), so a pending `^[` does not let that link form. In a hard-break block the break is the bare line ending and the label stays empty. CC-8654 pins the caret of a link that no note lets form. carve-php still differs in CC-8651 and CC-8653, and carve-rs in CC-8651, CC-8653 and CC-8654. carve-js passes them with [carve-js#6767](https://github.com/markup-carve/carve-js/pull/6767).
+
+CC-8666 to CC-8669 pin items 1, 2, 4 and 5 of [#8554](https://github.com/markup-carve/carve/issues/8554): a no-break space or a CR lost at a line end does not change the escapes of its line, every closer behind a caret reference takes its backslash, and a caret that no note lets form keeps its own. carve-js passes them with [carve-js#6767](https://github.com/markup-carve/carve-js/pull/6767). carve-php differs in CC-8666 to CC-8668. The ticket lists the engines that still differ.
+
+## Engine gaps for needless braces, joined signs and unreported texts
+
+CC-8664 and CC-8665 pin [#8557](https://github.com/markup-carve/carve/issues/8557), CC-8670 and CC-8671 [#8524](https://github.com/markup-carve/carve/issues/8524), CC-8672 [#8523](https://github.com/markup-carve/carve/issues/8523), CC-8673 [#8519](https://github.com/markup-carve/carve/issues/8519), CC-8674 [#8518](https://github.com/markup-carve/carve/issues/8518), CC-8675 and CC-8676 [#8542](https://github.com/markup-carve/carve/issues/8542), and CC-8677 [carve-js#6741](https://github.com/markup-carve/carve-js/issues/6741). carve-js passes them with [carve-js#6767](https://github.com/markup-carve/carve-js/pull/6767). carve-php differs in CC-8664, CC-8665, CC-8670, CC-8671, CC-8675 and CC-8676. The tickets list the engines that still differ.
+
+## Engine gaps for text beside a lost node
+
+CC-8655 and CC-8656 pin [#8556](https://github.com/markup-carve/carve/issues/8556), which lists the engines that still differ. carve-php passes both with [carve-php#7708](https://github.com/markup-carve/carve-php/pull/7708). CC-8657 and CC-8658 pin [carve-php#7707](https://github.com/markup-carve/carve-php/issues/7707) and CC-8659 pins [carve-php#7689](https://github.com/markup-carve/carve-php/issues/7689). Every engine passes these three.
+
+CC-8678 and CC-8679 pin [#8564](https://github.com/markup-carve/carve/issues/8564), which lists the engines that still differ. carve-js and carve-rs also end CC-8679 with blank lines ([#8566](https://github.com/markup-carve/carve/issues/8566)). carve-php passes both with [carve-php#7717](https://github.com/markup-carve/carve-php/pull/7717). CC-8680 pins the ruling on [carve-php#7689](https://github.com/markup-carve/carve-php/issues/7689): a strong inside a recorded extension braces the strong around it (C2-W-070). carve-js and carve-rs pass it, and carve-php does with the same pull request.
+
+CC-8721 and CC-8722 pin [#8515](https://github.com/markup-carve/carve/issues/8515), CC-8723 [#8516](https://github.com/markup-carve/carve/issues/8516), CC-8724 to CC-8727 [carve-js#6751](https://github.com/markup-carve/carve-js/issues/6751) and CC-8728 to CC-8730 [carve-js#6758](https://github.com/markup-carve/carve-js/issues/6758). carve-js passes them with [carve-js#6795](https://github.com/markup-carve/carve-js/pull/6795). carve-php and carve-rs differ in CC-8724, CC-8725 and CC-8727 ([#8609](https://github.com/markup-carve/carve/issues/8609)).
+
+CC-8734 to CC-8736 pin [#8600](https://github.com/markup-carve/carve/issues/8600). carve-js passes them with [carve-js#6800](https://github.com/markup-carve/carve-js/pull/6800), carve-php with [carve-php#7756](https://github.com/markup-carve/carve-php/pull/7756) and carve-rs with [carve-rs#6213](https://github.com/markup-carve/carve-rs/pull/6213). Until its pull request merges, carve-js differs in CC-8734 and CC-8735 and carve-rs in CC-8736. carve-php passes all three.
+
+## Engine gaps from the format entry order ruling of 23 December (#8598)
+
+The maintainer ruling on [carve-php#7729](https://github.com/markup-carve/carve-php/issues/7729) lists the parse findings of `formatWithDiagnostics` in the source order of C2-W-164, with the losses of the writer after them (C2-W-165). Clause cases CC-8716 and CC-8717 pin it, and [#8598](https://github.com/markup-carve/carve/issues/8598) lists the engines that still differ.
+
+- `carve-js` and `carve-rs`: list the findings in the order the parse makes them (CC-8716, CC-8717).
+- `carve-php`: orders by tree path, so two findings of one node keep the order in which they were found (CC-8717).
+
+## Engine gaps for the language and direction of an extension fallback
+
+CC-8739 to CC-8743 pin the ruling on [#8615](https://github.com/markup-carve/carve/issues/8615): a `lang` or a `dir` on an extension node wraps the fallback in the element of C2-X-035, as an `id`, a class or a pair does. An empty `lang` counts. carve-js differs in CC-8743, a supplied `dir` on a node that the color renderer writes. carve-php differs in CC-8741 and CC-8743. The ticket lists the engines that still differ.
+
+## Engine gaps for CSS page breaks in Word and Google Docs HTML
+
+The maintainer ruling of 24 December on [#8617](https://github.com/markup-carve/carve/issues/8617) reads CSS page breaks as page breaks with the adapters `word` and `google-docs` only: the page pass of C2-M-122 to C2-M-124. CC-8748 to CC-8765 and CC-8775 to CC-8777 pin it. The Word inputs are typed by hand in the shape Word writes. A captured Word page break is still missing from the import corpus. No engine at the baseline heads runs the pass, and the ticket lists the engines that still differ.
+
+CC-8836 to CC-8841 pin the ruling on [#8653](https://github.com/markup-carve/carve/issues/8653): notes are read before Word list items with or without a page break, a CSS comment holds no declaration, the break in front of a section's heading stands in front of the section, and a snippet copy is not empty. That ticket lists the engines that still differ.
+
+## Engine gaps for a line feed in a line comment and a soft break in a line of a line block
+
+CC-8785 to CC-8792 pin the ruling on [#8620](https://github.com/markup-carve/carve/issues/8620): each line feed in the value of a line comment is written as one space. CC-8790 to CC-8792 are three examples of [#8461](https://github.com/markup-carve/carve/issues/8461). carve-js differs in all but CC-8787 and changes with [carve-js#6808](https://github.com/markup-carve/carve-js/pull/6808). carve-php differs in CC-8787 and CC-8788, where it leaves a space at the end of the line, and changes with [carve-php#7762](https://github.com/markup-carve/carve-php/pull/7762). carve-rs differs in all eight.
+
+CC-8793 to CC-8795 pin the ruling on [#8621](https://github.com/markup-carve/carve/issues/8621): the writer reports a soft break inside a line of a line block at the break. CC-8795 is an example of [#8461](https://github.com/markup-carve/carve/issues/8461). carve-php passes all three. carve-js and carve-rs differ in all three, and carve-js changes with [carve-js#6812](https://github.com/markup-carve/carve-js/pull/6812).
+
+## Engine gaps for a fallback that a standard renderer chooses
+
+CC-8798 to CC-8800 pin the ruling on [#8630](https://github.com/markup-carve/carve/issues/8630): the element of C2-X-035 also stands around a fallback that the wiki, cite or list-table renderer chooses. All three engines write the bare fallback today. carve-js changes with [carve-js#6810](https://github.com/markup-carve/carve-js/pull/6810).
+
+## Engine gaps for percent signs behind image openers and for nested claimed divs
+
+The ruling on [#8616](https://github.com/markup-carve/carve/issues/8616) settles each `%%` behind an image opener from left to right, and C2-I-074 now states the whole rule. CC-8805 to CC-8809 pin it. Every engine at the baseline heads differs in each of them but CC-8809. The ticket lists the engines that still differ.
+
+CC-8861 and CC-8862 pin [#8652](https://github.com/markup-carve/carve/issues/8652): the reading of an image with percent signs does not depend on the number of lines in front of it. Every engine at the baseline heads differs in both. The ticket lists the engines that still differ.
+
+CC-8871 pins the shape of [#8652](https://github.com/markup-carve/carve/issues/8652) with an image opener in front that never closes. CC-8872 pins how a note reads that takes the last free entry behind many notes that never close ([#8599](https://github.com/markup-carve/carve/issues/8599)). carve-js differs in both at the baseline head.
+
+CC-8810 to CC-8814 pin the recorded source of nested claimed divs: two cuts of markup-carve/carve-js#6796 and the three shapes of [#8629](https://github.com/markup-carve/carve/issues/8629). carve-js differs in CC-8810 and CC-8811 at the baseline head, and #8629 lists the engines that differ in the rest.
+
+## Engine gaps for the range of a lost task field and the layout of a shifted heading
+
+CC-8815 to CC-8818 pin [#8634](https://github.com/markup-carve/carve/issues/8634): the range of a lost `task` field is the box. carve-php passes all four. carve-js and carve-rs give the range of the whole item, and carve-js changes with [carve-js#6818](https://github.com/markup-carve/carve-js/pull/6818).
+
+CC-8819 pins [carve-js#6805](https://github.com/markup-carve/carve-js/issues/6805) and CC-8820 pins [carve-js#6806](https://github.com/markup-carve/carve-js/issues/6806). CC-8821 pins the same order under `maxLosses` 1. Only carve-js differs, and it changes with the same pull request.
+
+DR-045 pins [#8635](https://github.com/markup-carve/carve/issues/8635): `renderDiff` writes the soft-break line of a heading below level six with no indent. carve-js and carve-php differ, and carve-js changes with the same pull request. The ticket and [carve-rs#6197](https://github.com/markup-carve/carve-rs/issues/6197) list the engines that still differ.
+
+## Engine gaps for a blank before a line ending behind a lost wrapper
+
+CC-8822 to CC-8825 pin the ruling on [#8641](https://github.com/markup-carve/carve/issues/8641): a wrapper that is not written does not count as something behind a blank, so C2-W-151 drops the blank with no loss. CC-8795 changes with it. It has no blank at the end of `b c` and no loss for that text. In carve-js `ded484aaa` CC-8822, CC-8823, CC-8825 and CC-8795 differ, in carve-php `64cb033b6` all five. The ticket lists the engines that still differ.
+
+CC-8878 and CC-8879 pin two more shapes of the same rule: a blank before a line feed inside a supplied text (C2-W-022) and a blank before an empty strong. carve-js `8d31bf8c` differs in both.
+
+## Engine gaps for a line comment in a line block
+
+CC-8842 to CC-8847 pin the ruling on [#8649](https://github.com/markup-carve/carve/issues/8649): a line comment that stands alone in a line of a line block is left out and reported. carve-js writes the `%%` line in all six. carve-php and carve-rs differ inside the list item only (CC-8844 and CC-8847). The ticket lists the engines that still differ.
+
+## Engine gaps for text in lost small caps
+
+CC-8826 to CC-8828 pin the ruling on [#8612](https://github.com/markup-carve/carve/issues/8612): text below a wrapper that is not written takes the backslash it takes without the wrapper. CC-8382 changes with it: the slash before the code span takes its backslash. carve-js `ded484aaa` and carve-php `64cb033b6` differ in all four. The ticket records that carve-rs `2f8a1fa5` writes CC-8826 to CC-8828.
+
+CC-8881 pins the same for the pair text of a lost ruby. CC-8880 pins [carve-js#6825](https://github.com/markup-carve/carve-js/issues/6825), a closing bracket behind a backslash. carve-js `8d31bf8c` differs in both.
+
+## Engine gaps for a hard break at the end of a snippet value
+
+CC-8829 to CC-8835 pin the ruling on [#8655](https://github.com/markup-carve/carve/issues/8655): C2-W-159 writes a hard break that is the last child of the definition as a backslash, and every other line break as one space with a loss (CC-8834, CC-8835). carve-js `ded484aaa` differs in CC-8829 and CC-8830. carve-php `64cb033b6` differs in CC-8829, CC-8830 and CC-8832. The ticket lists the engines that still differ.
+
+## Engine gaps for renderer text in a line block, a bare heading line in a diff and reserved names
+
+CC-8857 and DR-046 pin [#8656](https://github.com/markup-carve/carve/issues/8656). A fallback that a renderer chooses does not lead a line of a line block, and `renderDiff` writes no indent behind the first line of a heading below level six that writes nothing. CC-8858 pins the first rule for the content of a renderer's own element. carve-js changes with [carve-js#6823](https://github.com/markup-carve/carve-js/pull/6823) and carve-php with [carve-php#7778](https://github.com/markup-carve/carve-php/pull/7778). The ticket lists the engines that still differ.
+
+CC-8859 pins [carve-js#6820](https://github.com/markup-carve/carve-js/issues/6820), and EXT-176 pins one `duplicate-id` for a description that the glossary copies. Only carve-js differs, and it changes with the same pull request.
+
+## Engine gaps for a hard-break div with a name
+
+CC-8905 to CC-8912 pin the ruling on [#8684](https://github.com/markup-carve/carve/issues/8684): with no sidecar fact a hard-break div that has a name is written with the name on its opener and a backslash at each line end. CC-8814 changes with it in both records, and CC-8891 takes the backslash of C2-W-079. carve-js `d6181b88` differs in CC-8814, CC-8891 and CC-8905 to CC-8907. The ticket lists the engines that still differ.
+
+## Engine gaps for a hard break in a pipe table cell
+
+CC-8990 to CC-9010 pin the ruling on [#8724](https://github.com/markup-carve/carve/issues/8724): a hard break of a pipe table cell is written as a continuation row (C2-L-035), no space joins the fragment behind it (C2-B-184), its wrap has offset 0 (C2-L-020), and the HTML importer keeps a `<br>` of a cell without blocks (C2-M-038). CC-8953, the example of C2-M-038 and five shared import fixtures change with it. carve-js `38e52e45` writes the break as a space. The ticket lists the engines that still differ. The two editor documents `run/table-body/hard-break` and `run/table-head/hard-break` are saved now, and `tests/editor-corpus/known.json` lists them per engine until each engine has the change.
+
+## Engine gaps for the limit of a table row and the texts behind a lost break
+
+CC-9210 to CC-9214 pin the ruling on [#8807](https://github.com/markup-carve/carve/issues/8807): a row whose continuation rows would hold more than 10,000 empty fragments writes their breaks as spaces (C2-L-035). carve-js `f8a98328`, carve-php `6978e9ba2` and carve-rs `addf05e4` write every row and differ in CC-9211 to CC-9213. CC-9215, CC-9231 to CC-9233 and CC-9249 pin [#8805](https://github.com/markup-carve/carve/issues/8805): a text that stands behind a lost blank or a lost break keeps its escapes (C2-W-088). The tickets list the engines that still differ.
+
+## Engine gaps for the limit of a supplied colspan
+
+CC-9486 to CC-9492 and CC-9494 pin the ruling on [#8944](https://github.com/markup-carve/carve/issues/8944): the writer writes at most 1,000 columns for a `colspan` that no mark cell gives and reports the lost count (C2-W-145). carve-js `856d955d` has no limit and differs in CC-9487 to CC-9489 and CC-9491, CC-9492 and CC-9494. CC-9493 pins a count of 100,000,000. It is staged in `conformance/writer-limits.json`, since an engine without the limit does not finish it. The ticket lists the engines that still differ.
+
+## Engine gaps for a div around a lazy line and a bracket before a caret
+
+CC-8913 and CC-8914 pin the nested shapes of [#8666](https://github.com/markup-carve/carve/issues/8666), a div in a list item and in a quote whose lazy line leaves out a quote mark. CC-8915 pins [carve-php#7780](https://github.com/markup-carve/carve-php/issues/7780), a text bracket before the caret of link text. carve-js `6395cb41` and carve-php `3adda712` differ in all three, carve-rs `9c4e1f1e` in CC-8913 and CC-8914. carve-js `2d9014f6` and carve-php `e1e81e06c` ([carve-php#7793](https://github.com/markup-carve/carve-php/pull/7793)) write all three.
+
+## Engine gaps for the range of a dropped attribute, copies in a claimed caption and a deep heading in a diff
+
+CC-8934 to CC-8936 pin the range of a dropped reserved attribute ([carve-js#6826](https://github.com/markup-carve/carve-js/issues/6826)). CC-8940 pins the claim of a code block behind a caption with a snippet ([carve-php#7783](https://github.com/markup-carve/carve-php/issues/7783)). CC-8941 and DR-047 pin points 4 and 3 of [#8682](https://github.com/markup-carve/carve/issues/8682). DR-048 keeps the layout of an empty div with the attributes of such a heading. The ticket lists the engines that still differ.
+
+## Engine gaps for a quote behind a colon or an equals sign
+
+CC-8980 to CC-8988 pin the ruling on [#8728](https://github.com/markup-carve/carve/issues/8728) for C2-I-104, and `tree-typography.json` has a case for the same rule in the call of C2-T-061. carve-js `6395cb41`, carve-php `3adda712` and carve-rs `9c4e1f1e` differ in CC-8980 to CC-8982, CC-8987 and CC-8988. None of these heads has the tree call yet; carve-js `38e52e45` has it and differs in the tree case. The upgrade map adds U-451 for such a quote in a 0.1 document, and the carve-js upgrade tool has no entry of that name yet; source upgrade rows rose from 345 to 346. The ticket lists the engines that still differ.
+
+## Engine gap for a line kind that reaches the lines before a table row
+
+CC-8979 pins part 1 of [#8698](https://github.com/markup-carve/carve/issues/8698). A line behind a table row in a span reports its line kind, and the line of that kind above the row takes the backslash too. carve-js `6900166c` and carve-php write it. carve-rs `27c9a4cc` leaves the first line bare, and `a89b0713` ([carve-rs#6262](https://github.com/markup-carve/carve-rs/pull/6262)) writes the backslash.
+
+## Engine gaps for the language of a reference and its definition
+
+The ruling on [#8749](https://github.com/markup-carve/carve/issues/8749) lets the language of a reference win over that of its link definition, whichever side writes the language part and whichever the `lang` key (C2-H-141, C2-I-082). Clause cases CC-9060 to CC-9065 pin it. Measured on the engine `main` heads of 24 December: carve-php `129a251a` passes all six; carve-js `9e04fa80` and carve-rs `96b3a3cf` write the language of the definition in all but CC-9063.
+
+## Engine gaps for writer repairs, a data table cell and a copied wiki link
+
+CC-8989, CC-9037, CC-9038, CC-9042 and CC-9043 pin the braces that a rescue of a kind leaves bare ([#8709](https://github.com/markup-carve/carve/issues/8709)), and CC-9039 pins such a bracket ([#8702](https://github.com/markup-carve/carve/issues/8702)). CC-9040 and CC-9041 pin a caret label behind a reported bracket ([carve-js#6839](https://github.com/markup-carve/carve-js/issues/6839)). CC-9014 to CC-9017 pin the notes, the div and the unopened list of [#8716](https://github.com/markup-carve/carve/issues/8716), CC-9034 the loss report of [carve-js#6855](https://github.com/markup-carve/carve-js/issues/6855), and CC-9044 the copied wiki link of [#8721](https://github.com/markup-carve/carve/issues/8721). carve-js `6395cb41` and carve-rs `9c4e1f1e` differ in all of them but CC-9040 and CC-9041; they refuse the supplied tree of each write case. carve-php `3adda712` differs in CC-9017, CC-9034 and CC-9044, and `129a251a` passes all of them. carve-rs `96b3a3cf` differs in CC-9015, CC-9017 and CC-9034, where it reports a loss that the case does not have.
+
+## Engine gaps for the plain fallback of the writer
+
+[#8757](https://github.com/markup-carve/carve/issues/8757) replaces the quote-aware, depth-cap and kind rescues of C2-W-088 with one plain fallback. 50 clause cases and twelve shared import fixtures state the new recommended bytes, and CC-9075 pins the label of a reference beside such text, CC-9110 the paragraph behind one that splits, CC-9092 and CC-9093 the text beside a reference that fails alone, CC-9111, CC-9112 and CC-9114 the cells whose backtick runs pair, and CC-9113 a task box and a hard break beside a block that fails. All but CC-3480, CC-3481, CC-3482 and CC-8495 differ from the old ones only in backslashes, so an engine that still writes the old form there conforms under C2-W-166 where it reports the stated losses. carve-js has the change in [carve-js#6875](https://github.com/markup-carve/carve-js/pull/6875); carve-php and carve-rs still have the rescues. The `rescue` keys of `data/writer-repairs.json` stay until both have dropped them.
+
+## Engine gaps for the cases bundled on 25 December
+
+Measured on the engine `main` heads carve-js `f9e921bb`, carve-php `07d3b8a0` and carve-rs `06b90430`. The heads in `scripts/next2-readiness-baseline.json` are older and differ in more of these cases.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9068, CC-9071, CC-9072, CC-9119 | [#8760](https://github.com/markup-carve/carve/issues/8760) | pass | differs | pass |
+| CC-9077, CC-9091 | [#8751](https://github.com/markup-carve/carve/issues/8751) | pass | pass | differs |
+| CC-9080, CC-9081 | [#8736](https://github.com/markup-carve/carve/issues/8736) | pass | differs | differs |
+| CC-9087 to CC-9089 | [#8723](https://github.com/markup-carve/carve/issues/8723), [#8743](https://github.com/markup-carve/carve/issues/8743) | differs | differs | differs |
+| CC-9118 | [#8759](https://github.com/markup-carve/carve/issues/8759) | pass | differs | pass |
+| CC-9122 to CC-9126 | [#8741](https://github.com/markup-carve/carve/issues/8741) | pass | differs | pass |
+| CC-9127, CC-9129, CC-9132 | [#8742](https://github.com/markup-carve/carve/issues/8742) | pass | differs | pass |
+| CC-9133, CC-9134 | [#8740](https://github.com/markup-carve/carve/issues/8740) | pass | differs | pass |
+| CC-9141 | [carve-rs#6263](https://github.com/markup-carve/carve-rs/issues/6263) | pass | pass | differs |
+
+The other cases of these bundles pass in all three: CC-9012, CC-9013, CC-9045 to CC-9059, CC-9066, CC-9067, CC-9069, CC-9070, CC-9073, CC-9074, CC-9076, CC-9078, CC-9079, CC-9082 to CC-9086, CC-9090, CC-9094 to CC-9104, CC-9115 to CC-9117, CC-9120, CC-9121, CC-9128, CC-9131, CC-9135 to CC-9140, CC-9142 to CC-9145, DR-053, DR-054 and EXT-185.
+
+CC-8774 and CC-8850 to CC-8852 state the `unclosed-container-fence` findings of the parse (C2-B-111, C2-W-165), and all three engines report them.
+
+## Engine gaps for the second case bundle of 25 December
+
+Measured on the engine `main` heads carve-js `657e1023`, carve-php `50fbca85` and carve-rs `e2e48be8`. CC-9149 to CC-9160 pass in all three.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9147, CC-9148 | [#8772](https://github.com/markup-carve/carve/issues/8772) | pass | pass | differs |
+
+[carve-rs#6317](https://github.com/markup-carve/carve-rs/pull/6317) has the carve-rs fix. It merged after that head.
+
+## Engine gaps for the empty item, description and term
+
+The ruling on [#8802](https://github.com/markup-carve/carve/issues/8802) writes an item, a description or a term of a supplied tree that is left with no content as its marker and an empty line comment (C2-W-057). CC-9161 to CC-9184, CC-9187 and the changed CC-8948 and CC-9130 fail on carve-js `657e1023`, carve-php `50fbca85` and carve-rs `e2e48be8`, which write the bare marker, or leave the term out. CC-9185 and CC-9186 pin that a heading with no content elsewhere stays left out. CC-9017 had an empty term, which now opens its list, so it keeps its purpose without that term. All three engines pass these three.
+
+## Engine gaps for a blank line in a code span
+
+The ruling on [#8806](https://github.com/markup-carve/carve/issues/8806) writes a space in place of each line feed of a blank line in a code span and reports `field-unspellable` at the value (C2-W-016). CC-9216 to CC-9222, CC-9240 and the changed CC-8309, CC-8328, CC-9034, CC-9082, CC-9115 to CC-9117 and CC-9149 to CC-9152 fail on carve-js `f8a98328`, carve-php `6978e9ba` and carve-rs `addf05e4`, which write the line feeds and lose the span. The import fixture `ticket-carve-rs-5354` fails in the same way. A math span keeps its line feeds and is lost as before: CC-9223 to CC-9225 hold the reports of the blocks that it takes in.
+
+[carve-js#6916](https://github.com/markup-carve/carve-js/pull/6916), [carve-php#7875](https://github.com/markup-carve/carve-php/pull/7875) and [carve-rs#6335](https://github.com/markup-carve/carve-rs/pull/6335) have the engine changes. They merged after those heads.
+
+CC-9293 is about two joined code spans before a text that starts with `{=html}` ([#8839](https://github.com/markup-carve/carve/issues/8839)), and CC-9294 has the same text behind one span over a blank line. carve-js `79ccd7df` fails CC-9293, where it writes the brace bare. carve-php `74bfb54b` and [carve-rs#6335](https://github.com/markup-carve/carve-rs/pull/6335) pass both.
+
+## Engine gaps for the count cap of includes
+
+The ruling of 25 December 2026, maintainer, on [#8815](https://github.com/markup-carve/carve/issues/8815) caps the includes of one expansion at `include_count`, 1000 (C2-N-067). CC-9228, CC-9229 and CC-9230 fail on carve-js `8ef519e8`, carve-php `4c9dea34e` and carve-rs `fc4f14ea`, which have no such cap. All three pass CC-9227.
+
+## Engine gaps for the labels of notes in an export
+
+The ruling on [#8808](https://github.com/markup-carve/carve/issues/8808) gives each note of an expanded tree a label of its own in the Markdown, plain-text and ANSI exports (C2-N-098, CC-9195 to CC-9204, CC-9238 and CC-9239). carve-js `f8a98328` and carve-php `9d282671` write every note with its key and drop the later ones with the same key, so they differ in all of these cases but CC-9200. carve-rs `9c4e1f1e` differs in CC-9195 to CC-9199 and CC-9201 to CC-9204; the last two cases are not measured there. The readiness adapters now serve the files of an export case to its parse.
+
+## Engine gaps for the note labels of the Markdown export
+
+The ruling on [#8894](https://github.com/markup-carve/carve/issues/8894) replaces a note label that a GFM reader does not read as one of its own with `note_1`, `note_2` and so on, in the Markdown export only (C2-N-098, CC-9442 to CC-9449). carve-js `f8afbee0` counts in the order of the definitions and differs in CC-9444 and CC-9446. carve-php `fbd194fe` and carve-rs `36cc45ae` keep every label and differ in all of these cases but CC-9448, the plain-text one.
+
+## Engine gaps for the case bundle of 26 December
+
+Measured on the engine `main` heads carve-js `7ad4fca7`, carve-php `d45daada` and carve-rs `7e900614`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9188 | [carve-js#6847](https://github.com/markup-carve/carve-js/issues/6847), [carve-php#7806](https://github.com/markup-carve/carve-php/issues/7806) | differs | pass | differs |
+| CC-9192 | [#3323](https://github.com/markup-carve/carve/issues/3323), [carve-php#7866](https://github.com/markup-carve/carve-php/pull/7866) | differs | pass | pass |
+| CC-9207 | [#8812](https://github.com/markup-carve/carve/issues/8812) | pass | pass | differs |
+| CC-9209 | [#8812](https://github.com/markup-carve/carve/issues/8812) | pass | differs | pass |
+| CC-9226 | [#8812](https://github.com/markup-carve/carve/issues/8812) | pass | differs | differs |
+| CC-9241 to CC-9248 | [#8801](https://github.com/markup-carve/carve/issues/8801) | pass | pass | differs |
+| CC-9250 | [carve-rs#6321](https://github.com/markup-carve/carve-rs/issues/6321) | pass | differs | differs |
+| CC-9251, CC-9252 | [carve-rs#6321](https://github.com/markup-carve/carve-rs/issues/6321) | pass | pass | differs |
+| CC-9253, CC-9254, CC-9256 to CC-9260 | [#8817](https://github.com/markup-carve/carve/issues/8817), [#8818](https://github.com/markup-carve/carve/issues/8818), [carve-js#6915](https://github.com/markup-carve/carve-js/issues/6915) | differs | differs | differs |
+| DR-057 to DR-059 | [#8822](https://github.com/markup-carve/carve/issues/8822) | pass | differs | differs |
+
+In CC-9250 the losses of carve-php have no `includedBy` ([carve-php#7871](https://github.com/markup-carve/carve-php/issues/7871)). The readiness runner compares that field since [#8828](https://github.com/markup-carve/carve/issues/8828). Measured again with it on carve-js `2352c789`, carve-php `46836e1a` and carve-rs `ed9568cf`, CC-9250 fails on carve-php alone, and the other cases that state `includedBy`, CC-2335, CC-2336 and CC-3445, pass in all three.
+
+The other cases of this bundle pass in all three: CC-9189 to CC-9191, CC-9208, CC-9234 to CC-9237, CC-9255, DR-055, DR-056, EXT-186, EXT-187 and the import fixtures of [#3323](https://github.com/markup-carve/carve/issues/3323) and [carve-php#7866](https://github.com/markup-carve/carve-php/pull/7866), with the corrected `test-gfm-a8f0db2a02`.
+
+## Engine gaps for the second case bundle of 26 December
+
+None is left. CC-9261 to CC-9292 pass on the engine `main` heads carve-js `f3751710`, carve-php `4671c4ba` and carve-rs `6b6e9b57`, which hold the fixes for [#8826](https://github.com/markup-carve/carve/issues/8826) and [#8838](https://github.com/markup-carve/carve/issues/8838).
+
+DR-060 to DR-062 and the import fixtures of [#8811](https://github.com/markup-carve/carve/issues/8811), with the corrected `test-gfm-581a7ba594`, `test-gfm-7363c28e14`, `test-gfm-a0d2e749d7` and `test-gfm-a1fa4c5b20`, passed in all three on carve-js `f3751710`, carve-php `6870c2b4` and carve-rs `e29cd73b`. For carve-rs the `renderDiff` cases rest on its own tests, which state the same three results.
+
+## Engine gaps for the third case bundle of 26 December
+
+Measured on the engine `main` heads carve-js `d58c5e75`, carve-php `e4b1f56a` and carve-rs `37c86698`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9302, CC-9303 | [carve-php#7908](https://github.com/markup-carve/carve-php/issues/7908) | pass | differs | pass |
+| CC-9304, CC-9305 | [carve-php#7907](https://github.com/markup-carve/carve-php/issues/7907) | pass | differs | pass |
+| CC-9308 | [carve-js#6847](https://github.com/markup-carve/carve-js/issues/6847) | differs | pass | pass |
+| CC-9314 to CC-9318 | [carve-js#6936](https://github.com/markup-carve/carve-js/issues/6936), [carve-rs#6351](https://github.com/markup-carve/carve-rs/issues/6351) | differs | pass | differs |
+| CC-9319 | [carve-js#6936](https://github.com/markup-carve/carve-js/issues/6936), [carve-php#7904](https://github.com/markup-carve/carve-php/issues/7904), [carve-rs#6351](https://github.com/markup-carve/carve-rs/issues/6351) | differs | differs | differs |
+| CC-9320, CC-9321 | [carve-rs#6351](https://github.com/markup-carve/carve-rs/issues/6351) | pass | pass | differs |
+| CC-9322 | [carve-php#7904](https://github.com/markup-carve/carve-php/issues/7904), [carve-rs#6351](https://github.com/markup-carve/carve-rs/issues/6351) | pass | differs | differs |
+
+The other cases of this bundle pass in all three: CC-9300, CC-9301, CC-9306, CC-9307 and DR-063 to DR-074.
+
+## Engine gaps for the fourth case bundle of 26 December
+
+Measured on the engine `main` heads carve-js `79d44b2a`, carve-php `3e332697` and carve-rs `ecd8a506`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-8310, CC-8311, CC-9352, CC-9353 | [#8855](https://github.com/markup-carve/carve/issues/8855) | differs | differs | differs |
+| CC-9358 | [#8851](https://github.com/markup-carve/carve/issues/8851) | pass | differs | pass |
+| CC-9309, CC-9311 to CC-9313 | [#8844](https://github.com/markup-carve/carve/issues/8844) | pass | pass | differs |
+| CC-9335, CC-9336 | [#8850](https://github.com/markup-carve/carve/issues/8850) | pass | pass | differs |
+| CC-9347 to CC-9351 | [#8843](https://github.com/markup-carve/carve/issues/8843), [#8844](https://github.com/markup-carve/carve/issues/8844) | pass | pass | differs |
+
+The other cases of this bundle pass in all three: CC-9295 to CC-9299, CC-9310, CC-9323 to CC-9334, CC-9337, CC-9338 and CC-9354 to CC-9357.
+
+## Engine gaps for the notes in a refused link under the comment profile
+
+Measured on the engine `main` heads carve-js `1cae18c4`, carve-php `6beeef0e` and carve-rs `10736ada`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9381, CC-9383 | [carve-php#7926](https://github.com/markup-carve/carve-php/issues/7926) | pass | differs | pass |
+
+The other cases of [carve-rs#6366](https://github.com/markup-carve/carve-rs/issues/6366) pass in all three: CC-9380, CC-9382 and CC-9384 to CC-9387.
+
+## Engine gaps for the fifth case bundle of 26 December
+
+Measured on the engine `main` heads carve-js `1cae18c4`, carve-php `48d131ab` and carve-rs `10736ada`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9339 | [carve-rs#6352](https://github.com/markup-carve/carve-rs/issues/6352) | pass | pass | differs |
+| CC-9340, CC-9341 | [carve-rs#6352](https://github.com/markup-carve/carve-rs/issues/6352) | differs | differs | differs |
+| CC-9342, CC-9343, CC-9346 | [carve-rs#6353](https://github.com/markup-carve/carve-rs/issues/6353) | pass | pass | differs |
+| CC-9344 | [carve-rs#6353](https://github.com/markup-carve/carve-rs/issues/6353) | differs | pass | differs |
+| CC-9345 | [carve-rs#6353](https://github.com/markup-carve/carve-rs/issues/6353) | differs | differs | differs |
+| CC-9362 | [#8863](https://github.com/markup-carve/carve/issues/8863) | differs | pass | differs |
+| CC-9363, CC-9367, CC-9368 | [carve-js#6948](https://github.com/markup-carve/carve-js/issues/6948) | pass | pass | differs |
+| CC-9364 | [carve-js#6948](https://github.com/markup-carve/carve-js/issues/6948), [carve-php#7928](https://github.com/markup-carve/carve-php/issues/7928) | pass | differs | differs |
+| CC-9369, CC-9371 to CC-9374 | [carve-php#7918](https://github.com/markup-carve/carve-php/issues/7918) | pass | pass | differs |
+| CC-9370 | [carve-php#7918](https://github.com/markup-carve/carve-php/issues/7918), [carve-php#7928](https://github.com/markup-carve/carve-php/issues/7928) | pass | differs | differs |
+| CC-9375 | [carve-php#7918](https://github.com/markup-carve/carve-php/issues/7918) | differs | pass | differs |
+
+In CC-9364 and CC-9370 carve-php writes a `footer-rows=0` for the empty foot. In CC-9364 it reports the columns too.
+
+The other cases of this bundle pass in all three: CC-9359 to CC-9361, CC-9365 and CC-9366. So do the import fixtures of [carve-rs#6365](https://github.com/markup-carve/carve-rs/issues/6365).
+
+## The claimed node in the result of its transform
+
+The ruling on [#8852](https://github.com/markup-carve/carve/issues/8852) keeps a claimed node core inside the result of its own transform (C2-X-088) and counts 32 claims of built nodes in a row as a failed transform (C2-X-089). One change for hosts: a finite chain of more than 32 claims, the one of the source node included, gave a tree before and now fails. No clause case: neither the case options nor `host` can register a claim transform. carve-js, carve-php and carve-rs implement both clauses and test them in their own suites ([carve-js#6947](https://github.com/markup-carve/carve-js/pull/6947), [carve-php#7921](https://github.com/markup-carve/carve-php/pull/7921), [carve-rs#6370](https://github.com/markup-carve/carve-rs/pull/6370)).
+
+## Engine gaps for the case bundle of 27 December
+
+Measured on the engine `main` heads carve-js `8062019c`, carve-php `92ead7ee` and carve-rs `6dea0f68`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9379 | [#8861](https://github.com/markup-carve/carve/issues/8861) | differs | pass | pass |
+| CC-9401 to CC-9407 | [carve-rs#6376](https://github.com/markup-carve/carve-rs/issues/6376) | differs | pass | differs |
+| CC-9408 to CC-9410 | [carve-rs#6376](https://github.com/markup-carve/carve-rs/issues/6376) | differs | differs | differs |
+
+In CC-9379 carve-js writes the right source and reports both code spans, where the case names the second one alone.
+
+The other cases of this bundle pass in all three: CC-9376 to CC-9378, CC-9393 to CC-9400 and DR-075. For carve-rs DR-075 rests on its own test, which states the same result.
+
+## Inline SVG images and the heading id fix
+
+The ruling on [#8874](https://github.com/markup-carve/carve/issues/8874) keeps `allowInline` of `imgFence` as an optional library setting, off by default (C2-X-086, C2-X-090), and names the four sanitizer options that carve-js offers beside it. No clause case: neither the case options nor the renderer options of the command line carry them. carve-php and carve-rs have none of these settings on `imgFence`. carve-js drops the `alt` of an inline SVG up to 0.2.3 and writes it as `role="img"` with an `aria-label` after that.
+
+The row of `snippet-in-heading-id` gets its `fix`, and C2-N-097 states what the fix does and where there is none. Clause cases CC-9411 to CC-9421 pass in all three engines.
+
+## The attributes of a single tab
+
+The ruling on [#8878](https://github.com/markup-carve/carve/issues/8878) writes the authored attributes of a tab on its panel (C2-X-047) and keeps a replaced panel id with its group (C2-X-048). carve-js, carve-php and carve-rs drop them up to 0.2.3. Clause cases CC-9425 to CC-9432 state it for the `css`, `aria` and static output.
+
+## A cell of soft breaks alone
+
+The ruling on [#8895](https://github.com/markup-carve/carve/issues/8895) writes a pipe table cell that holds nothing but soft breaks as an empty cell, its prefix and one space, and still reports each break (C2-W-067). CC-9375 already states it for one break beside a text. Clause cases CC-9388, CC-9450 and CC-9451 add a comment in front of the rows, two breaks in a header cell and an aligned table.
+
+| Case | carve-js `f8afbee0` | carve-php `fbd194fe` | carve-rs `36cc45ae` |
+|---|---|---|---|
+| CC-9388 | differs | pass | differs |
+| CC-9450 | differs | pass | differs |
+| CC-9451 | differs | pass | differs |
+
+In CC-9388 carve-js and carve-rs also leave out the report of the comment.
+
+## Engine gaps for the reports of table parts that stand
+
+Measured on the engine `main` heads carve-js `eabf214f`, carve-php `0f1bab44` and carve-rs `75d0759b`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9389 | [carve-js#6952](https://github.com/markup-carve/carve-js/issues/6952), [carve-php#7806](https://github.com/markup-carve/carve-php/issues/7806#issuecomment-8113690940) | differs | differs | pass |
+| CC-9390 | [carve-js#6952](https://github.com/markup-carve/carve-js/issues/6952), [#8736](https://github.com/markup-carve/carve/issues/8736#issuecomment-8113690649) | differs | differs | differs |
+| CC-9391 | [carve-js#6952](https://github.com/markup-carve/carve-js/issues/6952), [carve-rs#6263](https://github.com/markup-carve/carve-rs/issues/6263#issuecomment-8113691252) | differs | pass | differs |
+| CC-9392 | [carve-js#6952](https://github.com/markup-carve/carve-js/issues/6952), [#8736](https://github.com/markup-carve/carve/issues/8736#issuecomment-8113690428) | differs | differs | differs |
+| CC-9422 | [carve-js#6952](https://github.com/markup-carve/carve-js/issues/6952), [carve-php#7959](https://github.com/markup-carve/carve-php/issues/7959), [carve-rs#6263](https://github.com/markup-carve/carve-rs/issues/6263#issuecomment-8111400201) | differs | differs | differs |
+| CC-9423 | [carve-js#6952](https://github.com/markup-carve/carve-js/issues/6952), [carve-rs#6263](https://github.com/markup-carve/carve-rs/issues/6263#issuecomment-8111400201) | differs | pass | differs |
+| CC-9441 | [carve-js#6952](https://github.com/markup-carve/carve-js/issues/6952) | differs | pass | pass |
+
+## Engine gaps for losses in a caption below a comment
+
+Measured on the engine `main` heads carve-js `c9e588dc`, carve-php `baed68a4` and carve-rs `f2b113b7`.
+
+| Case | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9433 | [#8736](https://github.com/markup-carve/carve/issues/8736#issuecomment-8117004499) | pass | differs | differs |
+| CC-9434 | [#8903](https://github.com/markup-carve/carve/issues/8903) | pass | pass | differs |
+
+## Engine gaps for a joined cell beside a row span
+
+Measured on the engine `main` heads carve-js `c9e588dc`, carve-php `baed68a4` and carve-rs `f2b113b7`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9458, CC-9459 | [#8905](https://github.com/markup-carve/carve/issues/8905) | pass | differs | differs |
+
+## Engine gaps for a column span in a joined cell
+
+Measured on the engine `main` heads carve-js `07daf079`, carve-php `3c53f336` and carve-rs `e9c28092`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9465, CC-9466 | [carve-js#6998](https://github.com/markup-carve/carve-js/issues/6998), [#8905](https://github.com/markup-carve/carve/issues/8905) | pass | pass | differs |
+
+## Engine gaps for a link in front of a line comment
+
+For [#8883](https://github.com/markup-carve/carve/issues/8883), carve-js `eabf214f` escapes the opener of the link in CC-9439 and CC-9440, so the link is lost. carve-php `0f1bab44` and carve-rs `75d0759b` pass both.
+
+## Engine gaps for the reports of joined code spans
+
+Clause cases CC-9435 to CC-9438 come from [#8861](https://github.com/markup-carve/carve/issues/8861). carve-js `c9e588dc` writes the source of all four, but reports too much in two: the div around the title in CC-9435 and the first of the two joined spans in CC-9438 ([carve-js#6847](https://github.com/markup-carve/carve-js/issues/6847#issuecomment-8106490224)). carve-php `baed68a4` and carve-rs `f2b113b7` pass all four.
+## Engine gaps for charts from tables
+
+The extension cases EXT-188 to EXT-206 come from [#8915](https://github.com/markup-carve/carve/issues/8915) and check `carve.tableChart` (C2-X-091). No engine at the baseline heads has the extension.
+
+## Engine gaps for a count that loses more than one mark
+
+Measured on the engine `main` heads carve-js `3ff1bd09`, carve-php `c3a0f703` and carve-rs `243632ea`. carve-php and carve-rs also report three cells that read back (C2-W-124). carve-rs reports the one count three times, at `span`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9467 | [#8905](https://github.com/markup-carve/carve/issues/8905) | pass | differs | differs |
+
+## Engine gaps for a raw block written as text and a text of nested brackets
+
+Measured on the engine `main` heads carve-js `3ff1bd09`, carve-php `c3a0f703` and carve-rs `243632ea`.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9469 to CC-9471 | [#8919](https://github.com/markup-carve/carve/issues/8919) | pass | pass | differs |
+| CC-9482 to CC-9484 | [#8919](https://github.com/markup-carve/carve/issues/8919), second part | pass | differs | differs |
+
+## Engine gaps for a text or a lone CR beside another loss
+
+Measured on the engine `main` heads carve-js `3ff1bd09`, carve-php `c3a0f703` and carve-rs `243632ea`. In CC-9473 carve-php writes `\<\=\==>` for `\<\=\=\=\>`. The text reads back and the report is the stated one, but `fmt` drops the CR of the source, so the replay does not accept the other backslashes (C2-W-166). In CC-9479 carve-php also reports the heading, which reads back (C2-W-124).
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9473 | [#8916](https://github.com/markup-carve/carve/issues/8916) | pass | differs | pass |
+| CC-9479 | [#8916](https://github.com/markup-carve/carve/issues/8916) | pass | differs | pass |
+
+## Engine gaps for links, breaks and attributes beside another loss
+
+Measured on the engine `main` heads carve-js `4ce6e23b`, carve-php `f986984e` and carve-rs `ff376f9f`. In CC-9502 carve-php and carve-rs leave a blank line in front of the text. In CC-9503 carve-rs also loses the attributes of the paragraph through it. In CC-9515 carve-rs reports three cells that read back, and has no report for the lost cell `w` (C2-W-124).
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9495 to CC-9498, CC-9500 | [#8945](https://github.com/markup-carve/carve/issues/8945), [#8940](https://github.com/markup-carve/carve/issues/8940), [#8941](https://github.com/markup-carve/carve/issues/8941) | pass | differs | differs |
+| CC-9499 | [#8941](https://github.com/markup-carve/carve/issues/8941) | pass | pass | differs |
+| CC-9502 | [#8736](https://github.com/markup-carve/carve/issues/8736#issuecomment-8139832703) | pass | differs | differs |
+| CC-9503 | [#8736](https://github.com/markup-carve/carve/issues/8736#issuecomment-8139832703) | pass | pass | differs |
+| CC-9515 | [#8905](https://github.com/markup-carve/carve/issues/8905), second part | pass | pass | differs |
+| CC-9520 to CC-9524 | [carve-php#7990](https://github.com/markup-carve/carve-php/issues/7990) | pass | differs | pass |
+
+## Engine gaps for equal links and a link in an extension beside another loss
+
+Measured on the engine `main` heads carve-js `3149790b`, carve-php `1f7f285c` and carve-rs `eec453cb`. In CC-9518 carve-php and carve-rs leave out the backslash in front of `[a]`, so `[a][OK]` reads as one reference and the first link is lost; carve-php reports that loss, carve-rs does not. In CC-9519 carve-rs loses the link the same way, with no report.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9516, CC-9517 | [#8945](https://github.com/markup-carve/carve/issues/8945) | pass | pass | pass |
+| CC-9518 | [#8945](https://github.com/markup-carve/carve/issues/8945) | pass | differs | differs |
+| CC-9519 | [#8945](https://github.com/markup-carve/carve/issues/8945) | pass | pass | differs |
+
+## Engine gaps for an extension with a source beside another loss
+
+Measured on the engine `main` heads carve-js `3149790b`, carve-php `1f7f285c` and carve-rs `eec453cb`. In CC-9525 carve-js also reports two extensions that read back (C2-W-124). In CC-9527 a backslash goes into the source of the extension, and the text behind it reads back as a link.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9525 | [carve-js#6847](https://github.com/markup-carve/carve-js/issues/6847#issuecomment-8142616025) | differs | pass | pass |
+| CC-9527 | [#8952](https://github.com/markup-carve/carve/issues/8952) | differs | pass | differs |
+
+## Engine gaps for a soft break, a reference and a citation beside another loss
+
+Measured on the engine `main` heads carve-js `c4d67106`, carve-php `dc50f526` and carve-rs `246862b8`. In CC-9528 and CC-9529 carve-rs also reports a text that reads back (C2-W-124). In CC-9530 carve-php writes `[text][nope]` without a backslash, so the text reads back as a link node. In CC-9531 carve-js also reports the link and the citation in the group, and carve-rs reports that citation instead of the group.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9528, CC-9529 | [carve-rs#6263](https://github.com/markup-carve/carve-rs/issues/6263#issuecomment-8144561198) | pass | pass | differs |
+| CC-9530 | [carve-php#7806](https://github.com/markup-carve/carve-php/issues/7806#issuecomment-8154524659) | pass | differs | pass |
+| CC-9531 | [#8736](https://github.com/markup-carve/carve/issues/8736#issuecomment-8154525578) | differs | pass | differs |
+
+## Engine gaps for a link behind a copied citation
+
+Measured on the engine `main` heads carve-js `fa810bdb`, carve-php `699cca30` and carve-rs `8d5bc0df`. carve-rs writes no backslash in front of the citation, so the link behind it reads back as text. In CC-9534 it does not report that loss, in CC-9535 it reports the link.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9534, CC-9535 | [#8957](https://github.com/markup-carve/carve/issues/8957) | pass | pass | differs |
+
+## Engine gaps for a text or an arrow beside a loss
+
+Measured on the engine `main` heads carve-js `e0d81d11`, carve-php `32f50529` and carve-rs `ed56bb23`. In CC-9537 carve-rs writes `\<\===>`, so the text reads back as an arrow without a report. In CC-9538 carve-php writes `!====>`, so the arrow is lost without a report. In CC-9536 carve-rs writes `\<\=\==>`, which reads back as the same text (C2-W-166).
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9536 | [#8967](https://github.com/markup-carve/carve/issues/8967) | pass | pass | pass |
+| CC-9537 | [#8967](https://github.com/markup-carve/carve/issues/8967) | pass | pass | differs |
+| CC-9538 | [#8967](https://github.com/markup-carve/carve/issues/8967) | pass | differs | pass |
+
+## Engine gaps for a ruby without pairs beside a lone CR
+
+Measured on the same heads.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9541 to CC-9544 | [#8959](https://github.com/markup-carve/carve/issues/8959) | pass | pass | pass |
+
+## Engine gaps for a lost mention near a split text
+
+Measured on the same heads. carve-rs writes the expected source and leaves the lost mention out of its report. In CC-9545 it also leaves out the value of the split strong, and in CC-9547 it reports the text at its node and not at its `value`. In CC-9545 carve-php writes a backslash in front of the first asterisk, which reads back as text without one (C2-W-166).
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9545 | [#8966](https://github.com/markup-carve/carve/issues/8966), [carve-php#7806](https://github.com/markup-carve/carve-php/issues/7806#issuecomment-8170937294) | pass | differs | differs |
+| CC-9546 to CC-9549 | [#8966](https://github.com/markup-carve/carve/issues/8966) | pass | pass | differs |
+
+## Engine gaps for losses in a caption below a section
+
+Measured on the engine `main` heads carve-js `396e8f24`, carve-php `7e0696a3` and carve-rs `c48d0367`. carve-rs writes the expected source and leaves the lost id and the last soft break out of its report.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9550 | [#8971](https://github.com/markup-carve/carve/issues/8971) | pass | pass | differs |
+
+Measured on the engine `main` heads carve-js `796363b7`, carve-php `54989b4c` and carve-rs `d6b09bd4`. All three write the expected source of CC-9551. carve-php leaves the last soft break out of its report, carve-rs that break and the caption. In CC-9560 carve-js writes the line `=` for the heading, and carve-php also reports the table, which reads back (C2-W-124).
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9551 | [#8971](https://github.com/markup-carve/carve/issues/8971) | pass | differs | differs |
+| CC-9560 | [carve-js#6847](https://github.com/markup-carve/carve-js/issues/6847#issuecomment-8165846788), [carve-php#7806](https://github.com/markup-carve/carve-php/issues/7806#issuecomment-8183588435) | differs | differs | pass |
+
+## Engine gaps for a text that spells an extension or a comment beside a split text
+
+Measured on the same heads. In CC-9557 to CC-9559 carve-js writes no backslash in front of the comment that the text spells, so it reads back as a comment.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9556 | [#8969](https://github.com/markup-carve/carve/issues/8969) | pass | pass | pass |
+| CC-9557 to CC-9559 | [#8970](https://github.com/markup-carve/carve/issues/8970) | differs | pass | pass |
+
+## Engine gaps for the Markdown table separator row
+
+The ruling on #8881 adds the lint rule `markdown-table-separator-row`, on by default, and leaves `deprecated-separator-row` the rows in which at least one cell has fewer than three hyphens. Measured on the engine `main` heads carve-js `796363b`, carve-php `54989b4` and carve-rs `d6b09bd`. No engine has the new rule yet. The data row of `deprecated-separator-row` also follows its catalog row now in CC-9569 (a row below a head), CC-9571 and CC-9581 (a first row of hyphens with a row attribute), CC-9574 (a colon between hyphens) and CC-9579 (a no-break space), which the engines still report, and in CC-9575 and CC-9580 (a row attribute, and a comment line between the two rows). CC-9582, CC-9583, CC-9585 and CC-9587 (a continuation row between the two rows) and CC-9586 (a comment cell) are measured on the baseline heads carve-js `6395cb41`, carve-php `3adda712` and carve-rs `9c4e1f1e`, as is CC-9584.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-717, CC-9561, CC-9562, CC-9563, CC-9564, CC-9565, CC-9569, CC-9571, CC-9574, CC-9575, CC-9576, CC-9577, CC-9579 to CC-9583, CC-9585 to CC-9587 | [#8881](https://github.com/markup-carve/carve/issues/8881) | differs | differs | differs |
+| CC-1818, CC-1819, CC-9566, CC-9567, CC-9568, CC-9570, CC-9572, CC-9573, CC-9578, CC-9584 | [#8881](https://github.com/markup-carve/carve/issues/8881) | pass | pass | pass |
+
+## Engine gaps for a lost break, a lost mention and five fixed finds
+
+Measured on the engine `main` heads carve-js `437034d1`, carve-php `7f5ecd18` and carve-rs `65e2113d`. All three write the expected source of CC-9539. carve-php reports the `value` of the empty text and not the text, and carve-rs the first two paragraphs and not their breaks, without a report for the empty text (C2-W-124). In CC-9592 carve-rs has no report for the lost mention (C2-W-117).
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9539 | [#8736](https://github.com/markup-carve/carve/issues/8736#issuecomment-8178779049) | pass | differs | differs |
+| CC-9588 | [#8907](https://github.com/markup-carve/carve/issues/8907) | pass | pass | pass |
+| CC-9589 | [#8977](https://github.com/markup-carve/carve/issues/8977) | pass | pass | pass |
+| CC-9590 | [#8979](https://github.com/markup-carve/carve/issues/8979) | pass | pass | pass |
+| CC-9591 | [#8963](https://github.com/markup-carve/carve/issues/8963) | pass | pass | pass |
+| CC-9592 | [#8974](https://github.com/markup-carve/carve/issues/8974) | pass | pass | differs |
+| CC-9593 | [#8980](https://github.com/markup-carve/carve/issues/8980) | pass | pass | pass |
+
+## Engine gaps for a plus list with uneven markers
+
+Measured on the engine `main` heads carve-js `b4e680af`, carve-php `02449954` and carve-rs `5a295cee`, which hold the fix. On the older readiness baseline heads, carve-js `6395cb41` fixes no mark in either case, and carve-php `3adda712` and carve-rs `9c4e1f1e` pass both.
+
+| Cases | Ticket | carve-js | carve-php | carve-rs |
+|---|---|---|---|---|
+| CC-9594, CC-9595 | [#8985](https://github.com/markup-carve/carve/issues/8985) | pass | pass | pass |
