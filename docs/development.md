@@ -5,7 +5,7 @@ normal installation, see [Connect Carve to your writing tool](client-setup.md).
 
 ## Run from source
 
-Node.js 20 or newer is required.
+Node.js 20.19 or newer is required.
 
 ```sh
 npm install
@@ -199,7 +199,9 @@ the URL policy blanks dangerous schemes unless a caller explicitly disables it.
 `carve_upgrade` calls the engine's 0.1-to-0.2 upgrade tool in process
 (`upgrade` from `@markup-carve/carve/upgrade`, no `carve` subprocess) and
 returns its records; the vendored upgrade map is served as
-`carve://upgrade-map`.
+`carve://upgrade-map`. The native Rust server has no upgrader of its own and runs
+`carve upgrade` of the JavaScript CLI (`npm install -g @markup-carve/carve`),
+which must come before any other `carve` command on `PATH`.
 
 Inputs are limited to 1 MB. Tools that run the Carve writer (`carve_format`,
 `carve_apply_ast_patch`, `carve_apply_reversible_ast_patch`, `carve_plan_ast_edit`, the workspace formatting

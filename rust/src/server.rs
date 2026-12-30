@@ -1570,37 +1570,6 @@ enum RenderPreset {
     StaticHtml,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum AsciiMode {
-    Off,
-    Fold,
-    Strict,
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
-enum TypographyMode {
-    Glyph,
-    Source,
-}
-
-/// carve-js's `SmartTypographyOption`: a mode, a boolean, or per-family switches.
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
-enum TypographySetting {
-    Mode(TypographyMode),
-    Enabled(bool),
-    Families(TypographyFamilies),
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct TypographyFamilies {
-    #[serde(default = "default_true")]
-    quotes: bool,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 enum ExtensionName {

@@ -6,7 +6,11 @@ import { prepareWorkspace } from './workspace.js';
 import { reviewWorkspace } from './project.js';
 
 const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
+const USAGE = 'Usage: carve-mcp-review --root DIR [--strict] [--limit N] [--max-depth N] [--exclude PATH]\n';
 const args = process.argv.slice(2);
+const lone = args.length === 1 ? args[0] : undefined;
+if (lone === '-h' || lone === '--help') { process.stdout.write(USAGE); process.exit(0); }
+if (lone === '-V' || lone === '--version') { process.stdout.write(`carve-mcp-review ${version}\n`); process.exit(0); }
 let root: string | undefined;
 let strict = false;
 let limit: number | undefined;
@@ -30,7 +34,7 @@ for (let index = 0; index < args.length; index++) {
 }
 if (!root || !validArgs || (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 2_000))
   || (maxDepth !== undefined && (!Number.isInteger(maxDepth) || maxDepth < 0 || maxDepth > 25))) {
-  process.stderr.write('Usage: carve-mcp-review --root DIR [--strict] [--limit N] [--max-depth N] [--exclude PATH]\n');
+  process.stderr.write(USAGE);
   process.exitCode = 2;
 } else {
   try {

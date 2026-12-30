@@ -1,6 +1,7 @@
 name: EOL runtimes
 
-# Node versions past end of life that package.json still declares (engines).
+# Node versions past end of life that package.json still declares (engines),
+# at the lowest declared release.
 # They stay tested here, daily, instead of on every PR. Same steps as the
 # test job in ci.yml.
 on:
@@ -16,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version: [20]
+        node-version: ['20.19.0']
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

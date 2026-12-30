@@ -21,8 +21,8 @@ jobs:
   test:
     strategy:
       matrix:
-        # Node 20 is past end of life but still declared (engines); it runs
-        # daily in eol-runtimes.yml instead of on every PR.
+        # Node 20 is past end of life but still declared (engines, from
+        # 20.19); it runs daily in eol-runtimes.yml instead of on every PR.
         node-version: [22, 24]
     runs-on: ubuntu-latest
     timeout-minutes: 20

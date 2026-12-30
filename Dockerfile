@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json tsconfig.json tsconfig.build.json ./
 COPY src ./src
 COPY resources ./resources
-# The 0.2 engine is pinned to a git commit until it is released.
+# main may pin the engine to a git commit between releases.
 RUN apk add --no-cache git
 RUN npm ci && npm run build && npm prune --omit=dev
 
