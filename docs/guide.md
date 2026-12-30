@@ -6,8 +6,7 @@ Give MCP-compatible assistants the same Carve parser, linter, formatter, and
 renderers used by the JavaScript implementation. Filesystem access is absent by
 default and can be enabled for explicitly configured document roots.
 
-The `main` branch runs the Carve 0.2 engine (`@markup-carve/carve` from carve-js
-`main`). Run `carve_upgrade` on Carve 0.1 source before editing it as 0.2.
+The server runs the published Carve 0.2 engine (`@markup-carve/carve`). Run `carve_upgrade` on Carve 0.1 source before editing it as 0.2.
 
 ## Tools
 
@@ -121,7 +120,7 @@ namespace and are returned with their explanations directly by `carve_lint`.
 
 ## Get started
 
-Node.js 20 or newer is required.
+Node.js 20.19 or newer is required.
 
 ```sh
 npx -y @markup-carve/carve-mcp

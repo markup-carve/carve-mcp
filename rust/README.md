@@ -20,9 +20,10 @@ the TypeScript server:
   `carve_prepare_workspace_edits`, `carve_write_file`, `carve_reviewed_edit`,
   `carve_undo_reviewed_edit`
 
-Carve 0.2's Rust API does not provide BBCode import. The Rust migrate tool
-reports that limitation under C2-T-003. The upgrade tool uses the installed
-Carve CLI because the 0.2 library does not expose the 0.1 source upgrader.
+`carve_upgrade` runs `carve upgrade` of the JavaScript CLI, because the Rust
+library has no 0.1 source upgrader. Install it with
+`npm install -g @markup-carve/carve` and put it first on `PATH`; the `carve`
+command of carve-rs has no `upgrade`.
 
 With one or more `--root` arguments it also provides guarded file discovery,
 workspace review, reads, single-file and batch edit previews, and unified
