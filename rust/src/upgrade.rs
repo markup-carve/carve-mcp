@@ -16,8 +16,16 @@ struct UpgradeCli {
 
 struct CliOutput {
     status: i32,
+    source_read: bool,
     stdout: String,
     stderr: String,
+}
+
+impl CliOutput {
+    /// Exit 1 reports records that need a person; every other failure has no usable result.
+    fn is_result(&self) -> bool {
+        self.source_read && matches!(self.status, 0 | 1)
+    }
 }
 
 impl UpgradeCli {
@@ -66,11 +74,11 @@ impl UpgradeCli {
             .ok_or("Upgrade CLI has no standard input")?
             .write_all(source.as_bytes());
         // A CLI that refuses its arguments exits without reading; its message says why.
-        if let Err(error) = written
-            && error.kind() != ErrorKind::BrokenPipe
-        {
-            return Err(error.to_string());
-        }
+        let source_read = match written {
+            Ok(()) => true,
+            Err(error) if error.kind() == ErrorKind::BrokenPipe => false,
+            Err(error) => return Err(error.to_string()),
+        };
         let output = child
             .wait_with_output()
             .map_err(|error| error.to_string())?;
@@ -79,6 +87,7 @@ impl UpgradeCli {
         }
         Ok(CliOutput {
             status: output.status.code().unwrap_or(-1),
+            source_read,
             stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         })
@@ -97,18 +106,22 @@ impl UpgradeCli {
     fn upgrade(&self, source: &str) -> Result<Value, String> {
         let rewritten = self.run(source, false)?;
         let report = self.run(source, true)?;
-        if rewritten.status == 2 || report.status == 2 {
+        if !rewritten.is_result() || !report.is_result() {
             if let Some(engine) = self.other_engine() {
                 return Err(format!(
                     "The carve command on PATH is {engine}, which has no upgrade command. {INSTALL_HINT}"
                 ));
             }
-            let stderr = if rewritten.stderr.is_empty() {
-                &report.stderr
+            let failed = if rewritten.is_result() {
+                &report
             } else {
-                &rewritten.stderr
+                &rewritten
             };
-            return Err(format!("carve upgrade failed: {}", stderr.trim()));
+            let reason = match failed.stderr.trim() {
+                "" => format!("the command ended with status {}.", failed.status),
+                stderr => stderr.to_owned(),
+            };
+            return Err(format!("carve upgrade failed: {reason}"));
         }
         read_report(&report.stdout, &rewritten.stdout)
     }
@@ -179,6 +192,24 @@ mod tests {
             cli.upgrade("a\n").unwrap_err(),
             "carve upgrade failed: too deep"
         );
+    }
+
+    #[test]
+    fn a_rewrite_that_stops_early_is_no_result() {
+        for stop in ["exit 3", "exit 0"] {
+            let cli = cli(
+                &stop.replace(' ', "-"),
+                &format!(
+                    "case \"$*\" in\n\
+                     --version) echo 'carve-js 0.2.3';;\n\
+                     *--json*) cat >/dev/null; echo '{{\"files\":[{{\"check\":\"pass\"}}]}}';;\n\
+                     *) {stop};;\n\
+                     esac\n"
+                ),
+            );
+            let error = cli.upgrade(&"a".repeat(900_000)).unwrap_err();
+            assert!(error.starts_with("carve upgrade failed: "), "{error}");
+        }
     }
 
     #[test]
