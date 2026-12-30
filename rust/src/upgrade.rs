@@ -145,13 +145,22 @@ impl UpgradeCli {
     /// Whether `upgrade --write` takes the result. The JSON report does not say it for an
     /// explained difference: the CLI also explains previews that it never writes.
     fn writes(&self, source: &str, value: &str) -> Result<bool, String> {
-        let failed = |error| format!("carve upgrade could not be checked: {error}");
+        let failed = |error: std::io::Error| format!("carve upgrade could not be checked: {error}");
         let copy = PrivateCopy::create(source).map_err(failed)?;
-        self.command()
+        let output = self
+            .command()
             .args(["upgrade", "--json", "--write"])
             .arg(copy.path())
             .output()
             .map_err(failed)?;
+        if !matches!(output.status.code(), Some(0 | 1)) {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "carve upgrade could not be checked ({}): {}",
+                output.status,
+                stderr.trim()
+            ));
+        }
         let written = fs::read(copy.path()).map_err(failed)?;
         Ok(written == value.as_bytes())
     }
@@ -308,6 +317,20 @@ mod tests {
             assert_eq!(result["writable"], json!(writable));
             assert_eq!(result["value"], json!("new\n"));
         }
+    }
+
+    #[test]
+    fn a_failed_check_is_no_answer() {
+        let cli = cli(
+            "failed-check",
+            "case \"$*\" in\n\
+             *--write*) echo 'disk full' >&2; exit 2;;\n\
+             *--json*) cat >/dev/null; echo '{\"files\":[{\"check\":\"explained\"}]}';;\n\
+             *) cat >/dev/null; echo new;;\n\
+             esac\nexit 1\n",
+        );
+        let error = cli.upgrade("old\n").unwrap_err();
+        assert!(error.ends_with("disk full"), "{error}");
     }
 
     #[test]
