@@ -380,7 +380,7 @@ Carve has three comment forms. The block form `%%%` is defined in the block chap
 
 **C2-I-023** `%%` at the start of a line of the content or after whitespace starts a line comment. It runs to the end of that line and renders nothing, and the spaces before it are dropped with it. Elsewhere `%%` is text, also directly after the opener of a bracket or a braced form: the start of their content is neither a line start nor whitespace.
 
-**C2-I-024** A line comment takes the rest of its line, every closer on it included. A form that is open at the comment stays open: a matching closer on a later line of the same paragraph closes it, and an opener that never closes is text.
+**C2-I-024** A line comment takes the rest of its line, every closer on it included. A form that is open at the comment stays open: a matching closer on a later line of the same paragraph closes it, and an opener that never closes is text. C2-I-074 states which `%%` behind an image opener is a comment and which is alt text.
 
 Example 128 (unverified)
 
@@ -400,7 +400,7 @@ Inside an atom that started earlier on the line, `%%` is content (C2-I-005): in 
 
 **C2-I-025** `{%` opens a braced comment that closes at the first `%}` in the content. It may cross line breaks, it does not nest, and it renders nothing.
 
-**Exception C2-I-026** A braced comment counts as nothing for its neighbors: the characters on its two sides are tested as if they were glued, for delimiter conditions (C2-I-047), for the sigil boundary (C2-I-090) and for typography. For delimiter conditions this is carried over from 0.1; 0.1 read a braced comment as a boundary before a sigil and before a single quote, so `a{%%}#tag` gave a tag and `a {%%}'word` an apostrophe (U-363, U-364).
+**Exception C2-I-026** A braced comment counts as nothing for its neighbors: the characters on its two sides are tested as if they were glued, for delimiter conditions (C2-I-047), for the sigil boundary (C2-I-090) and for typography. The test of C2-I-050 for a bare delimiter reads the character behind the comment too, so `*x*{%%}` before a combining mark is text. For delimiter conditions this is carried over from 0.1; 0.1 read a braced comment as a boundary before a sigil and before a single quote, so `a{%%}#tag` gave a tag and `a {%%}'word` an apostrophe (U-363, U-364).
 
 Example 16 (generated)
 
@@ -1219,7 +1219,9 @@ Example 60 (generated)
 
 **C2-I-073** `<`, a URL or an email address, and `>` form an autolink. A URL is a scheme (a letter, then letters, digits, `+`, `-` and `.`), a colon and one or more URL characters. An email address is a local part, an at-sign, a domain, a dot and letters. The visible text is the body as written. It is an atom. C2-I-122 to C2-I-124 state the characters.
 
-**C2-I-074** A `!` glued before a bracket pair that forms an inline link or a reference makes an image. Its alt text is the source of the bracket content, not parsed, except that a backslash before an ASCII punctuation character is removed (C2-I-010). Before any other bracket pair the `!` is text.
+**C2-I-074** A `!` glued before a bracket pair that forms an inline link or a reference makes an image. Its alt text is the source of the bracket content, not parsed, except that a backslash before an ASCII punctuation character is removed (C2-I-010). Before any other bracket pair the `!` is text. No line comment starts in alt text. Which `%%` of C2-I-023 behind an `![` stand in alt text is settled from left to right: the content is read with each of them as text. The leftmost one that stands in the alt text of no image is a line comment (C2-I-024), and the content is read again with that comment in place, until each one that is left stands in the alt text of an image. A `%%` in a reference or footnote label stands in alt text only where an image covers the whole label. One that is a comment in a label is a comment behind the opener in that label too. A settled comment stays a comment for the pairing of brackets, and an image that forms over it later has it in its alt text as source.
+
+For example, no image forms in `![a %% ]` above `![b %% ]` and `](u)` with both `%%` as text, so the first is a comment and takes the `]` on its line. The first `![` then closes at `](u)`, and the second `%%` is alt text: one image covers the three lines (CC-8806).
 
 Example 129 (unverified)
 
@@ -1364,7 +1366,7 @@ Example 108 (generated)
 
 **C2-I-081** The stored key of a full or collapsed link reference is looked up first in the link definitions, where it matches a key that is the same string. Only where no definition matches is it looked up in the headings (C2-I-084). A shortcut forms and resolves only from a definition: a heading alone never forms a shortcut reference.
 
-**C2-I-082** The attributes of a link definition merge into every reference that resolves to it: the classes of the definition and of the reference add up, the definition's first, and the reference's own id and keys win over the definition's.
+**C2-I-082** The attributes of a link definition merge into every reference that resolves to it: the classes of the definition and of the reference add up, the definition's first, and the reference's own id, language and keys win over the definition's, whether the language is written as the language part or as a `lang` key.
 
 **Exception C2-I-083** The heading lookup is for link references only: an image reference that matches no definition is unresolved.
 
@@ -2200,7 +2202,7 @@ Example 93 (generated)
 
 Smart typography reads the text that the scan left as text and never reads inside an atom. Each match is a `smart_punctuation` node that keeps the typed characters in its `source` field (C2-A-098). The node is always built. The `smartTypography` option is a render option: it selects the glyph or the typed characters when the node is written (C2-H-078), and it does not change the tree. Where a clause below says that characters become a glyph, it names the glyph of that node.
 
-**C2-I-104** A straight quote, `"` or `'`, is read from its two neighbors alone, as C2-I-117 defines them: the characters of the same text on each side of it. A mark of a delimiter, a bracket that belongs to a construct and an atom are no neighbors, and a braced comment is transparent (C2-I-026). A no-break space and a hard break are whitespace (C2-I-011, C2-I-102). A quote opens when the neighbor before it is whitespace or opening punctuation, or when it has none because the quote stands at the start of the content or directly behind an opening mark or bracket. Otherwise it closes, also directly behind a closing mark, a closing bracket or an atom. Opening punctuation is one of `(`, `[`, `{`, `=`, `:`, `“` and `‘`, or a straight quote that opens. No quote looks past its neighbors and none depends on another quote that is not its neighbor: quotes do not pair, so an opening quote without a closing quote stays an opening quote.
+**C2-I-104** A straight quote, `"` or `'`, is read from its two neighbors alone, as C2-I-117 defines them: the characters of the same text on each side of it. A mark of a delimiter, a bracket that belongs to a construct and an atom are no neighbors, and a braced comment is transparent (C2-I-026). A no-break space and a hard break are whitespace (C2-I-011, C2-I-102). A quote opens when the neighbor before it is whitespace or opening punctuation, or when it has none because the quote stands at the start of the content or directly behind an opening mark or bracket. Otherwise it closes, also directly behind a closing mark, a closing bracket or an atom. Opening punctuation is one of `(`, `[`, `{`, `=`, `:`, `“` and `‘`, or a straight quote that opens. Behind `:` or `=` the neighbor after the quote decides: the quote closes when whitespace, a hard break, the end of the content, a closing mark or a closing bracket follows it directly, or one of `.`, `,`, `;`, `:`, `!`, `?`, `)` and `]`, and otherwise it opens, also before an opening mark, an opening bracket or an atom. So the last quote of `"Note:"` closes before a space or a comma, and the first quote of `key:"value"` opens. A straight quote is not in that list: the last double quote of `'He said "Note:"'` opens. No quote looks past its neighbors and none depends on another quote that is not its neighbor: quotes do not pair, so an opening quote without a closing quote stays an opening quote.
 
 **Exception C2-I-105** A single quote before an ASCII digit closes, also where C2-I-104 would open it. A single quote between two word characters closes by C2-I-104. Both are the apostrophe, a node of the kind `apostrophe` with the glyph `’` (U+2019), which is no quote mark: a locale changes the glyphs of the quotes and not that of the apostrophe (C2-X-075). Any other single quote that closes is a closing single quote.
 

@@ -4157,6 +4157,19 @@ mod tests {
         assert!(input.strict);
     }
 
+    #[test]
+    fn imported_table_with_a_width_gap_keeps_its_id() {
+        let imported = structured(&CarveServer::new().migrate(call(json!({
+            "source": r#"<table id="t"><colgroup><col><col style="width:30%"></colgroup><tr><td>a</td><td>b</td></tr></table>"#,
+            "format": "html",
+        }))));
+        assert_eq!(imported["value"], "{#t}\n| a | b |\n");
+        assert_eq!(
+            imported["report"]["diagnostics"].as_array().unwrap().len(),
+            1
+        );
+    }
+
     fn lint_values_with(source: &str, platforms: &[LintPlatform], upgrade: bool) -> Vec<Value> {
         lint_scoped(source, platforms, None, upgrade).unwrap()
     }

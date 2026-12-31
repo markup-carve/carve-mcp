@@ -112,7 +112,9 @@ change lint-oriented `valid` or `warningCount` fields.
 `carve_parse` and `carve_lint` take `includeRootIndex`, an index into the roots configured
 with `--root`, and expansion then runs under that root through the engine's
 contained filesystem resolver with its default depth, byte, file-size and
-resolver-call budgets. Includes follow the same document policy as `carve_read_file`, on
+include budgets. One document expands at most 1,000 includes, counted over all
+files and including refused ones. Further includes stay literal and are reported
+as `include-budget`. Includes follow the same document policy as `carve_read_file`, on
 the written and the resolved path: hidden paths, `node_modules`, `vendor`,
 `target` and unknown extensions are refused, and only regular files are read,
 so a FIFO cannot block the server. A code-block include (`@code`) may name a file

@@ -4,9 +4,41 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.2.4 - 2026-12-31
+
+Edits, include reports and link checks are more exact in both MCP servers, and the native server supports citations, image fences and BBCode import.
+
+### Breaking
+
+- The npm package requires Node.js 20.19 or later. On Node.js 20.0 to 20.18, update Node.js first, or use the native binary (#184).
+- One document expands at most 1,000 includes, refused ones counted too. Further includes stay unexpanded and are reported as `include-budget`, so split a document that needs more (#185).
+
 ### Fixes
 
-- The native server's workspace review finds a Markdown link definition that a table follows in the same paragraph, accepts link labels of up to 999 characters instead of 1000 bytes, and no longer takes a non-breaking space in a label for a normal space (#180).
+- Replacing a block keeps its attribute lines, and a heading keeps its id when its text changes. Both servers refuse an edit that would realign a whole table column or remove a footnote or link definition that is still used (#178).
+- A reversible patch that could not be undone is refused, and a lint fix counts as automatic only if it removes its finding (#178).
+- The TypeScript server keeps U+FEFF in source patches, and the native server accepts block replacements beside multibyte text (#178).
+- `carve_render` with strict losses fails and lists the losses when content was lost. Loss totals count every loss, also when fewer are listed (#178).
+- The workspace review decodes percent escapes in links, ignores their query, and no longer reports a file outside the scan limit as missing. The reference graph resolves explicit block ids and lists abbreviation uses (#178).
+- Reviewed edits and strict reviews resolve includes and name the included file that has the problem. Dependency paths are relative to the root, and a refused include gets the same answer whether or not the file exists (#178).
+- The native server refuses invalid bounds and unknown properties, and gives a reason for each tool failure (#178).
+- The native server reads each included file once per call and keeps at most 32 MiB of included text. Further files are refused with `include-budget` (#178).
+- The native server checks reference links in Markdown files and reads their definitions as CommonMark does: also before a table in the same paragraph, with labels of up to 999 characters, and without taking a non-breaking space for a normal one (#181, #182, #183).
+- The TypeScript server uses the first of two Markdown link definitions with the same label (#181).
+- The native server keeps file names apart that differ only in bytes that are not UTF-8, and rendering several includes of an oversized file no longer slows down (#181).
+- `carve_upgrade` in the native server says that it needs the JavaScript CLI when `PATH` has the `carve` command of another engine, or none. It reports `writable: false` where that CLI refuses to write, and an error when the CLI stops early (#184).
+- The TypeScript server exits on SIGTERM and SIGINT while a client keeps its pipe open (#178).
+- `carve-mcp --help` and `carve-mcp --version` print their text instead of an unknown-argument error (#177). `carve-mcp-review` answers both as well (#184).
+- The container and lockfile use hono 4.13.28, which fixes [GHSA-fchq-xxfc-3c5m](https://github.com/advisories/GHSA-fchq-xxfc-3c5m) (#184).
+- The npm package uses parse5 8.1.1, which fixes [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84) (#185).
+
+### Improvements
+
+- Both servers use the published carve-js and carve-rs 0.2.5 engines and serve the 0.2.4 specification, rule index and upgrade map (#185).
+- `carve_lint` reports the separator row of a pasted Markdown table with the new default rule `markdown-table-separator-row` (#185).
+- The native server applies `headingShift` and `profile`, supports citations and image fences, imports BBCode, and accepts `strict: true` in `carve_review_workspace` (#178).
+
+**Full Changelog**: https://github.com/markup-carve/carve-mcp/compare/0.2.3...0.2.4
 
 ## 0.2.3 - 2026-12-19
 

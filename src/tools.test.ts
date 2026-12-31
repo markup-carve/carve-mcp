@@ -300,6 +300,12 @@ describe('Carve operations', () => {
     const patch = createReversibleStructuredAstPatch(first, parse('[y]{type=widget pos=1}'));
     expect(() => applyReversibleStructuredAstPatch('[x]{type=widget pos=2}', patch)).toThrow(/precondition/);
   });
+  it('keeps the id of an imported table with a width gap', () => {
+    const table = '<table id="t"><colgroup><col><col style="width:30%"></colgroup><tr><td>a</td><td>b</td></tr></table>';
+    const imported = migrate(table, 'html');
+    expect(imported.value).toBe('{#t}\n| a | b |\n');
+    expect(imported.report.diagnostics.map(({ code }) => code)).toEqual(['field-unspellable']);
+  });
   // UPGRADING (migrate helpers): 0.2 imports HTML in the core entry and Markdown, GFM, Djot and BBCode
   // through `@markup-carve/carve/import`; the report is schema 3 and the writer spells strong with one `*` pair.
   it('imports each 0.2 input format', () => {
