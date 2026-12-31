@@ -34,7 +34,7 @@ Edits, include reports and link checks are more exact in both MCP servers, and t
 
 ### Improvements
 
-- Both servers use the published carve-js and carve-rs 0.2.4 engines and serve the 0.2.4 specification, rule index and upgrade map (#185).
+- Both servers use the published carve-js and carve-rs 0.2.5 engines and serve the 0.2.4 specification, rule index and upgrade map (#185).
 - `carve_lint` reports the separator row of a pasted Markdown table with the new default rule `markdown-table-separator-row` (#185).
 - The native server applies `headingShift` and `profile`, supports citations and image fences, imports BBCode, and accepts `strict: true` in `carve_review_workspace` (#178).
 
