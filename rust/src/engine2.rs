@@ -643,18 +643,25 @@ fn dependencies(tree: &api::Tree, scope: &IncludeScope) -> Vec<Value> {
 }
 
 pub(crate) fn call(request: Value) -> Result<Value, String> {
+    call_or_error(&request)?.map_err(|error| error_message(&error))
+}
+
+fn error_message(error: &Value) -> String {
+    let message = error["message"].as_str();
+    message.unwrap_or("Carve 0.2 call failed").to_string()
+}
+
+/// The reply of an engine call, or the engine's own error object.
+fn call_or_error(request: &Value) -> Result<Result<Value, Value>, String> {
     let response_text = api::json::call(&request.to_string());
     let mut decoder = serde_json::Deserializer::from_str(&response_text);
     decoder.disable_recursion_limit();
-    let response: Value = Value::deserialize(&mut decoder)
+    let mut response: Value = Value::deserialize(&mut decoder)
         .map_err(|error| format!("Carve 0.2 response was invalid: {error}"))?;
-    match response.get("ok") {
-        Some(value) => Ok(value.clone()),
-        None => Err(response["error"]["message"]
-            .as_str()
-            .unwrap_or("Carve 0.2 call failed")
-            .to_string()),
-    }
+    Ok(match response.get_mut("ok") {
+        Some(value) => Ok(value.take()),
+        None => Err(response["error"].take()),
+    })
 }
 
 pub(crate) fn parse(source: &str, positions: bool) -> Result<Value, String> {
@@ -672,9 +679,8 @@ const MAX_NAMED_WRITE_LOSSES: usize = 3;
 
 /// Writes a tree as Carve source, and names the first losses where the source cannot hold all of it.
 pub(crate) fn write_source(tree: &Value) -> Result<String, String> {
-    let written =
-        |name: &str| call(json!({"call":name, "tree":tree, "target":"carve", "options":{}}));
-    let refused = match written("write") {
+    let request = json!({"call":"write", "tree":tree, "target":"carve", "options":{}});
+    let refused = match call_or_error(&request)? {
         Ok(mut reply) => {
             return match reply["output"].take() {
                 Value::String(source) => Ok(source),
@@ -683,7 +689,7 @@ pub(crate) fn write_source(tree: &Value) -> Result<String, String> {
         }
         Err(error) => error,
     };
-    let losses: Vec<String> = written("writeWithDiagnostics")?["diagnostics"]
+    let losses: Vec<String> = refused["diagnostics"]
         .as_array()
         .into_iter()
         .flatten()
@@ -695,7 +701,7 @@ pub(crate) fn write_source(tree: &Value) -> Result<String, String> {
         })
         .collect();
     if losses.is_empty() {
-        return Err(refused);
+        return Err(error_message(&refused));
     }
     let more = losses.len().saturating_sub(MAX_NAMED_WRITE_LOSSES);
     let mut named = losses[..losses.len() - more].join(", ");
