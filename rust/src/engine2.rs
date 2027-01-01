@@ -667,9 +667,44 @@ pub(crate) fn format(source: &str, align_tables: bool) -> Result<Value, String> 
         "options":{"alignTables":align_tables}}))
 }
 
-pub(crate) fn write(tree: Value, target: &str, options: Value) -> Result<Value, String> {
-    call(json!({"call":"writeWithDiagnostics", "tree":tree,
-        "target":target, "options":options}))
+/// Losses one refused write names; the TypeScript server uses the same number.
+const MAX_NAMED_WRITE_LOSSES: usize = 3;
+
+/// Writes a tree as Carve source, and names the first losses where the source cannot hold all of it.
+pub(crate) fn write_source(tree: &Value) -> Result<String, String> {
+    let written =
+        |name: &str| call(json!({"call":name, "tree":tree, "target":"carve", "options":{}}));
+    let refused = match written("write") {
+        Ok(mut reply) => {
+            return match reply["output"].take() {
+                Value::String(source) => Ok(source),
+                _ => Err("Carve writer returned no source".into()),
+            };
+        }
+        Err(error) => error,
+    };
+    let losses: Vec<String> = written("writeWithDiagnostics")?["diagnostics"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["channel"] == "render-loss")
+        .map(|entry| {
+            let path = entry["path"].as_str().filter(|path| !path.is_empty());
+            let code = entry["code"].as_str().unwrap_or_default();
+            format!("{code} at {}", path.unwrap_or("/"))
+        })
+        .collect();
+    if losses.is_empty() {
+        return Err(refused);
+    }
+    let more = losses.len().saturating_sub(MAX_NAMED_WRITE_LOSSES);
+    let mut named = losses[..losses.len() - more].join(", ");
+    if more > 0 {
+        named.push_str(&format!(", {more} more"));
+    }
+    Err(format!(
+        "Carve source cannot hold this document without a loss: {named}."
+    ))
 }
 
 pub(crate) fn render_source(source: &str, target: &str) -> Result<Value, ToolFailure> {
@@ -1126,12 +1161,8 @@ pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, St
     let mut patched = crate::ast_patch2::apply(ast, operations)?;
     validated_tree(&patched, "Patched AST")?;
     let ids = identity_paths(&patched);
-    let written = call(json!({"call":"writeWithDiagnostics", "tree":&patched,
-        "target":"carve", "options":{}}))?;
-    let source = written["output"]
-        .as_str()
-        .ok_or("Carve writer returned no source")?;
-    let mut reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
+    let source = write_source(&patched)?;
+    let mut reparsed = crate::ast_patch2::without_positions(&parse(&source, false)?);
     let changed = !ids.is_empty()
         && (!crate::ast_patch2::same_ast_except_ids(&patched, &reparsed)
             || ids.iter().any(

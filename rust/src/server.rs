@@ -510,11 +510,7 @@ fn write_keeping_ids(
                 "Edited AST is {bytes} bytes; the limit is {MAX_SOURCE_BYTES} bytes."
             ));
         }
-        let written = crate::engine2::write(tree, "carve", json!({}))?;
-        let source = written["output"]
-            .as_str()
-            .ok_or("Carve writer returned no source")?
-            .to_owned();
+        let source = crate::engine2::write_source(&tree)?;
         let parsed = crate::engine2::parse(&source, false)?;
         let lost: Vec<_> = {
             let places: Vec<_> = headings(after).collect();
