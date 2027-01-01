@@ -643,18 +643,25 @@ fn dependencies(tree: &api::Tree, scope: &IncludeScope) -> Vec<Value> {
 }
 
 pub(crate) fn call(request: Value) -> Result<Value, String> {
+    call_or_error(&request)?.map_err(|error| error_message(&error))
+}
+
+fn error_message(error: &Value) -> String {
+    let message = error["message"].as_str();
+    message.unwrap_or("Carve 0.2 call failed").to_string()
+}
+
+/// The reply of an engine call, or the engine's own error object.
+fn call_or_error(request: &Value) -> Result<Result<Value, Value>, String> {
     let response_text = api::json::call(&request.to_string());
     let mut decoder = serde_json::Deserializer::from_str(&response_text);
     decoder.disable_recursion_limit();
-    let response: Value = Value::deserialize(&mut decoder)
+    let mut response: Value = Value::deserialize(&mut decoder)
         .map_err(|error| format!("Carve 0.2 response was invalid: {error}"))?;
-    match response.get("ok") {
-        Some(value) => Ok(value.clone()),
-        None => Err(response["error"]["message"]
-            .as_str()
-            .unwrap_or("Carve 0.2 call failed")
-            .to_string()),
-    }
+    Ok(match response.get_mut("ok") {
+        Some(value) => Ok(value.take()),
+        None => Err(response["error"].take()),
+    })
 }
 
 pub(crate) fn parse(source: &str, positions: bool) -> Result<Value, String> {
@@ -667,9 +674,43 @@ pub(crate) fn format(source: &str, align_tables: bool) -> Result<Value, String> 
         "options":{"alignTables":align_tables}}))
 }
 
-pub(crate) fn write(tree: Value, target: &str, options: Value) -> Result<Value, String> {
-    call(json!({"call":"writeWithDiagnostics", "tree":tree,
-        "target":target, "options":options}))
+/// Losses one refused write names; the TypeScript server uses the same number.
+const MAX_NAMED_WRITE_LOSSES: usize = 3;
+
+/// Writes a tree as Carve source, and names the first losses where the source cannot hold all of it.
+pub(crate) fn write_source(tree: &Value) -> Result<String, String> {
+    let request = json!({"call":"write", "tree":tree, "target":"carve", "options":{}});
+    let refused = match call_or_error(&request)? {
+        Ok(mut reply) => {
+            return match reply["output"].take() {
+                Value::String(source) => Ok(source),
+                _ => Err("Carve writer returned no source".into()),
+            };
+        }
+        Err(error) => error,
+    };
+    let losses: Vec<String> = refused["diagnostics"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["channel"] == "render-loss")
+        .map(|entry| {
+            let path = entry["path"].as_str().filter(|path| !path.is_empty());
+            let code = entry["code"].as_str().unwrap_or_default();
+            format!("{code} at {}", path.unwrap_or("/"))
+        })
+        .collect();
+    if losses.is_empty() {
+        return Err(error_message(&refused));
+    }
+    let more = losses.len().saturating_sub(MAX_NAMED_WRITE_LOSSES);
+    let mut named = losses[..losses.len() - more].join(", ");
+    if more > 0 {
+        named.push_str(&format!(", {more} more"));
+    }
+    Err(format!(
+        "Carve source cannot hold this document without a loss: {named}."
+    ))
 }
 
 pub(crate) fn render_source(source: &str, target: &str) -> Result<Value, ToolFailure> {
@@ -1126,12 +1167,8 @@ pub(crate) fn apply_patch(ast: &Value, operations: &[Value]) -> Result<Value, St
     let mut patched = crate::ast_patch2::apply(ast, operations)?;
     validated_tree(&patched, "Patched AST")?;
     let ids = identity_paths(&patched);
-    let written = call(json!({"call":"writeWithDiagnostics", "tree":&patched,
-        "target":"carve", "options":{}}))?;
-    let source = written["output"]
-        .as_str()
-        .ok_or("Carve writer returned no source")?;
-    let mut reparsed = crate::ast_patch2::without_positions(&parse(source, false)?);
+    let source = write_source(&patched)?;
+    let mut reparsed = crate::ast_patch2::without_positions(&parse(&source, false)?);
     let changed = !ids.is_empty()
         && (!crate::ast_patch2::same_ast_except_ids(&patched, &reparsed)
             || ids.iter().any(

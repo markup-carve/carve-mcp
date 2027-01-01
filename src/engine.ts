@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import {
   AST_VERSION,
   CarveRenderError,
+  CarveWriteError,
   createWriterRegistry,
   encodeTree,
   formatWithDiagnostics,
@@ -28,6 +29,8 @@ import { importDocument as importForeign } from '@markup-carve/carve/import';
 import { upgrade as upgradeV2, type UpgradeResult as UpgradeOutcome } from '@markup-carve/carve/upgrade';
 
 const require = createRequire(import.meta.url);
+/** Losses one refused write names; the Rust server uses the same number. */
+const MAX_NAMED_WRITE_LOSSES = 3;
 const enginePackagePath = require.resolve('@markup-carve/carve/package.json');
 const enginePackage = require(enginePackagePath) as { version: string };
 
@@ -145,8 +148,17 @@ export function assertTree(value: unknown): asserts value is DocumentNode {
   validateTree(value);
 }
 
+/** Writes a tree as Carve source, and names the first losses where the source cannot hold all of it. */
 export function writeCarve(document: DocumentNode): string {
-  return write(document);
+  try {
+    return write(document);
+  } catch (error) {
+    if (!(error instanceof CarveWriteError)) throw error;
+    const losses = error.diagnostics.filter(({ channel }) => channel === 'render-loss');
+    const named = losses.slice(0, MAX_NAMED_WRITE_LOSSES).map(({ code, path }) => `${code} at ${path || '/'}`);
+    if (losses.length > named.length) named.push(`${losses.length - named.length} more`);
+    throw new Error(`Carve source cannot hold this document without a loss: ${named.join(', ')}.`);
+  }
 }
 
 export function formatSource(source: string, alignTables: boolean) {

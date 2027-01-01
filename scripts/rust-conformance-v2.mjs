@@ -96,7 +96,20 @@ try {
     ['carve_review_workspace',{rootIndex:0,strict:true}],
     ['carve_reviewed_edit',{rootIndex:0,path:'docs/guide.crv',selector:{kind:'node-type',value:'paragraph'},text:'[Hi][ref]\n\n[ref]: gone.md'}],
   ];
+  // Source cannot hold a column without a width before one that has a width, so both tools refuse the edit.
   let failures=0;
+  for(const [attribute,field] of [['widths="20,30"','width'],['aligns="left,right"','align']]){
+    const table=`{${attribute}}\n|= A |= B |\n| 1 | 2 |\n`;
+    const ast=(await call(typescript,'carve_parse',{source:table,positions:false})).value;
+    const node=structuredClone(ast.children[0]);
+    delete node.columns[0][field];
+    const refused=[['carve_apply_ast_patch',{ast,operations:[{op:'remove',path:`/children/0/columns/0/${field}`}]}],
+      ['carve_plan_ast_edit',{source:table,selector:{kind:'node-type',value:'table'},edit:{kind:'replace-node',node}}]];
+    for(const [name,args] of refused){
+      if(!(await call(native,name,args)).isError){failures++;console.error(`${name} must refuse an edit that loses a later column's ${field}.`);}
+    }
+    cases.push(...refused);
+  }
   for(const [name,args] of cases){
     const [left,right]=await Promise.all([call(typescript,name,args),call(native,name,args)]);
     try{deepStrictEqual(right,left);}
