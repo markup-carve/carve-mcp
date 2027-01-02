@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
+    sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError},
 };
 
 /// The most included text one expansion takes (C2-N-065).
@@ -176,27 +176,75 @@ fn include_target(from: Option<&str>, path: &str) -> Option<String> {
 /// The texts that diagnostics count their ranges in: the source of the call,
 /// or an included file.
 struct Texts<'a> {
-    source: &'a str,
+    source: Positions,
     scope: Option<&'a IncludeScope>,
-    files: HashMap<String, String>,
+    files: HashMap<String, Positions>,
+}
+
+/// Byte, UTF-16 and line positions in one text, built once so that a lookup scans nothing.
+struct Positions {
+    /// The UTF-16 units and code points before each byte; `None` inside a character.
+    before: Vec<Option<(u32, u32)>>,
+    line_starts: Vec<usize>,
+    bom: bool,
+}
+
+impl Positions {
+    fn new(text: &str) -> Self {
+        let mut before = vec![None; text.len() + 1];
+        let mut line_starts = vec![0];
+        let (mut units, mut points) = (0, 0);
+        for (at, character) in text.char_indices() {
+            before[at] = Some((units, points));
+            units += character.len_utf16() as u32;
+            points += 1;
+            if character == '\n' {
+                line_starts.push(at + 1);
+            }
+        }
+        before[text.len()] = Some((units, points));
+        Self {
+            before,
+            line_starts,
+            bom: text.starts_with('\u{feff}'),
+        }
+    }
+
+    fn units(&self, byte: usize) -> u32 {
+        self.before[byte.min(self.before.len() - 1)].map_or(0, |(units, _)| units)
+    }
+
+    /// The line and code point column of a byte offset, 1 and 1 where it is no offset of the text.
+    fn line_column(&self, byte: usize) -> (usize, u32) {
+        let Some((_, points)) = self.before.get(byte).copied().flatten() else {
+            return (1, 1);
+        };
+        let line = self.line_starts.partition_point(|start| *start <= byte);
+        // C2-T-019: a leading BOM takes no column.
+        let start = match line {
+            1 if self.bom && byte > 0 => 1,
+            _ => self.before[self.line_starts[line - 1]].map_or(0, |(_, points)| points),
+        };
+        (line, points - start + 1)
+    }
 }
 
 impl<'a> Texts<'a> {
     fn new(source: &'a str, scope: Option<&'a IncludeScope>) -> Self {
         Self {
-            source,
+            source: Positions::new(source),
             scope,
             files: HashMap::new(),
         }
     }
 
-    fn get(&mut self, file: Option<&str>) -> &str {
+    fn get(&mut self, file: Option<&str>) -> &Positions {
         let (Some(file), Some(scope)) = (file, self.scope) else {
-            return self.source;
+            return &self.source;
         };
         self.files
             .entry(file.to_owned())
-            .or_insert_with(|| scope.text(file))
+            .or_insert_with(|| Positions::new(&scope.text(file)))
     }
 }
 
@@ -464,10 +512,9 @@ pub(crate) fn parse_included(
         .filter(|entry| is_include_finding(entry))
         .map(|entry| {
             let offset = entry.range.map_or(0, |range| range.start_offset);
-            let position = api::position_of(texts.get(entry.file.as_deref()), offset).ok();
+            let (line, column) = texts.get(entry.file.as_deref()).line_column(offset);
             let mut warning = json!({"rule":entry.code,"message":entry.message,
-                "line":position.as_ref().map_or(1, |p| p.line),
-                "column":position.as_ref().map_or(1, |p| p.column)});
+                "line":line,"column":column});
             if let Some(file) = &entry.file {
                 warning["file"] = json!(file);
             }
@@ -669,6 +716,61 @@ pub(crate) fn parse(source: &str, positions: bool) -> Result<Value, String> {
     Ok(reply["tree"].take())
 }
 
+fn holds_note(tree: &Value) -> bool {
+    crate::server::ast_nodes(tree).iter().any(|(_, node)| {
+        matches!(
+            node.get("type").and_then(Value::as_str),
+            Some("footnote_ref" | "inline_footnote")
+        )
+    })
+}
+
+/// Whether a Djot document may refer to a note. Carve reads Djot notes differently, so the
+/// tree only tells that a mark is no literal text, and the source that it is no inline note.
+pub(crate) fn may_refer_to_djot_note(tree: &Value, source: &str) -> bool {
+    static DEFINITION: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?m)^[ \t]*\[\^[^\]\n]*\]:(?:\s|$)")
+            .expect("the definition pattern is valid")
+    });
+    holds_note(tree) && DEFINITION.replace_all(source, "").contains("[^")
+}
+
+/// The generated ids of notes and their references, which only the renderer
+/// allocates (C2-H-202). `tree` is the JSON value of the document that
+/// `render` writes as HTML; it is rendered only where it holds a note.
+fn footnote_anchors(
+    tree: &Value,
+    render: impl FnOnce(&api::RenderOptions) -> Result<String, api::Error>,
+) -> Result<Vec<String>, String> {
+    // The renderer escapes `<` in text, so a match is an element it wrote or raw HTML of the document.
+    static ANCHOR: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r##"<li id="(fn[0-9]+(?:-[0-9]+)*)"|<a id="(fnref[0-9]+(?:-[0-9]+)*)" href="#fn[^"]*" role="doc-noteref""##,
+        )
+        .expect("the anchor pattern is valid")
+    });
+    if !holds_note(tree) {
+        return Ok(Vec::new());
+    }
+    let html = render(&api::RenderOptions::default()).map_err(|error| error.to_string())?;
+    Ok(ANCHOR
+        .captures_iter(&html)
+        .filter_map(|found| found.get(1).or_else(|| found.get(2)))
+        .map(|id| id.as_str().to_owned())
+        .collect())
+}
+
+pub(crate) fn included_footnote_anchors(
+    tree: &Value,
+    included: &Included,
+) -> Result<Vec<String>, String> {
+    footnote_anchors(tree, |options| api::render_tree(&included.tree, options))
+}
+
+pub(crate) fn source_footnote_anchors(tree: &Value, source: &str) -> Result<Vec<String>, String> {
+    footnote_anchors(tree, |options| api::render(source, options))
+}
+
 pub(crate) fn format(source: &str, align_tables: bool) -> Result<Value, String> {
     call(json!({"call":"formatWithDiagnostics", "source":source,
         "options":{"alignTables":align_tables}}))
@@ -717,14 +819,6 @@ pub(crate) fn render_source(source: &str, target: &str) -> Result<Value, ToolFai
     let (result, _) = render_document(source, target, &RenderSettings::default(), None, None)?;
     let field = if target == "html" { "html" } else { "output" };
     Ok(render_result(&result, field, LossReport::default()))
-}
-
-fn utf16_at(source: &str, byte: usize) -> usize {
-    source
-        .get(..byte.min(source.len()))
-        .unwrap_or("")
-        .encode_utf16()
-        .count()
 }
 
 // A `rules` value, read from a plain string only: serde's derived enum form
@@ -887,12 +981,10 @@ fn add_include_findings(entries: &mut Vec<api::Entry>, parsed: Vec<api::Entry>) 
     }
 }
 
-fn located(text: &str, range: Option<api::ByteRange>) -> Value {
+fn located(text: &Positions, range: Option<api::ByteRange>) -> Value {
     let (start, end) = range.map_or((0, 0), |range| (range.start_offset, range.end_offset));
-    let position = api::position_of(text, start).ok();
-    json!({"start":utf16_at(text, start),"end":utf16_at(text, end),
-        "line":position.as_ref().map_or(1, |p| p.line),
-        "column":position.as_ref().map_or(1, |p| p.column)})
+    let (line, column) = text.line_column(start);
+    json!({"start":text.units(start),"end":text.units(end),"line":line,"column":column})
 }
 
 fn lint_row(entry: &api::Entry, scope: Option<&IncludeScope>, texts: &mut Texts<'_>) -> Value {
@@ -935,6 +1027,7 @@ pub(crate) fn migration(source: &str, from: &str) -> Result<Value, String> {
         .as_array()
         .cloned()
         .unwrap_or_default();
+    let positions = Positions::new(source);
     let diagnostics: Vec<Value> = diagnostics
         .iter()
         .map(|entry| {
@@ -950,10 +1043,9 @@ pub(crate) fn migration(source: &str, from: &str) -> Result<Value, String> {
             }
             if from != "html" {
                 if let Some(start) = entry.pointer("/range/startOffset").and_then(Value::as_u64) {
-                    if let Ok(pos) = api::position_of(source, start as usize) {
-                        row["line"] = json!(pos.line);
-                        row["column"] = json!(pos.column);
-                    }
+                    let (line, column) = positions.line_column(start as usize);
+                    row["line"] = json!(line);
+                    row["column"] = json!(column);
                 }
             }
             row

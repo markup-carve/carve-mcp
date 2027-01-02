@@ -117,6 +117,49 @@ describe('workspace operations', () => {
     expect(graph.orphans).toEqual([expect.objectContaining({ kind: 'footnote', id: 'orphan' })]);
   });
 
+  it('resolves links to footnotes and their references by the rendered ids', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'carve-mcp-'));
+    // The heading takes `fn1`, so the first note is `fn1-2`; the second reference to it is `fnref1-2`.
+    await writeFile(join(root, 'book.crv'), 'Cost[^a] and[^a] more ^[inline].\n\n= fn1\n\n[^a]: Includes tax.\n\n[^unused]: Never.\n');
+    await writeFile(join(root, 'index.crv'),
+      ['fn1', 'fn1-2', 'fnref1', 'fnref1-2', 'fn2', 'fn3', 'a'].map((id) => `[x](book.crv#${id})`).join('\n'));
+    const workspace = await prepareWorkspace({ roots: [root] });
+    await writeFile(join(root, 'guide.djot'), 'Text[^a].\n\n[^a]: Note.\n');
+    await writeFile(join(root, 'guide.md'), 'Text ^[inline].\n');
+    await writeFile(join(root, 'other.crv'), '[x](guide.djot#fn1) [x](guide.djot#fnref1) [x](guide.md#fn1)\n');
+    await writeFile(join(root, 'escaped.crv'), 'Cost[^a]{id="fnrefA&B"}.\n\n[^a]: Tax.\n\n[x](escaped.crv#fnrefA%26B) [x](escaped.crv#fnrefA%26amp%3BB)\n');
+    const gone = ['escaped.crv#fnrefA%26amp%3BB', 'book.crv#fn3', 'book.crv#a'];
+    for (const strict of [false, true]) {
+      const review = await reviewWorkspace(workspace, 0, { strict });
+      expect(review.projectWarnings.filter(({ rule }) => rule === 'broken-local-anchor').map(({ target }) => target)).toEqual([...gone, 'guide.md#fn1']);
+    }
+    expect((await buildReferenceGraph(workspace, 0)).brokenReferences.map(({ id }) => id)).toEqual(gone);
+  });
+
+  it.each([
+    ['reference', 'Text[^a].\n\n[^a]: Note.\n', true],
+    ['reference after superscript', 'Area in m^2^[^a].\n\n[^a]: Units.\n', true],
+    ['reference without definition', 'Text[^a].\n', true],
+    ['reference in a definition', '[^a]: See[^b].\n', true],
+    ['unspaced colon', '[^a]:read this.\n\n[^a]: Note.\n', true],
+    ['reference before a colon', 'Text[^a]: more.\n\n[^a]: Note.\n', true],
+    ['no note', 'Text.\n', false],
+    ['inline note of Carve', 'Text ^[inline].\n', false],
+    ['unused definition', 'Text.\n\n[^a]:\n  Note.\n\n[^b]: Note.\n', false],
+    ['consecutive unused definitions', '[^a]: First.\n[^b]: Second.\n', false],
+    ['literal marks', 'Use `[^0-9]` or \\[^a].\n\n```\n[^a-z]\n```\n', false],
+  ] as const)('leaves links to numbered Djot notes to the Djot renderer: %s', async (_name, source, unknown) => {
+    const root = await mkdtemp(join(tmpdir(), 'carve-mcp-'));
+    await writeFile(join(root, 'guide.djot'), source);
+    await writeFile(join(root, 'index.crv'), ['fn1', 'fnref7', 'fn1-2', 'fn0', 'note'].map((id) => `[x](guide.djot#${id})`).join('\n'));
+    const workspace = await prepareWorkspace({ roots: [root] });
+    for (const strict of [false, true]) {
+      const review = await reviewWorkspace(workspace, 0, { strict });
+      expect(review.projectWarnings.filter(({ rule }) => rule === 'broken-local-anchor').map(({ target }) => target))
+        .toEqual([...(unknown ? [] : ['guide.djot#fn1', 'guide.djot#fnref7']), 'guide.djot#fn1-2', 'guide.djot#fn0', 'guide.djot#note']);
+    }
+  });
+
   it('keeps the anchor fold for Markdown targets only', async () => {
     const root = await mkdtemp(join(tmpdir(), 'carve-mcp-'));
     await writeFile(join(root, 'guide.md'), '# Getting Started\n');

@@ -2,7 +2,7 @@ import { childEntries } from './ast-fields.js';
 import {
   AST_VERSION,
   CarveExportError, CarveRenderError, assertTree, extensionOptions, formatSource, importHtml, lintDiagnostics, parseTree, renderHtml,
-  importFormat, lineColumn, stringOffsetOfByte, upgradeSource, toWarning, treeJson, writeCarve, writeTarget,
+  importFormat, TextPositions, upgradeSource, toWarning, treeJson, writeCarve, writeTarget,
   type Diagnostic, type DocumentNode, type ExtensionName, type HeadingIds, type LintPlatform, type LintRuleSettings, type RegistryTarget, type Warning,
 } from './engine.js';
 import { SourceEditRefusal } from './splice.js';
@@ -120,9 +120,10 @@ export function validateSource(source: string): void {
 export function lint(source: string, platforms: LintPlatform[] = [], scope?: IncludeScope, upgrade = false, rules: LintRuleSettings = {}) {
   validateSource(source);
   assertLintRuleIds(rules);
+  const positions = new TextPositions(source);
   const warnings: Array<Warning | IncludedLintWarning> = scope
     ? lintWithIncludes(source, scope, platforms, upgrade, rules)
-    : lintDiagnostics(source, platforms, undefined, upgrade, rules).map((diagnostic) => toWarning(diagnostic, source));
+    : lintDiagnostics(source, platforms, undefined, upgrade, rules).map((diagnostic) => toWarning(diagnostic, positions));
   return { valid: warnings.length === 0, warningCount: warnings.length, warnings };
 }
 
@@ -823,11 +824,12 @@ export interface MigrationResult { value: string; report: { schemaVersion: 3; so
 const SEVERITY: Record<string, MigrationDiagnostic['severity']> = { error: 'error', warning: 'warning', hint: 'info', info: 'info' };
 
 function migrationDiagnostics(entries: readonly unknown[], input: string | undefined): MigrationDiagnostic[] {
+  const positions = input === undefined ? undefined : new TextPositions(input);
   return entries.map((entry) => {
     const record = entry as Record<string, unknown>;
     const range = record.range as { startOffset?: number } | undefined;
-    const position = input !== undefined && typeof range?.startOffset === 'number'
-      ? lineColumn(input, stringOffsetOfByte(input, range.startOffset)) : undefined;
+    const position = positions && typeof range?.startOffset === 'number'
+      ? positions.lineColumn(positions.offset(range.startOffset)) : undefined;
     return { code: String(record.code), message: String(record.message), severity: SEVERITY[String(record.severity)] ?? 'warning',
       ...(typeof record.path === 'string' ? { path: record.path } : {}), ...(position ?? {}) };
   });

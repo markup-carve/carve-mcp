@@ -565,6 +565,7 @@ impl Workspace {
                 if let Ok(tree) = crate::server::json_value(&encoded) {
                     let mut ids = BTreeSet::new();
                     collect_anchor_ids(&tree, &mut ids, true);
+                    ids.extend(crate::engine2::included_footnote_anchors(&tree, &included)?);
                     expanded_anchors.insert(path.clone(), ids);
                 }
                 for warning in included.report["warnings"].as_array().into_iter().flatten() {
@@ -672,6 +673,7 @@ impl Workspace {
                 "message":"Workspace review stopped at a file or byte limit.","path":"","line":1,"column":1}));
         }
         let mut anchors = BTreeMap::<String, BTreeSet<String>>::new();
+        let mut unknown_notes = BTreeSet::<&String>::new();
         if check_links && check_anchors {
             for (path, source) in sources.as_ref() {
                 if !matches!(
@@ -686,6 +688,13 @@ impl Workspace {
                     let value = crate::engine2::parse(source, true)?;
                     let mut ids = BTreeSet::new();
                     collect_anchor_ids(&value, &mut ids, !folds_anchors(path));
+                    if !folds_anchors(path) {
+                        ids.extend(crate::engine2::source_footnote_anchors(&value, source)?);
+                    } else if path.ends_with(".djot")
+                        && crate::engine2::may_refer_to_djot_note(&value, source)
+                    {
+                        unknown_notes.insert(path);
+                    }
                     ids
                 };
                 if folds_anchors(path) {
@@ -727,7 +736,9 @@ impl Workspace {
                         } else {
                             fragment.clone()
                         };
-                        if anchors.get(&target).is_none_or(|ids| ids.contains(&id)) {
+                        if anchors.get(&target).is_none_or(|ids| ids.contains(&id))
+                            || (unknown_notes.contains(&target) && is_numbered_note(&id))
+                        {
                             continue;
                         }
                         (
@@ -887,6 +898,15 @@ fn collect_anchor_ids(value: &Value, ids: &mut BTreeSet<String>, all: bool) {
     for (_, child) in child_entries(record) {
         collect_anchor_ids(child, ids, all);
     }
+}
+
+fn is_numbered_note(id: &str) -> bool {
+    id.strip_prefix("fnref")
+        .or_else(|| id.strip_prefix("fn"))
+        .is_some_and(|number| {
+            number.starts_with(|digit: char| matches!(digit, '1'..='9'))
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+        })
 }
 
 /// The documents each document includes, directly or through another.
@@ -1439,6 +1459,127 @@ mod tests {
             .collect();
         assert_eq!(broken, vec!["guide.crv#not-a-heading", "guide.crv#top"]);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn resolves_links_to_footnotes_by_the_rendered_ids() {
+        let root = temporary_root();
+        fs::write(
+            root.join("book.crv"),
+            "Cost[^a] and[^a] more ^[inline].\n\n= fn1\n\n[^a]: Includes tax.\n\n[^unused]: Never.\n",
+        )
+        .unwrap();
+        let links: Vec<String> = ["fn1", "fn1-2", "fnref1", "fnref1-2", "fn2", "fn3", "a"]
+            .iter()
+            .map(|id| format!("[x](book.crv#{id})"))
+            .collect();
+        fs::write(root.join("guide.djot"), "Text[^a].\n\n[^a]: Note.\n").unwrap();
+        fs::write(root.join("guide.md"), "Text ^[inline].\n").unwrap();
+        fs::write(
+            root.join("index.crv"),
+            links.join("\n") + "\n[x](guide.md#fn1)\n[x](guide.djot#fn1)\n[x](guide.djot#fnref1)",
+        )
+        .unwrap();
+        let workspace = Workspace::new(
+            std::slice::from_ref(&root),
+            false,
+            ReviewConfiguration::default(),
+        )
+        .unwrap();
+        for strict in [false, true] {
+            let review = workspace
+                .review(
+                    0,
+                    Scan {
+                        strict,
+                        ..scan(true)
+                    },
+                )
+                .unwrap();
+            let broken: Vec<&str> = review["projectWarnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|warning| warning["rule"] == "broken-local-anchor")
+                .map(|warning| warning["target"].as_str().unwrap())
+                .collect();
+            assert_eq!(broken, vec!["book.crv#fn3", "book.crv#a", "guide.md#fn1"]);
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn leaves_links_to_numbered_djot_notes_to_the_djot_renderer() {
+        for (name, source, unknown) in [
+            ("reference", "Text[^a].\n\n[^a]: Note.\n", true),
+            (
+                "reference after superscript",
+                "Area in m^2^[^a].\n\n[^a]: Units.\n",
+                true,
+            ),
+            ("reference without definition", "Text[^a].\n", true),
+            ("reference in a definition", "[^a]: See[^b].\n", true),
+            ("unspaced colon", "[^a]:read this.\n\n[^a]: Note.\n", true),
+            (
+                "reference before a colon",
+                "Text[^a]: more.\n\n[^a]: Note.\n",
+                true,
+            ),
+            ("no note", "Text.\n", false),
+            ("inline note of Carve", "Text ^[inline].\n", false),
+            (
+                "unused definition",
+                "Text.\n\n[^a]:\n  Note.\n\n[^b]: Note.\n",
+                false,
+            ),
+            (
+                "consecutive unused definitions",
+                "[^a]: First.\n[^b]: Second.\n",
+                false,
+            ),
+            (
+                "literal marks",
+                "Use `[^0-9]` or \\[^a].\n\n```\n[^a-z]\n```\n",
+                false,
+            ),
+        ] {
+            let root = temporary_root();
+            fs::write(root.join("guide.djot"), source).unwrap();
+            let links =
+                ["fn1", "fnref7", "fn1-2", "fn0", "note"].map(|id| format!("[x](guide.djot#{id})"));
+            fs::write(root.join("index.crv"), links.join("\n")).unwrap();
+            let workspace = Workspace::new(
+                std::slice::from_ref(&root),
+                false,
+                ReviewConfiguration::default(),
+            )
+            .unwrap();
+            for strict in [false, true] {
+                let review = workspace
+                    .review(
+                        0,
+                        Scan {
+                            strict,
+                            ..scan(true)
+                        },
+                    )
+                    .unwrap();
+                let broken: Vec<&str> = review["projectWarnings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|warning| warning["rule"] == "broken-local-anchor")
+                    .map(|warning| warning["target"].as_str().unwrap())
+                    .collect();
+                let mut expected = vec!["guide.djot#fn1", "guide.djot#fnref7"];
+                if unknown {
+                    expected.clear();
+                }
+                expected.extend(["guide.djot#fn1-2", "guide.djot#fn0", "guide.djot#note"]);
+                assert_eq!(broken, expected, "{name}, strict: {strict}");
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

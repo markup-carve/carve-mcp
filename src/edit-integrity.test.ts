@@ -8,6 +8,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { getBlocks } from './blocks.js';
 import { diagnoseAndFix } from './diagnostics.js';
+import { TextPositions } from './engine.js';
 import { directiveSpan, includeScope } from './includes.js';
 import { buildReferenceGraph } from './reference-graph.js';
 import { reviewWorkspace } from './project.js';
@@ -148,7 +149,7 @@ describe('positions and resources', () => {
   });
 
   it('keeps a lone carriage return inside its line', () => {
-    expect(directiveSpan('a\rb\n\n{{ missing.crv }}', 3, 1)).toEqual({ start: 5, end: 22 });
+    expect(directiveSpan(new TextPositions('a\rb\n\n{{ missing.crv }}'), 3, 1)).toEqual({ start: 5, end: 22 });
   });
 
   it('reads the resource of a rule id with a slash, raw and encoded', async () => {

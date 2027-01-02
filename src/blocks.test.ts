@@ -28,6 +28,16 @@ describe('source blocks', () => {
     expect(list).toMatchObject({ type: 'list', identity: 'steps', source: '-   item 😀\r\n-   two' });
   });
 
+  it.each([
+    ['{#intro}\n%% Author note\n= Café\n', '= Café', 3],
+    ['{#intro}\r\n%%é\r\n{.x}\r\n%% #region a\r\n= Café\r\n', '= Café', 5],
+    ['{#intro}\n%%%\nhidden\n%%%\n', '%%%\nhidden\n%%%', 2],
+    ['{#intro}\n%% {note}\n%% two\n- a\n- b\n', '- a\n- b', 4],
+  ])('leaves comment lines behind an attribute line outside the node', (source, expected, startLine) => {
+    const [block] = getBlocks(source, { kind: 'id', value: 'intro' }).blocks;
+    expect(block).toMatchObject({ source: expected, startLine });
+  });
+
   it('extends a heading to its section, stopping before the next peer heading', () => {
     const [section] = getBlocks(crlf, { kind: 'heading-id', value: 'Héllo-😀' }, { scope: 'section' }).blocks;
     expect(section!.source).toBe('# Héllo 😀\r\n\r\nPära 😀 one\r\n\r\n{#steps}\r\n-   item 😀\r\n-   two\r\n\r\n## Sub\r\n\r\nx');

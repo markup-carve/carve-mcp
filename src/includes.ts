@@ -3,7 +3,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileSystemResolver } from '@markup-carve/carve/node';
 import type { ExtensionDefinition, IncludeConfig, IncludeResolver } from '@markup-carve/carve';
 import { includeDependencies } from '@markup-carve/carve';
-import { lintDiagnostics, lineColumn, parseTreeWithDiagnostics, stringOffsetOfByte, toWarning, type Diagnostic, type DocumentNode, type LintPlatform, type LintRuleSettings, type Warning } from './engine.js';
+import { lintDiagnostics, parseTreeWithDiagnostics, TextPositions, toWarning, type Diagnostic, type DocumentNode, type LintPlatform, type LintRuleSettings, type Warning } from './engine.js';
 import { documentPathRefusal, hiddenPathRefusal, type Workspace } from './workspace.js';
 
 export interface IncludeRequest { includeRootIndex?: number; sourcePath?: string }
@@ -127,21 +127,22 @@ function relativizePositions(doc: unknown, root: string): void {
 }
 
 function textReader(scope: IncludeScope, source: string) {
-  const texts = new Map<string, string | undefined>();
-  return (file: string | undefined): string | undefined => {
-    if (file === undefined) return source;
+  const texts = new Map<string, TextPositions | undefined>();
+  const own = new TextPositions(source);
+  return (file: string | undefined): TextPositions | undefined => {
+    if (file === undefined) return own;
     const path = resolve(scope.root, file);
     if (contained(scope.root, path) === undefined) return undefined;
     if (!texts.has(path)) {
       let text: string | undefined;
       try { text = scope.replacements?.get(realpathSync(path)) ?? readFileSync(path, 'utf8'); } catch { text = undefined; }
-      texts.set(path, text);
+      texts.set(path, text === undefined ? undefined : new TextPositions(text));
     }
     return texts.get(path);
   };
 }
 
-function includeWarning(diagnostic: Diagnostic, scope: IncludeScope, read: (file: string | undefined) => string | undefined): IncludeWarningReport {
+function includeWarning(diagnostic: Diagnostic, scope: IncludeScope, read: (file: string | undefined) => TextPositions | undefined): IncludeWarningReport {
   const warning = toWarning(diagnostic, read(diagnostic.file));
   const file = diagnostic.file === undefined ? undefined : contained(scope.root, resolve(scope.root, diagnostic.file));
   return { rule: warning.rule, message: warning.message, line: warning.line, column: warning.column, ...(file ? { file } : {}) };
@@ -173,14 +174,10 @@ export type IncludedLintWarning = Warning & { includedBy?: Array<{ file?: string
  * The engines disagree on the unit of an include site's offsets, so both
  * servers derive them from the position and the file text instead.
  */
-export function directiveSpan(text: string, line: number, column: number): { start: number; end: number } {
-  let index = line === 1 && text.startsWith('\uFEFF') ? 1 : 0;
+export function directiveSpan(positions: TextPositions, line: number, column: number): { start: number; end: number } {
+  const { text } = positions;
   // C2-B-010: a lone carriage return is content, not a line end.
-  for (let current = 1; current < line; current++) {
-    const next = text.indexOf('\n', index);
-    if (next < 0) { index = text.length; break; }
-    index = next + 1;
-  }
+  let index = line === 1 && text.startsWith('\uFEFF') ? 1 : positions.lineStart(line);
   for (let step = 1; step < column && index < text.length; step++) index += (text.codePointAt(index) ?? 0) > 0xffff ? 2 : 1;
   const close = text.startsWith('{{', index) ? text.indexOf('}}', index + 2) : -1;
   return { start: index, end: close < 0 ? index : close + 2 };
@@ -203,13 +200,13 @@ export function lintWithIncludes(source: string, scope: IncludeScope, platforms:
   const diagnostics = [...linted, ...parsed.diagnostics.filter((entry) => entry.code.startsWith('include') && !seen.has(key(entry)))];
   return diagnostics.map((diagnostic) => {
     const warning = toWarning(diagnostic, read(diagnostic.file));
-    const positioned = warning.rule.startsWith('include') ? { ...warning, ...directiveSpan(read(diagnostic.file) ?? '', warning.line, warning.column) } : warning;
+    const positioned = warning.rule.startsWith('include') ? { ...warning, ...directiveSpan(read(diagnostic.file) ?? new TextPositions(''), warning.line, warning.column) } : warning;
     const includedBy = diagnostic.includedBy?.map((site) => {
-      const text = read(site.file);
-      const start = text === undefined ? 0 : stringOffsetOfByte(text, site.range.startOffset);
-      const end = text === undefined ? 0 : stringOffsetOfByte(text, site.range.endOffset);
+      const positions = read(site.file);
+      const start = positions?.offset(site.range.startOffset) ?? 0;
+      const end = positions?.offset(site.range.endOffset) ?? 0;
       const file = site.file === undefined ? scope.sourcePath : contained(scope.root, resolve(scope.root, site.file));
-      return { ...(file === undefined ? {} : { file }), ...(text === undefined ? { line: 1, column: 1 } : lineColumn(text, start)), start, end };
+      return { ...(file === undefined ? {} : { file }), ...(positions?.lineColumn(start) ?? { line: 1, column: 1 }), start, end };
     });
     const withChain = includedBy === undefined ? positioned : { ...positioned, includedBy };
     if (diagnostic.file === undefined) return withChain;

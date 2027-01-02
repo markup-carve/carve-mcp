@@ -3,7 +3,8 @@ import GithubSlugger from 'github-slugger';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
-import type { LintPlatform, Warning as LintWarning } from './engine.js';
+import { footnoteAnchors, mayReferToDjotNote } from './anchors.js';
+import { TextPositions, type DocumentNode, type LintPlatform, type Warning as LintWarning } from './engine.js';
 import { childEntries } from './ast-fields.js';
 import { expandDocument } from './includes.js';
 import { lint, parse } from './tools.js';
@@ -73,21 +74,6 @@ function lineColumns(source: string): (offset: number) => { line: number; column
   };
 }
 
-/** String offsets by UTF-8 byte offset, without a new scan per lookup. */
-function stringOffsets(source: string): (byte: number) => number {
-  const offsets = new Uint32Array(Buffer.byteLength(source) + 1);
-  let byte = 0;
-  let unit = 0;
-  for (const character of source) {
-    const end = byte + Buffer.byteLength(character);
-    offsets.fill(unit, byte, end);
-    byte = end;
-    unit += character.length;
-  }
-  offsets[byte] = unit;
-  return (at) => offsets[Math.min(at, byte)]!;
-}
-
 type MarkdownNode = {
   type: string; value?: string; url?: string; identifier?: string;
   position?: { start: { offset?: number } };
@@ -121,7 +107,8 @@ function headingText(nodes: MarkdownNode[]): string {
 function documentLinks(path: string, source: string): Array<{ raw: string; line: number; column: number }> {
   const lineColumn = lineColumns(source);
   if (CARVE_EXTENSIONS.has(extname(path).toLowerCase())) {
-    const stringOffset = stringOffsets(source);
+    const positions = new TextPositions(source);
+    const stringOffset = (byte: number) => positions.offset(byte);
     const links: Array<{ raw: string; line: number; column: number }> = [];
     const walk = (value: unknown): void => {
       if (Array.isArray(value)) { value.forEach(walk); return; }
@@ -164,10 +151,6 @@ function foldsAnchors(path: string): boolean {
   return !CARVE_EXTENSIONS.has(extname(path).toLowerCase());
 }
 
-function anchorIds(source: string, fold: boolean): Set<string> {
-  return anchorIdsFromTree(parse(source), fold);
-}
-
 function markdownAnchorIds(source: string): Set<string> {
   const ids = new Set<string>();
   const slugger = new GithubSlugger();
@@ -178,7 +161,7 @@ function markdownAnchorIds(source: string): Set<string> {
 }
 
 function anchorIdsFromTree(tree: unknown, fold: boolean): Set<string> {
-  const ids = new Set<string>();
+  const ids = new Set<string>(fold ? [] : footnoteAnchors(tree as DocumentNode));
   const walk = (value: unknown): void => {
     if (Array.isArray(value)) { value.forEach(walk); return; }
     if (!value || typeof value !== 'object') return;
@@ -327,10 +310,16 @@ export async function reviewWorkspace(
   if (options.strict && (listed.truncated || sizeTruncated)) projectWarnings.push(projectWarning('incomplete-scan', { path: '', line: 1, column: 1,
     message: 'Workspace review stopped at a file or byte limit.' }));
   const anchors = new Map<string, Set<string>>();
+  const unknownNotes = new Set<string>();
   if (options.checkLinks !== false && options.checkAnchors !== false) {
     for (const [path, source] of sources) {
       if (MARKDOWN_EXTENSIONS.has(extname(path).toLowerCase())) anchors.set(path, markdownAnchorIds(source));
-      else if (ANCHOR_EXTENSIONS.has(extname(path).toLowerCase())) anchors.set(path, expandedAnchors.get(path) ?? anchorIds(source, foldsAnchors(path)));
+      else if (ANCHOR_EXTENSIONS.has(extname(path).toLowerCase())) {
+        const expanded = expandedAnchors.get(path);
+        const tree = expanded ? undefined : parse(source);
+        anchors.set(path, expanded ?? anchorIdsFromTree(tree, foldsAnchors(path)));
+        if (foldsAnchors(path) && mayReferToDjotNote(tree, source)) unknownNotes.add(path);
+      }
     }
   }
   for (const [path, source] of sources) {
@@ -349,7 +338,8 @@ export async function reviewWorkspace(
         if (await workspace.hasDocument(rootIndex, target.path)) continue;
         projectWarnings.push(projectWarning('missing-local-file', { path, target: link.raw, ...location,
           message: `Local link target does not exist in this workspace review: ${target.path}` }));
-      } else if (options.checkAnchors !== false && target.fragment && anchors.has(target.path) && !anchors.get(target.path)?.has(foldsAnchors(target.path) ? target.fragment.toLowerCase() : target.fragment)) {
+      } else if (options.checkAnchors !== false && target.fragment && anchors.has(target.path) && !anchors.get(target.path)?.has(foldsAnchors(target.path) ? target.fragment.toLowerCase() : target.fragment)
+        && !(unknownNotes.has(target.path) && /^fn(?:ref)?[1-9][0-9]*$/i.test(target.fragment))) {
         projectWarnings.push(projectWarning('broken-local-anchor', { path, target: link.raw, ...location,
           message: `Local link anchor does not exist in ${target.path}: #${target.fragment}` }));
       }
