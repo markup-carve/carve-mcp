@@ -15,6 +15,7 @@ for(const root of roots){
   writeFileSync(join(root,'docs/guide.crv'),'= Guide\n\nBody.\n');
   writeFileSync(join(root,'docs/child.crv'),'Child text.\n');
   writeFileSync(join(root,'docs/summary-warning.crv'),'See [x][missing].\n');
+  writeFileSync(join(root,'docs/notes.crv'),'Cost[^a] and[^a].\n\n= fn1\n\n[^a]: Tax.\n\n[1](guide.crv#fn1) [2](notes.crv#fn1-2) [3](notes.crv#fnref1-2) [4](notes.crv#a)\n');
   mkdirSync(join(root,'src'));
   writeFileSync(join(root,'src/server.js'),'// #region start\nexport const shown = 2;\n// #endregion\n');
 }
@@ -83,6 +84,10 @@ try {
     ['carve_write_file',{rootIndex:0,path:'new.crv',content:'= New\n',dryRun:true}],
     ['carve_reviewed_edit',{rootIndex:0,path:'docs/guide.crv',selector:{kind:'node-type',value:'paragraph'},text:'Rewritten.'}],    ['carve_get_block',{source:'{#x}\nHello\n',selector:{kind:'id',value:'x'}}],
     ['carve_replace_source',{source:'{#cafe}\r\n= Café\r\n',selector:{kind:'id',value:'cafe'},text:'= Tea',includeSource:true}],
+    ...['{#x}\n%% note\n= Café\n','{#x}\r\n%%é\r\n{.b}\r\n= Café\r\n','> {#x}\n> {.b}\n> %% note\n> = Café\n'].flatMap(source=>[
+      ['carve_get_block',{source,selector:{kind:'id',value:'x'}}],
+      ['carve_replace_source',{source,selector:{kind:'id',value:'x'},text:source.startsWith('>')?'> = Tea':'= Tea',includeSource:true}]]),
+    ['carve_lint',{source:'\uFEFF![](a.jpg) 😀 ![](b.jpg)\n\n== é\n\n😀 ![](c.jpg)\n'}],
     ['carve_replace_source',{source:'a\n\nX',selector:{kind:'ast-path',value:'/children/0'},text:'😀',includeSource:true}],
     ['carve_replace_source',{source:'Hi\n',selector:{kind:'node-type',value:'paragraph'},text:'= Heading'}],
     ['carve_import',{source:'[b]bold[/b] [i]é[/i]',format:'bbcode'}],

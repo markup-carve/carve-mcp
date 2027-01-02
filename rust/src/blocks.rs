@@ -94,19 +94,25 @@ fn is_brace_line(line: &str) -> bool {
     line.starts_with('{') && line.ends_with('}')
 }
 
-/// The range of a node without its own attribute lines, which the engine
-/// counts into it: a replacement of the block keeps them.
+fn is_comment_line(line: &str) -> bool {
+    line.trim_start_matches(['>', ' ', '\t']).starts_with("%%")
+}
+
+/// The range of a node without its own attribute lines and the comment lines
+/// they wait across (C2-B-137), which the engine counts into it: a
+/// replacement of the block keeps them.
 pub(crate) fn own_range(node: &Map<String, Value>, source: &str) -> Option<SourceRange> {
     let mut range = position(node)?;
     if node.get("attrs").is_none() {
         return Some(range);
     }
     let content = first_child_offset(node).unwrap_or(u64::MAX);
+    let first = range.start;
     let mut rest = source.get(range.start as usize..range.end as usize)?;
     while let Some(line) = rest.split_inclusive('\n').next()
         && line.len() < rest.len()
         && range.start + line.len() as u64 <= content
-        && is_brace_line(line)
+        && (is_brace_line(line) || (range.start > first && is_comment_line(line)))
     {
         range.start += line.len() as u64;
         range.start_line += 1;

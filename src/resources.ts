@@ -152,7 +152,11 @@ ${[...upgradeEntries.values()].map(row).join('\n')}
 export function upgradeEntryMarkdown(id: string): string | undefined {
   const entry = upgradeEntries.get(id.toUpperCase());
   if (!entry) return undefined;
-  const fence = (text: string) => `\`\`\`\`\n${text.replace(/\n$/, '')}\n\`\`\`\``;
+  const fence = (text: string) => {
+    const longest = Math.max(3, ...[...text.matchAll(/`+/g)].map(([run]) => run.length));
+    const run = '`'.repeat(longest + 1);
+    return `${run}\n${text.replace(/\n$/, '')}\n${run}`;
+  };
   const group = entry.group ? ` (${entry.group})` : '';
   return `# ${entry.id}: ${entry.kind}${group}\n\nBefore (0.1):\n\n${fence(entry.from)}\n\nAfter (${SPEC_VERSION}):\n\n${fence(entry.to)}\n\nSilent: ${entry.silent ? 'yes' : 'no'}\n`;
 }

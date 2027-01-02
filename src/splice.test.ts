@@ -54,6 +54,13 @@ describe('byte-exact source replacement', () => {
     expect(result).toBe('# A\n\nIntro\n\n## B\n\nNew body\n\n{#c}\n## C\n\nTail\n');
   });
 
+  it('keeps a comment line between the attributes and the block', () => {
+    const top = replaceSource('{#intro}\n%% Author note\n= Café\n', { kind: 'id', value: 'intro' }, '= New');
+    expect(top.result).toBe('{#intro}\n%% Author note\n= New\n');
+    const quoted = replaceSource('> {#a}\n> %% note\n> = Old\n', { kind: 'id', value: 'a' }, '> = New');
+    expect(quoted.result).toBe('> {#a}\n> %% note\n> = New\n');
+  });
+
   it('refuses a stale source, a changed node kind, and swallowed surroundings', () => {
     expect(refusal(() => replaceSource(messy, { kind: 'ast-path', value: '/children/1' }, 'x', { expectedSha256: '0'.repeat(64) })).details)
       .toMatchObject({ reason: 'stale-source', sha256: sha256Text(messy) });

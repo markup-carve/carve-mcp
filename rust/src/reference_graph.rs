@@ -85,14 +85,19 @@ pub(crate) fn build(
             break;
         }
         total_bytes += bytes;
-        let tree = match crate::engine2::parse(read["content"].as_str().unwrap_or(""), true) {
-            Ok(tree) => tree,
+        let source = read["content"].as_str().unwrap_or("");
+        let (tree, notes) = match crate::engine2::parse(source, true).and_then(|tree| {
+            let notes = crate::engine2::source_footnote_anchors(&tree, source)?;
+            Ok((tree, notes))
+        }) {
+            Ok(found) => found,
             Err(error) => {
                 errors.push(json!({"path":path,"message":error}));
                 continue;
             }
         };
         parsed.insert(path.to_string());
+        anchors.extend(notes.iter().map(|id| key("anchor", path, id)));
         for (_, node) in ast_nodes(&tree) {
             let node = Value::Object(node.clone());
             let Some(kind) = field(&node, "type") else {

@@ -117,6 +117,21 @@ describe('workspace operations', () => {
     expect(graph.orphans).toEqual([expect.objectContaining({ kind: 'footnote', id: 'orphan' })]);
   });
 
+  it('resolves links to footnotes and their references by the rendered ids', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'carve-mcp-'));
+    // The heading takes `fn1`, so the first note is `fn1-2`; the second reference to it is `fnref1-2`.
+    await writeFile(join(root, 'book.crv'), 'Cost[^a] and[^a] more ^[inline].\n\n= fn1\n\n[^a]: Includes tax.\n\n[^unused]: Never.\n');
+    await writeFile(join(root, 'index.crv'),
+      ['fn1', 'fn1-2', 'fnref1', 'fnref1-2', 'fn2', 'fn3', 'a'].map((id) => `[x](book.crv#${id})`).join('\n'));
+    const workspace = await prepareWorkspace({ roots: [root] });
+    const gone = ['book.crv#fn3', 'book.crv#a'];
+    for (const strict of [false, true]) {
+      const review = await reviewWorkspace(workspace, 0, { strict });
+      expect(review.projectWarnings.filter(({ rule }) => rule === 'broken-local-anchor').map(({ target }) => target)).toEqual(gone);
+    }
+    expect((await buildReferenceGraph(workspace, 0)).brokenReferences.map(({ id }) => id)).toEqual(gone);
+  });
+
   it('keeps the anchor fold for Markdown targets only', async () => {
     const root = await mkdtemp(join(tmpdir(), 'carve-mcp-'));
     await writeFile(join(root, 'guide.md'), '# Getting Started\n');

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ENGINE_VERSION, SPEC_VERSION } from './engine.js';
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import { authoringGuide, findRule, ruleIds, ruleIndexMarkdown, ruleMarkdown, specDocument, specDocumentNames, upgradeEntryIds, upgradeEntryMarkdown, upgradeMapMarkdown } from './resources.js';
 import { lintRuleMarkdown, lintRuleNames } from './lint-rules.js';
 import { lint, render } from './tools.js';
@@ -63,5 +64,12 @@ describe('documentation resources', () => {
     expect(upgradeMapMarkdown()).toContain('| U-001 |');
     expect(upgradeEntryMarkdown('u-001')).toContain('Before (0.1)');
     expect(upgradeEntryMarkdown('U-999999')).toBeUndefined();
+  });
+
+  it('keeps every upgrade example in one code block', () => {
+    for (const id of upgradeEntryIds) {
+      const blocks = fromMarkdown(upgradeEntryMarkdown(id)!).children.map(({ type }) => type);
+      expect(blocks, id).toEqual(['heading', 'paragraph', 'code', 'paragraph', 'code', 'paragraph']);
+    }
   });
 });

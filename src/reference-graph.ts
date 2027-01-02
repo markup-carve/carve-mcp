@@ -1,5 +1,7 @@
 import { dirname, extname, posix } from 'node:path';
+import { footnoteAnchors } from './anchors.js';
 import { childEntries } from './ast-fields.js';
+import type { DocumentNode } from './engine.js';
 import { parse } from './tools.js';
 import type { Workspace } from './workspace.js';
 
@@ -35,7 +37,7 @@ function linkTarget(from: string, href: string): { path: string; id?: string } |
 }
 
 function collect(path: string, ast: unknown): { definitions: Definition[]; references: CollectedReference[]; anchors: string[] } {
-  const anchors: string[] = [];
+  const anchors = footnoteAnchors(ast as DocumentNode);
   const definitions: Definition[] = [];
   const references: CollectedReference[] = [];
   const walk = (value: unknown): void => {

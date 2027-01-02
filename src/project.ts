@@ -3,7 +3,8 @@ import GithubSlugger from 'github-slugger';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
-import type { LintPlatform, Warning as LintWarning } from './engine.js';
+import { footnoteAnchors } from './anchors.js';
+import { TextPositions, type DocumentNode, type LintPlatform, type Warning as LintWarning } from './engine.js';
 import { childEntries } from './ast-fields.js';
 import { expandDocument } from './includes.js';
 import { lint, parse } from './tools.js';
@@ -73,21 +74,6 @@ function lineColumns(source: string): (offset: number) => { line: number; column
   };
 }
 
-/** String offsets by UTF-8 byte offset, without a new scan per lookup. */
-function stringOffsets(source: string): (byte: number) => number {
-  const offsets = new Uint32Array(Buffer.byteLength(source) + 1);
-  let byte = 0;
-  let unit = 0;
-  for (const character of source) {
-    const end = byte + Buffer.byteLength(character);
-    offsets.fill(unit, byte, end);
-    byte = end;
-    unit += character.length;
-  }
-  offsets[byte] = unit;
-  return (at) => offsets[Math.min(at, byte)]!;
-}
-
 type MarkdownNode = {
   type: string; value?: string; url?: string; identifier?: string;
   position?: { start: { offset?: number } };
@@ -121,7 +107,8 @@ function headingText(nodes: MarkdownNode[]): string {
 function documentLinks(path: string, source: string): Array<{ raw: string; line: number; column: number }> {
   const lineColumn = lineColumns(source);
   if (CARVE_EXTENSIONS.has(extname(path).toLowerCase())) {
-    const stringOffset = stringOffsets(source);
+    const positions = new TextPositions(source);
+    const stringOffset = (byte: number) => positions.offset(byte);
     const links: Array<{ raw: string; line: number; column: number }> = [];
     const walk = (value: unknown): void => {
       if (Array.isArray(value)) { value.forEach(walk); return; }
@@ -178,7 +165,7 @@ function markdownAnchorIds(source: string): Set<string> {
 }
 
 function anchorIdsFromTree(tree: unknown, fold: boolean): Set<string> {
-  const ids = new Set<string>();
+  const ids = new Set<string>(footnoteAnchors(tree as DocumentNode));
   const walk = (value: unknown): void => {
     if (Array.isArray(value)) { value.forEach(walk); return; }
     if (!value || typeof value !== 'object') return;

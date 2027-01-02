@@ -565,6 +565,7 @@ impl Workspace {
                 if let Ok(tree) = crate::server::json_value(&encoded) {
                     let mut ids = BTreeSet::new();
                     collect_anchor_ids(&tree, &mut ids, true);
+                    ids.extend(crate::engine2::footnote_anchors(&tree, &included.tree)?);
                     expanded_anchors.insert(path.clone(), ids);
                 }
                 for warning in included.report["warnings"].as_array().into_iter().flatten() {
@@ -686,6 +687,7 @@ impl Workspace {
                     let value = crate::engine2::parse(source, true)?;
                     let mut ids = BTreeSet::new();
                     collect_anchor_ids(&value, &mut ids, !folds_anchors(path));
+                    ids.extend(crate::engine2::source_footnote_anchors(&value, source)?);
                     ids
                 };
                 if folds_anchors(path) {
@@ -1438,6 +1440,47 @@ mod tests {
             .map(|warning| warning["target"].as_str().unwrap())
             .collect();
         assert_eq!(broken, vec!["guide.crv#not-a-heading", "guide.crv#top"]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn resolves_links_to_footnotes_by_the_rendered_ids() {
+        let root = temporary_root();
+        fs::write(
+            root.join("book.crv"),
+            "Cost[^a] and[^a] more ^[inline].\n\n= fn1\n\n[^a]: Includes tax.\n\n[^unused]: Never.\n",
+        )
+        .unwrap();
+        let links: Vec<String> = ["fn1", "fn1-2", "fnref1", "fnref1-2", "fn2", "fn3", "a"]
+            .iter()
+            .map(|id| format!("[x](book.crv#{id})"))
+            .collect();
+        fs::write(root.join("index.crv"), links.join("\n")).unwrap();
+        let workspace = Workspace::new(
+            std::slice::from_ref(&root),
+            false,
+            ReviewConfiguration::default(),
+        )
+        .unwrap();
+        for strict in [false, true] {
+            let review = workspace
+                .review(
+                    0,
+                    Scan {
+                        strict,
+                        ..scan(true)
+                    },
+                )
+                .unwrap();
+            let broken: Vec<&str> = review["projectWarnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|warning| warning["rule"] == "broken-local-anchor")
+                .map(|warning| warning["target"].as_str().unwrap())
+                .collect();
+            assert_eq!(broken, vec!["book.crv#fn3", "book.crv#a"]);
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

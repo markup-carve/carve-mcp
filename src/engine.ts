@@ -11,7 +11,6 @@ import {
   parse as parseV2,
   parseWithDiagnostics,
   renderWithDiagnostics,
-  stringOffsetOfByte,
   validateTree,
   write,
   type Diagnostic,
@@ -40,7 +39,7 @@ export const SPEC_VERSION = '0.2';
 export const LINT_PLATFORMS = ['github'] as const;
 export type LintPlatform = typeof LINT_PLATFORMS[number];
 export type { Diagnostic, DocumentNode, HeadingIds };
-export { AST_VERSION, CarveExportError, CarveRenderError, stringOffsetOfByte };
+export { AST_VERSION, CarveExportError, CarveRenderError };
 
 export interface Warning {
   rule: string;
@@ -56,25 +55,72 @@ export interface Warning {
   file?: string;
 }
 
-export function lineColumn(text: string, offset: number): { line: number; column: number } {
-  let line = 1;
-  let lineStart = 0;
-  for (let index = 0; index < offset && index < text.length; index++) {
-    if (text[index] === '\n') { line++; lineStart = index + 1; }
+/** Byte, UTF-16 and line positions in one text, built once so that a lookup scans nothing. */
+export class TextPositions {
+  private units: Uint32Array | undefined;
+  private points: Uint32Array | undefined;
+  private readonly starts = [0];
+
+  constructor(readonly text: string) {
+    for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) this.starts.push(at + 1);
   }
-  // C2-T-019: a leading BOM takes no column.
-  if (lineStart === 0 && offset > 0 && text.startsWith('\uFEFF')) lineStart = 1;
-  return { line, column: Array.from(text.slice(lineStart, offset)).length + 1 };
+
+  /** The UTF-16 offset of a UTF-8 byte offset; a byte inside a character gives the start of that character. */
+  offset(byte: number): number {
+    if (!this.units) {
+      const units = new Uint32Array(Buffer.byteLength(this.text) + 1);
+      let end = 0;
+      let unit = 0;
+      for (const character of this.text) {
+        const start = end;
+        end += Buffer.byteLength(character);
+        units.fill(unit, start, end);
+        unit += character.length;
+      }
+      units[end] = unit;
+      this.units = units;
+    }
+    return this.units[Math.min(byte, this.units.length - 1)]!;
+  }
+
+  /** The UTF-16 offset where a 1-based line starts; past the last line, the end of the text. */
+  lineStart(line: number): number {
+    return this.starts[line - 1] ?? this.text.length;
+  }
+
+  /** The 1-based line and code point column of a UTF-16 offset. */
+  lineColumn(offset: number): { line: number; column: number } {
+    if (!this.points) {
+      const points = new Uint32Array(this.text.length + 1);
+      let unit = 0;
+      let point = 0;
+      for (const character of this.text) {
+        points.fill(++point, unit + 1, unit + character.length + 1);
+        unit += character.length;
+      }
+      this.points = points;
+    }
+    const at = Math.min(offset, this.text.length);
+    let low = 0;
+    let high = this.starts.length;
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if (this.starts[middle]! <= at) low = middle; else high = middle;
+    }
+    // C2-T-019: a leading BOM takes no column.
+    const lineStart = low === 0 && at > 0 && this.text.startsWith('\uFEFF') ? 1 : this.starts[low]!;
+    return { line: low + 1, column: this.points[at]! - this.points[lineStart]! + 1 };
+  }
 }
 
-/** A diagnostic as the MCP warning shape; `text` is the source its range indexes, if known. */
-export function toWarning(diagnostic: Diagnostic, text: string | undefined): Warning {
-  const known = text !== undefined && diagnostic.range !== undefined;
-  const start = known ? stringOffsetOfByte(text, diagnostic.range!.startOffset) : 0;
-  const end = known ? stringOffsetOfByte(text, diagnostic.range!.endOffset) : 0;
+/** A diagnostic as the MCP warning shape; `positions` are those of the text its range indexes, if known. */
+export function toWarning(diagnostic: Diagnostic, positions: TextPositions | undefined): Warning {
+  const range = positions ? diagnostic.range : undefined;
+  const start = range ? positions!.offset(range.startOffset) : 0;
+  const end = range ? positions!.offset(range.endOffset) : 0;
   return {
     rule: diagnostic.code, message: diagnostic.message, severity: diagnostic.severity, channel: diagnostic.channel,
-    ...(text === undefined ? { line: 1, column: 1 } : lineColumn(text, start)), start, end,
+    ...(positions?.lineColumn(start) ?? { line: 1, column: 1 }), start, end,
     ...(diagnostic.path !== undefined ? { path: diagnostic.path } : {}),
     ...(diagnostic.file !== undefined ? { file: diagnostic.file } : {}),
   };

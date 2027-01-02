@@ -61,9 +61,13 @@ function firstChildOffset(node: Record<string, unknown>): number {
   return Number.POSITIVE_INFINITY;
 }
 
+const ATTRIBUTE_LINE = /^[ \t]*\{[^\n]*\}[ \t]*\r?\n/;
+const ATTRIBUTE_OR_COMMENT_LINE = /^[ \t>]*(?:\{[^\n]*\}[ \t]*\r?|%%[^\n]*)\n/;
+
 /**
  * A 0.2 block position starts at its attribute lines; the block's own source
- * starts after them, so a replacement keeps the attributes.
+ * starts after them and after the comment lines they wait across (C2-B-137),
+ * so a replacement keeps both.
  */
 export function withoutAttributeLines(pos: Position, node: Record<string, unknown>, offsets: SourceOffsets): Position {
   if (!node.attrs) return pos;
@@ -72,7 +76,7 @@ export function withoutAttributeLines(pos: Position, node: Record<string, unknow
   const content = firstChildOffset(node);
   for (;;) {
     const rest = offsets.source.slice(offsets.unit(start), offsets.unit(pos.endOffset));
-    const match = /^[ \t]*\{[^\n]*\}[ \t]*\r?\n/.exec(rest);
+    const match = (start > pos.startOffset ? ATTRIBUTE_OR_COMMENT_LINE : ATTRIBUTE_LINE).exec(rest);
     const next = match ? start + Buffer.byteLength(match[0], 'utf8') : start;
     if (!match || match[0].length >= rest.length || next > content) return { ...pos, startOffset: start, startLine: line };
     start = next;
