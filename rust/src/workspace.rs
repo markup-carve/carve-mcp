@@ -687,7 +687,11 @@ impl Workspace {
                     let value = crate::engine2::parse(source, true)?;
                     let mut ids = BTreeSet::new();
                     collect_anchor_ids(&value, &mut ids, !folds_anchors(path));
-                    if !folds_anchors(path) {
+                    // A Djot renderer writes the same note ids as Carve, a Markdown one does not.
+                    if !matches!(
+                        Path::new(path).extension().and_then(|value| value.to_str()),
+                        Some("md" | "markdown")
+                    ) {
                         ids.extend(crate::engine2::source_footnote_anchors(&value, source)?);
                     }
                     ids
@@ -1457,10 +1461,11 @@ mod tests {
             .iter()
             .map(|id| format!("[x](book.crv#{id})"))
             .collect();
+        fs::write(root.join("guide.djot"), "Text[^a].\n\n[^a]: Note.\n").unwrap();
         fs::write(root.join("guide.md"), "Text ^[inline].\n").unwrap();
         fs::write(
             root.join("index.crv"),
-            links.join("\n") + "\n[x](guide.md#fn1)",
+            links.join("\n") + "\n[x](guide.md#fn1)\n[x](guide.djot#fn1)\n[x](guide.djot#fnref1)",
         )
         .unwrap();
         let workspace = Workspace::new(

@@ -124,11 +124,14 @@ describe('workspace operations', () => {
     await writeFile(join(root, 'index.crv'),
       ['fn1', 'fn1-2', 'fnref1', 'fnref1-2', 'fn2', 'fn3', 'a'].map((id) => `[x](book.crv#${id})`).join('\n'));
     const workspace = await prepareWorkspace({ roots: [root] });
+    await writeFile(join(root, 'guide.djot'), 'Text[^a].\n\n[^a]: Note.\n');
+    await writeFile(join(root, 'guide.md'), 'Text ^[inline].\n');
+    await writeFile(join(root, 'other.crv'), '[x](guide.djot#fn1) [x](guide.djot#fnref1) [x](guide.md#fn1)\n');
     await writeFile(join(root, 'escaped.crv'), 'Cost[^a]{id="fnrefA&B"}.\n\n[^a]: Tax.\n\n[x](escaped.crv#fnrefA%26B) [x](escaped.crv#fnrefA%26amp%3BB)\n');
     const gone = ['escaped.crv#fnrefA%26amp%3BB', 'book.crv#fn3', 'book.crv#a'];
     for (const strict of [false, true]) {
       const review = await reviewWorkspace(workspace, 0, { strict });
-      expect(review.projectWarnings.filter(({ rule }) => rule === 'broken-local-anchor').map(({ target }) => target)).toEqual(gone);
+      expect(review.projectWarnings.filter(({ rule }) => rule === 'broken-local-anchor').map(({ target }) => target)).toEqual([...gone, 'guide.md#fn1']);
     }
     expect((await buildReferenceGraph(workspace, 0)).brokenReferences.map(({ id }) => id)).toEqual(gone);
   });

@@ -165,7 +165,7 @@ function markdownAnchorIds(source: string): Set<string> {
 }
 
 function anchorIdsFromTree(tree: unknown, fold: boolean): Set<string> {
-  const ids = new Set<string>(fold ? [] : footnoteAnchors(tree as DocumentNode));
+  const ids = new Set<string>(footnoteAnchors(tree as DocumentNode));
   const walk = (value: unknown): void => {
     if (Array.isArray(value)) { value.forEach(walk); return; }
     if (!value || typeof value !== 'object') return;
