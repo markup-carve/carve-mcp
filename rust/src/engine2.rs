@@ -716,6 +716,25 @@ pub(crate) fn parse(source: &str, positions: bool) -> Result<Value, String> {
     Ok(reply["tree"].take())
 }
 
+fn holds_note(tree: &Value) -> bool {
+    crate::server::ast_nodes(tree).iter().any(|(_, node)| {
+        matches!(
+            node.get("type").and_then(Value::as_str),
+            Some("footnote_ref" | "inline_footnote")
+        )
+    })
+}
+
+/// Whether a Djot document may refer to a note. Carve reads Djot notes differently, so the
+/// tree only tells that a mark is no literal text, and the source that it is no inline note.
+pub(crate) fn may_refer_to_djot_note(tree: &Value, source: &str) -> bool {
+    static DEFINITION: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?m)^[ \t]*\[\^[^\]\n]*\]:(?:\s|$)")
+            .expect("the definition pattern is valid")
+    });
+    holds_note(tree) && DEFINITION.replace_all(source, "").contains("[^")
+}
+
 /// The generated ids of notes and their references, which only the renderer
 /// allocates (C2-H-202). `tree` is the JSON value of the document that
 /// `render` writes as HTML; it is rendered only where it holds a note.
@@ -730,13 +749,7 @@ fn footnote_anchors(
         )
         .expect("the anchor pattern is valid")
     });
-    let holds_note = crate::server::ast_nodes(tree).iter().any(|(_, node)| {
-        matches!(
-            node.get("type").and_then(Value::as_str),
-            Some("footnote_ref" | "inline_footnote")
-        )
-    });
-    if !holds_note {
+    if !holds_note(tree) {
         return Ok(Vec::new());
     }
     let html = render(&api::RenderOptions::default()).map_err(|error| error.to_string())?;

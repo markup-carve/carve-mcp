@@ -18,19 +18,12 @@ export function footnoteAnchors(tree: DocumentNode): string[] {
   return [...renderHtml(tree, {}).html.matchAll(FOOTNOTE_ANCHOR)].map((match) => (match[1] ?? match[2])!);
 }
 
-const DJOT_NOTE_ANCHOR = /^fn(?:ref)?[1-9][0-9]*$/;
-const DJOT_NOTE_DEFINITION = /^[ \t]*\[\^[^\]]*\]:/;
+const DJOT_NOTE_DEFINITION = /^[ \t]*\[\^[^\]\n]*\]:(?:\s|$)/gm;
 
 /**
- * Whether only a Djot renderer can tell if the fragment names a note. Carve reads Djot notes
- * differently, so the source decides: a label that opens no definition may be a reference.
+ * Whether a Djot document may refer to a note. Carve reads Djot notes differently, so the
+ * tree only tells that a mark is no literal text, and the source that it is no inline note.
  */
-export function mayBeDjotNote(path: string, source: string, fragment: string): boolean {
-  if (!path.toLowerCase().endsWith('.djot') || !DJOT_NOTE_ANCHOR.test(fragment.toLowerCase())) return false;
-  let afterBlank = true;
-  return source.split('\n').some((line) => {
-    const text = afterBlank ? line.replace(DJOT_NOTE_DEFINITION, '') : line;
-    afterBlank = line.trim() === '';
-    return text.includes('[^');
-  });
+export function mayReferToDjotNote(tree: unknown, source: string): boolean {
+  return holdsFootnote(tree) && source.replace(DJOT_NOTE_DEFINITION, '').includes('[^');
 }

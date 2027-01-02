@@ -141,10 +141,13 @@ describe('workspace operations', () => {
     ['reference after superscript', 'Area in m^2^[^a].\n\n[^a]: Units.\n', true],
     ['reference without definition', 'Text[^a].\n', true],
     ['reference in a definition', '[^a]: See[^b].\n', true],
-    ['label inside a paragraph', 'Text\n[^a]: more.\n', true],
+    ['unspaced colon', '[^a]:read this.\n\n[^a]: Note.\n', true],
+    ['reference before a colon', 'Text[^a]: more.\n\n[^a]: Note.\n', true],
     ['no note', 'Text.\n', false],
     ['inline note of Carve', 'Text ^[inline].\n', false],
     ['unused definition', 'Text.\n\n[^a]:\n  Note.\n\n[^b]: Note.\n', false],
+    ['consecutive unused definitions', '[^a]: First.\n[^b]: Second.\n', false],
+    ['literal marks', 'Use `[^0-9]` or \\[^a].\n\n```\n[^a-z]\n```\n', false],
   ] as const)('leaves links to numbered Djot notes to the Djot renderer: %s', async (_name, source, unknown) => {
     const root = await mkdtemp(join(tmpdir(), 'carve-mcp-'));
     await writeFile(join(root, 'guide.djot'), source);

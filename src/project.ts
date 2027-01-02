@@ -3,7 +3,7 @@ import GithubSlugger from 'github-slugger';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
-import { footnoteAnchors, mayBeDjotNote } from './anchors.js';
+import { footnoteAnchors, mayReferToDjotNote } from './anchors.js';
 import { TextPositions, type DocumentNode, type LintPlatform, type Warning as LintWarning } from './engine.js';
 import { childEntries } from './ast-fields.js';
 import { expandDocument } from './includes.js';
@@ -149,10 +149,6 @@ function documentLinks(path: string, source: string): Array<{ raw: string; line:
 // fold: their anchors follow their own renderer's slug rule, not Carve's.
 function foldsAnchors(path: string): boolean {
   return !CARVE_EXTENSIONS.has(extname(path).toLowerCase());
-}
-
-function anchorIds(source: string, fold: boolean): Set<string> {
-  return anchorIdsFromTree(parse(source), fold);
 }
 
 function markdownAnchorIds(source: string): Set<string> {
@@ -314,10 +310,16 @@ export async function reviewWorkspace(
   if (options.strict && (listed.truncated || sizeTruncated)) projectWarnings.push(projectWarning('incomplete-scan', { path: '', line: 1, column: 1,
     message: 'Workspace review stopped at a file or byte limit.' }));
   const anchors = new Map<string, Set<string>>();
+  const unknownNotes = new Set<string>();
   if (options.checkLinks !== false && options.checkAnchors !== false) {
     for (const [path, source] of sources) {
       if (MARKDOWN_EXTENSIONS.has(extname(path).toLowerCase())) anchors.set(path, markdownAnchorIds(source));
-      else if (ANCHOR_EXTENSIONS.has(extname(path).toLowerCase())) anchors.set(path, expandedAnchors.get(path) ?? anchorIds(source, foldsAnchors(path)));
+      else if (ANCHOR_EXTENSIONS.has(extname(path).toLowerCase())) {
+        const expanded = expandedAnchors.get(path);
+        const tree = expanded ? undefined : parse(source);
+        anchors.set(path, expanded ?? anchorIdsFromTree(tree, foldsAnchors(path)));
+        if (foldsAnchors(path) && mayReferToDjotNote(tree, source)) unknownNotes.add(path);
+      }
     }
   }
   for (const [path, source] of sources) {
@@ -337,7 +339,7 @@ export async function reviewWorkspace(
         projectWarnings.push(projectWarning('missing-local-file', { path, target: link.raw, ...location,
           message: `Local link target does not exist in this workspace review: ${target.path}` }));
       } else if (options.checkAnchors !== false && target.fragment && anchors.has(target.path) && !anchors.get(target.path)?.has(foldsAnchors(target.path) ? target.fragment.toLowerCase() : target.fragment)
-        && !mayBeDjotNote(target.path, sources.get(target.path) ?? '', target.fragment)) {
+        && !(unknownNotes.has(target.path) && /^fn(?:ref)?[1-9][0-9]*$/i.test(target.fragment))) {
         projectWarnings.push(projectWarning('broken-local-anchor', { path, target: link.raw, ...location,
           message: `Local link anchor does not exist in ${target.path}: #${target.fragment}` }));
       }

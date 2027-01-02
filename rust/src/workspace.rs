@@ -673,6 +673,7 @@ impl Workspace {
                 "message":"Workspace review stopped at a file or byte limit.","path":"","line":1,"column":1}));
         }
         let mut anchors = BTreeMap::<String, BTreeSet<String>>::new();
+        let mut unknown_notes = BTreeSet::<&String>::new();
         if check_links && check_anchors {
             for (path, source) in sources.as_ref() {
                 if !matches!(
@@ -689,6 +690,10 @@ impl Workspace {
                     collect_anchor_ids(&value, &mut ids, !folds_anchors(path));
                     if !folds_anchors(path) {
                         ids.extend(crate::engine2::source_footnote_anchors(&value, source)?);
+                    } else if path.ends_with(".djot")
+                        && crate::engine2::may_refer_to_djot_note(&value, source)
+                    {
+                        unknown_notes.insert(path);
                     }
                     ids
                 };
@@ -732,9 +737,7 @@ impl Workspace {
                             fragment.clone()
                         };
                         if anchors.get(&target).is_none_or(|ids| ids.contains(&id))
-                            || sources
-                                .get(&target)
-                                .is_some_and(|source| may_be_djot_note(&target, source, &fragment))
+                            || (unknown_notes.contains(&target) && is_numbered_note(&id))
                         {
                             continue;
                         }
@@ -897,30 +900,13 @@ fn collect_anchor_ids(value: &Value, ids: &mut BTreeSet<String>, all: bool) {
     }
 }
 
-/// Whether only a Djot renderer can tell if the fragment names a note. Carve reads Djot notes
-/// differently, so the source decides: a label that opens no definition may be a reference.
-fn may_be_djot_note(path: &str, source: &str, fragment: &str) -> bool {
-    let fragment = fragment.to_lowercase();
-    let number = fragment
-        .strip_prefix("fnref")
-        .or_else(|| fragment.strip_prefix("fn"))
-        .unwrap_or_default();
-    if !path.to_lowercase().ends_with(".djot")
-        || !number.starts_with(|digit: char| matches!(digit, '1'..='9'))
-        || !number.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return false;
-    }
-    let mut after_blank = true;
-    source.split('\n').any(|line| {
-        let definition = after_blank
-            .then(|| line.trim_start_matches([' ', '\t']).strip_prefix("[^"))
-            .flatten()
-            .and_then(|label| label.split_once(']'))
-            .and_then(|(_, rest)| rest.strip_prefix(':'));
-        after_blank = line.trim().is_empty();
-        definition.unwrap_or(line).contains("[^")
-    })
+fn is_numbered_note(id: &str) -> bool {
+    id.strip_prefix("fnref")
+        .or_else(|| id.strip_prefix("fn"))
+        .is_some_and(|number| {
+            number.starts_with(|digit: char| matches!(digit, '1'..='9'))
+                && number.bytes().all(|byte| byte.is_ascii_digit())
+        })
 }
 
 /// The documents each document includes, directly or through another.
@@ -1533,12 +1519,27 @@ mod tests {
             ),
             ("reference without definition", "Text[^a].\n", true),
             ("reference in a definition", "[^a]: See[^b].\n", true),
-            ("label inside a paragraph", "Text\n[^a]: more.\n", true),
+            ("unspaced colon", "[^a]:read this.\n\n[^a]: Note.\n", true),
+            (
+                "reference before a colon",
+                "Text[^a]: more.\n\n[^a]: Note.\n",
+                true,
+            ),
             ("no note", "Text.\n", false),
             ("inline note of Carve", "Text ^[inline].\n", false),
             (
                 "unused definition",
                 "Text.\n\n[^a]:\n  Note.\n\n[^b]: Note.\n",
+                false,
+            ),
+            (
+                "consecutive unused definitions",
+                "[^a]: First.\n[^b]: Second.\n",
+                false,
+            ),
+            (
+                "literal marks",
+                "Use `[^0-9]` or \\[^a].\n\n```\n[^a-z]\n```\n",
                 false,
             ),
         ] {
