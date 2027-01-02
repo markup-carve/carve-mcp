@@ -17,3 +17,29 @@ export function footnoteAnchors(tree: DocumentNode): string[] {
   if (!holdsFootnote(tree)) return [];
   return [...renderHtml(tree, {}).html.matchAll(FOOTNOTE_ANCHOR)].map((match) => (match[1] ?? match[2])!);
 }
+
+/**
+ * The note ids a Djot renderer writes. Unlike Carve it numbers references in
+ * unused notes too, repeats the id of a reference and has no inline note.
+ */
+export function djotFootnoteAnchors(tree: unknown): string[] {
+  const body: string[] = [];
+  const notes: Array<{ key: string; references: string[] }> = [];
+  const walk = (value: unknown, references: string[]): void => {
+    if (Array.isArray(value)) { for (const child of value) walk(child, references); return; }
+    if (!value || typeof value !== 'object') return;
+    const node = value as Record<string, unknown>;
+    if (node.type === 'footnote_ref') references.push(String(node.key));
+    let inside = references;
+    if (node.type === 'footnote') notes.push({ key: String(node.key), references: inside = [] });
+    for (const [, child] of childEntries(node)) walk(child, inside);
+  };
+  walk(tree, body);
+  if (body.length === 0) return [];
+  const numbers = new Map<string, number>();
+  for (const key of [...body, ...notes.flatMap(({ references }) => references)]) {
+    if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
+  }
+  const written = notes.filter(({ key }) => numbers.has(key)).flatMap(({ references }) => references);
+  return [...[...numbers.values()].map((number) => `fn${number}`), ...[...body, ...written].map((key) => `fnref${numbers.get(key)}`)];
+}

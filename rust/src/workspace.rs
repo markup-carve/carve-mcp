@@ -687,12 +687,10 @@ impl Workspace {
                     let value = crate::engine2::parse(source, true)?;
                     let mut ids = BTreeSet::new();
                     collect_anchor_ids(&value, &mut ids, !folds_anchors(path));
-                    // A Djot renderer writes the same note ids as Carve, a Markdown one does not.
-                    if !matches!(
-                        Path::new(path).extension().and_then(|value| value.to_str()),
-                        Some("md" | "markdown")
-                    ) {
+                    if !folds_anchors(path) {
                         ids.extend(crate::engine2::source_footnote_anchors(&value, source)?);
+                    } else if path.ends_with(".djot") {
+                        ids.extend(djot_footnote_anchors(&value));
                     }
                     ids
                 };
@@ -895,6 +893,50 @@ fn collect_anchor_ids(value: &Value, ids: &mut BTreeSet<String>, all: bool) {
     for (_, child) in child_entries(record) {
         collect_anchor_ids(child, ids, all);
     }
+}
+
+/// The note ids a Djot renderer writes. Unlike Carve it numbers references in
+/// unused notes too, repeats the id of a reference and has no inline note.
+fn djot_footnote_anchors(tree: &Value) -> Vec<String> {
+    let mut body = Vec::new();
+    let mut notes: Vec<(String, &str, Vec<&str>)> = Vec::new();
+    for (path, node) in crate::server::ast_nodes(tree) {
+        let key = node.get("key").and_then(Value::as_str).unwrap_or_default();
+        match node.get("type").and_then(Value::as_str) {
+            Some("footnote") => notes.push((format!("{path}/"), key, Vec::new())),
+            Some("footnote_ref") => match notes.last_mut() {
+                Some((note, _, references)) if path.starts_with(note.as_str()) => {
+                    references.push(key);
+                }
+                _ => body.push(key),
+            },
+            _ => {}
+        }
+    }
+    if body.is_empty() {
+        return Vec::new();
+    }
+    let mut numbers = BTreeMap::new();
+    for key in body
+        .iter()
+        .chain(notes.iter().flat_map(|(_, _, keys)| keys))
+    {
+        let next = numbers.len() + 1;
+        numbers.entry(*key).or_insert(next);
+    }
+    let written = notes
+        .iter()
+        .filter(|(_, key, _)| numbers.contains_key(key))
+        .flat_map(|(_, _, keys)| keys);
+    numbers
+        .values()
+        .map(|number| format!("fn{number}"))
+        .chain(
+            body.iter()
+                .chain(written)
+                .map(|key| format!("fnref{}", numbers[key])),
+        )
+        .collect()
 }
 
 /// The documents each document includes, directly or through another.
@@ -1493,6 +1535,54 @@ mod tests {
                 .collect();
             assert_eq!(broken, vec!["book.crv#fn3", "book.crv#a", "guide.md#fn1"]);
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn resolves_links_to_djot_footnotes_by_the_ids_of_a_djot_renderer() {
+        let root = temporary_root();
+        // `c` is referenced only in the unused note `d`: Djot writes an empty third note, but no reference to it.
+        fs::write(
+            root.join("guide.djot"),
+            "One[^a] two[^a] ^[inline].\n\n[^a]: A[^b].\n\n[^b]: B.\n\n[^d]: D[^c].\n\n[^c]: C.\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("unused.djot"),
+            "Text ^[inline].\n\n[^a]: A[^b].\n\n[^b]: B.\n",
+        )
+        .unwrap();
+        let mut links: Vec<String> = [
+            "fn1", "fn2", "fn3", "fnref1", "fnref2", "fn4", "fnref1-2", "fnref3",
+        ]
+        .iter()
+        .map(|id| format!("[x](guide.djot#{id})"))
+        .collect();
+        links.push("[x](unused.djot#fn1)".to_owned());
+        fs::write(root.join("index.crv"), links.join("\n")).unwrap();
+        let workspace = Workspace::new(
+            std::slice::from_ref(&root),
+            false,
+            ReviewConfiguration::default(),
+        )
+        .unwrap();
+        let review = workspace.review(0, scan(true)).unwrap();
+        let broken: Vec<&str> = review["projectWarnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|warning| warning["rule"] == "broken-local-anchor")
+            .map(|warning| warning["target"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            broken,
+            vec![
+                "guide.djot#fn4",
+                "guide.djot#fnref1-2",
+                "guide.djot#fnref3",
+                "unused.djot#fn1"
+            ]
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
