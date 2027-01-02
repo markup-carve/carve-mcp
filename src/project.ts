@@ -3,7 +3,7 @@ import GithubSlugger from 'github-slugger';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfm } from 'micromark-extension-gfm';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
-import { djotFootnoteAnchors, footnoteAnchors } from './anchors.js';
+import { footnoteAnchors, mayBeDjotNote } from './anchors.js';
 import { TextPositions, type DocumentNode, type LintPlatform, type Warning as LintWarning } from './engine.js';
 import { childEntries } from './ast-fields.js';
 import { expandDocument } from './includes.js';
@@ -165,7 +165,7 @@ function markdownAnchorIds(source: string): Set<string> {
 }
 
 function anchorIdsFromTree(tree: unknown, fold: boolean): Set<string> {
-  const ids = new Set<string>(fold ? djotFootnoteAnchors(tree) : footnoteAnchors(tree as DocumentNode));
+  const ids = new Set<string>(fold ? [] : footnoteAnchors(tree as DocumentNode));
   const walk = (value: unknown): void => {
     if (Array.isArray(value)) { value.forEach(walk); return; }
     if (!value || typeof value !== 'object') return;
@@ -336,7 +336,8 @@ export async function reviewWorkspace(
         if (await workspace.hasDocument(rootIndex, target.path)) continue;
         projectWarnings.push(projectWarning('missing-local-file', { path, target: link.raw, ...location,
           message: `Local link target does not exist in this workspace review: ${target.path}` }));
-      } else if (options.checkAnchors !== false && target.fragment && anchors.has(target.path) && !anchors.get(target.path)?.has(foldsAnchors(target.path) ? target.fragment.toLowerCase() : target.fragment)) {
+      } else if (options.checkAnchors !== false && target.fragment && anchors.has(target.path) && !anchors.get(target.path)?.has(foldsAnchors(target.path) ? target.fragment.toLowerCase() : target.fragment)
+        && !mayBeDjotNote(target.path, sources.get(target.path) ?? '', target.fragment)) {
         projectWarnings.push(projectWarning('broken-local-anchor', { path, target: link.raw, ...location,
           message: `Local link anchor does not exist in ${target.path}: #${target.fragment}` }));
       }

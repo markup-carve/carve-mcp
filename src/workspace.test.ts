@@ -136,19 +136,24 @@ describe('workspace operations', () => {
     expect((await buildReferenceGraph(workspace, 0)).brokenReferences.map(({ id }) => id)).toEqual(gone);
   });
 
-  it('resolves links to Djot footnotes by the ids of a Djot renderer', async () => {
+  it.each([
+    ['reference', 'Text[^a].\n\n[^a]: Note.\n', true],
+    ['reference after superscript', 'Area in m^2^[^a].\n\n[^a]: Units.\n', true],
+    ['reference without definition', 'Text[^a].\n', true],
+    ['reference in a definition', '[^a]: See[^b].\n', true],
+    ['label inside a paragraph', 'Text\n[^a]: more.\n', true],
+    ['no note', 'Text.\n', false],
+    ['inline note of Carve', 'Text ^[inline].\n', false],
+    ['unused definition', 'Text.\n\n[^a]:\n  Note.\n\n[^b]: Note.\n', false],
+  ] as const)('leaves links to numbered Djot notes to the Djot renderer: %s', async (_name, source, unknown) => {
     const root = await mkdtemp(join(tmpdir(), 'carve-mcp-'));
-    // `c` is referenced only in the unused note `d`: Djot writes an empty third note, but no reference to it.
-    const source = 'One[^a] two[^a] ^[inline].\n\n[^a]: A[^b].\n\n[^b]: B.\n\n[^d]: D[^c].\n\n[^c]: C.\n';
     await writeFile(join(root, 'guide.djot'), source);
-    await writeFile(join(root, 'unused.djot'), 'Text ^[inline].\n\n[^a]: A[^b].\n\n[^b]: B.\n');
-    const ids = ['fn1', 'fn2', 'fn3', 'fnref1', 'fnref2', 'fn4', 'fnref1-2', 'fnref3'];
-    await writeFile(join(root, 'index.crv'), [...ids.map((id) => `[x](guide.djot#${id})`), '[x](unused.djot#fn1)'].join('\n'));
+    await writeFile(join(root, 'index.crv'), ['fn1', 'fnref7', 'fn1-2', 'fn0', 'note'].map((id) => `[x](guide.djot#${id})`).join('\n'));
     const workspace = await prepareWorkspace({ roots: [root] });
     for (const strict of [false, true]) {
       const review = await reviewWorkspace(workspace, 0, { strict });
       expect(review.projectWarnings.filter(({ rule }) => rule === 'broken-local-anchor').map(({ target }) => target))
-        .toEqual(['guide.djot#fn4', 'guide.djot#fnref1-2', 'guide.djot#fnref3', 'unused.djot#fn1']);
+        .toEqual([...(unknown ? [] : ['guide.djot#fn1', 'guide.djot#fnref7']), 'guide.djot#fn1-2', 'guide.djot#fn0', 'guide.djot#note']);
     }
   });
 

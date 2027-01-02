@@ -689,8 +689,6 @@ impl Workspace {
                     collect_anchor_ids(&value, &mut ids, !folds_anchors(path));
                     if !folds_anchors(path) {
                         ids.extend(crate::engine2::source_footnote_anchors(&value, source)?);
-                    } else if path.ends_with(".djot") {
-                        ids.extend(djot_footnote_anchors(&value));
                     }
                     ids
                 };
@@ -733,7 +731,11 @@ impl Workspace {
                         } else {
                             fragment.clone()
                         };
-                        if anchors.get(&target).is_none_or(|ids| ids.contains(&id)) {
+                        if anchors.get(&target).is_none_or(|ids| ids.contains(&id))
+                            || sources
+                                .get(&target)
+                                .is_some_and(|source| may_be_djot_note(&target, source, &fragment))
+                        {
                             continue;
                         }
                         (
@@ -895,48 +897,30 @@ fn collect_anchor_ids(value: &Value, ids: &mut BTreeSet<String>, all: bool) {
     }
 }
 
-/// The note ids a Djot renderer writes. Unlike Carve it numbers references in
-/// unused notes too, repeats the id of a reference and has no inline note.
-fn djot_footnote_anchors(tree: &Value) -> Vec<String> {
-    let mut body = Vec::new();
-    let mut notes: Vec<(String, &str, Vec<&str>)> = Vec::new();
-    for (path, node) in crate::server::ast_nodes(tree) {
-        let key = node.get("key").and_then(Value::as_str).unwrap_or_default();
-        match node.get("type").and_then(Value::as_str) {
-            Some("footnote") => notes.push((format!("{path}/"), key, Vec::new())),
-            Some("footnote_ref") => match notes.last_mut() {
-                Some((note, _, references)) if path.starts_with(note.as_str()) => {
-                    references.push(key);
-                }
-                _ => body.push(key),
-            },
-            _ => {}
-        }
-    }
-    if body.is_empty() {
-        return Vec::new();
-    }
-    let mut numbers = BTreeMap::new();
-    for key in body
-        .iter()
-        .chain(notes.iter().flat_map(|(_, _, keys)| keys))
+/// Whether only a Djot renderer can tell if the fragment names a note. Carve reads Djot notes
+/// differently, so the source decides: a label that opens no definition may be a reference.
+fn may_be_djot_note(path: &str, source: &str, fragment: &str) -> bool {
+    let fragment = fragment.to_lowercase();
+    let number = fragment
+        .strip_prefix("fnref")
+        .or_else(|| fragment.strip_prefix("fn"))
+        .unwrap_or_default();
+    if !path.to_lowercase().ends_with(".djot")
+        || !number.starts_with(|digit: char| matches!(digit, '1'..='9'))
+        || !number.bytes().all(|byte| byte.is_ascii_digit())
     {
-        let next = numbers.len() + 1;
-        numbers.entry(*key).or_insert(next);
+        return false;
     }
-    let written = notes
-        .iter()
-        .filter(|(_, key, _)| numbers.contains_key(key))
-        .flat_map(|(_, _, keys)| keys);
-    numbers
-        .values()
-        .map(|number| format!("fn{number}"))
-        .chain(
-            body.iter()
-                .chain(written)
-                .map(|key| format!("fnref{}", numbers[key])),
-        )
-        .collect()
+    let mut after_blank = true;
+    source.split('\n').any(|line| {
+        let definition = after_blank
+            .then(|| line.trim_start_matches([' ', '\t']).strip_prefix("[^"))
+            .flatten()
+            .and_then(|label| label.split_once(']'))
+            .and_then(|(_, rest)| rest.strip_prefix(':'));
+        after_blank = line.trim().is_empty();
+        definition.unwrap_or(line).contains("[^")
+    })
 }
 
 /// The documents each document includes, directly or through another.
@@ -1539,51 +1523,62 @@ mod tests {
     }
 
     #[test]
-    fn resolves_links_to_djot_footnotes_by_the_ids_of_a_djot_renderer() {
-        let root = temporary_root();
-        // `c` is referenced only in the unused note `d`: Djot writes an empty third note, but no reference to it.
-        fs::write(
-            root.join("guide.djot"),
-            "One[^a] two[^a] ^[inline].\n\n[^a]: A[^b].\n\n[^b]: B.\n\n[^d]: D[^c].\n\n[^c]: C.\n",
-        )
-        .unwrap();
-        fs::write(
-            root.join("unused.djot"),
-            "Text ^[inline].\n\n[^a]: A[^b].\n\n[^b]: B.\n",
-        )
-        .unwrap();
-        let mut links: Vec<String> = [
-            "fn1", "fn2", "fn3", "fnref1", "fnref2", "fn4", "fnref1-2", "fnref3",
-        ]
-        .iter()
-        .map(|id| format!("[x](guide.djot#{id})"))
-        .collect();
-        links.push("[x](unused.djot#fn1)".to_owned());
-        fs::write(root.join("index.crv"), links.join("\n")).unwrap();
-        let workspace = Workspace::new(
-            std::slice::from_ref(&root),
-            false,
-            ReviewConfiguration::default(),
-        )
-        .unwrap();
-        let review = workspace.review(0, scan(true)).unwrap();
-        let broken: Vec<&str> = review["projectWarnings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|warning| warning["rule"] == "broken-local-anchor")
-            .map(|warning| warning["target"].as_str().unwrap())
-            .collect();
-        assert_eq!(
-            broken,
-            vec![
-                "guide.djot#fn4",
-                "guide.djot#fnref1-2",
-                "guide.djot#fnref3",
-                "unused.djot#fn1"
-            ]
-        );
-        fs::remove_dir_all(root).unwrap();
+    fn leaves_links_to_numbered_djot_notes_to_the_djot_renderer() {
+        for (name, source, unknown) in [
+            ("reference", "Text[^a].\n\n[^a]: Note.\n", true),
+            (
+                "reference after superscript",
+                "Area in m^2^[^a].\n\n[^a]: Units.\n",
+                true,
+            ),
+            ("reference without definition", "Text[^a].\n", true),
+            ("reference in a definition", "[^a]: See[^b].\n", true),
+            ("label inside a paragraph", "Text\n[^a]: more.\n", true),
+            ("no note", "Text.\n", false),
+            ("inline note of Carve", "Text ^[inline].\n", false),
+            (
+                "unused definition",
+                "Text.\n\n[^a]:\n  Note.\n\n[^b]: Note.\n",
+                false,
+            ),
+        ] {
+            let root = temporary_root();
+            fs::write(root.join("guide.djot"), source).unwrap();
+            let links =
+                ["fn1", "fnref7", "fn1-2", "fn0", "note"].map(|id| format!("[x](guide.djot#{id})"));
+            fs::write(root.join("index.crv"), links.join("\n")).unwrap();
+            let workspace = Workspace::new(
+                std::slice::from_ref(&root),
+                false,
+                ReviewConfiguration::default(),
+            )
+            .unwrap();
+            for strict in [false, true] {
+                let review = workspace
+                    .review(
+                        0,
+                        Scan {
+                            strict,
+                            ..scan(true)
+                        },
+                    )
+                    .unwrap();
+                let broken: Vec<&str> = review["projectWarnings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|warning| warning["rule"] == "broken-local-anchor")
+                    .map(|warning| warning["target"].as_str().unwrap())
+                    .collect();
+                let mut expected = vec!["guide.djot#fn1", "guide.djot#fnref7"];
+                if unknown {
+                    expected.clear();
+                }
+                expected.extend(["guide.djot#fn1-2", "guide.djot#fn0", "guide.djot#note"]);
+                assert_eq!(broken, expected, "{name}, strict: {strict}");
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
     }
 
     #[test]

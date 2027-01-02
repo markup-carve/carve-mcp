@@ -18,28 +18,19 @@ export function footnoteAnchors(tree: DocumentNode): string[] {
   return [...renderHtml(tree, {}).html.matchAll(FOOTNOTE_ANCHOR)].map((match) => (match[1] ?? match[2])!);
 }
 
+const DJOT_NOTE_ANCHOR = /^fn(?:ref)?[1-9][0-9]*$/;
+const DJOT_NOTE_DEFINITION = /^[ \t]*\[\^[^\]]*\]:/;
+
 /**
- * The note ids a Djot renderer writes. Unlike Carve it numbers references in
- * unused notes too, repeats the id of a reference and has no inline note.
+ * Whether only a Djot renderer can tell if the fragment names a note. Carve reads Djot notes
+ * differently, so the source decides: a label that opens no definition may be a reference.
  */
-export function djotFootnoteAnchors(tree: unknown): string[] {
-  const body: string[] = [];
-  const notes: Array<{ key: string; references: string[] }> = [];
-  const walk = (value: unknown, references: string[]): void => {
-    if (Array.isArray(value)) { for (const child of value) walk(child, references); return; }
-    if (!value || typeof value !== 'object') return;
-    const node = value as Record<string, unknown>;
-    if (node.type === 'footnote_ref') references.push(String(node.key));
-    let inside = references;
-    if (node.type === 'footnote') notes.push({ key: String(node.key), references: inside = [] });
-    for (const [, child] of childEntries(node)) walk(child, inside);
-  };
-  walk(tree, body);
-  if (body.length === 0) return [];
-  const numbers = new Map<string, number>();
-  for (const key of [...body, ...notes.flatMap(({ references }) => references)]) {
-    if (!numbers.has(key)) numbers.set(key, numbers.size + 1);
-  }
-  const written = notes.filter(({ key }) => numbers.has(key)).flatMap(({ references }) => references);
-  return [...[...numbers.values()].map((number) => `fn${number}`), ...[...body, ...written].map((key) => `fnref${numbers.get(key)}`)];
+export function mayBeDjotNote(path: string, source: string, fragment: string): boolean {
+  if (!path.toLowerCase().endsWith('.djot') || !DJOT_NOTE_ANCHOR.test(fragment.toLowerCase())) return false;
+  let afterBlank = true;
+  return source.split('\n').some((line) => {
+    const text = afterBlank ? line.replace(DJOT_NOTE_DEFINITION, '') : line;
+    afterBlank = line.trim() === '';
+    return text.includes('[^');
+  });
 }

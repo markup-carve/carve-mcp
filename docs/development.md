@@ -64,7 +64,8 @@ on the resolved one, so a symlink such as `docs/env.md -> ../.env` is refused.
 `carve_list_files` discovers eligible documents with bounded depth and result
 limits. `carve_review_workspace` lints Carve documents in one call, groups
 diagnostics, and checks explicit relative links for missing files or document
-anchors. Pass `strict: true` to treat include warnings, including stale line
+anchors. In a Djot document with a footnote reference, a missing `fn1` or `fnref1`
+is not reported, because only a Djot renderer can number its notes. Pass `strict: true` to treat include warnings, including stale line
 ranges, as errors. The result names files read, include dependencies, enabled
 checks, scan limits and exclusions, scan completeness, and engine and MCP
 versions. Strict review fails when the scan is truncated.
