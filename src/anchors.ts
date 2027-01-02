@@ -3,7 +3,7 @@ import { renderHtml, type DocumentNode } from './engine.js';
 
 const FOOTNOTE_NODES = new Set(['footnote_ref', 'inline_footnote']);
 // The renderer escapes `<` in text, so a match is an element it wrote or raw HTML of the document.
-const FOOTNOTE_ANCHOR = /<li id="(fn[^"]+)"|<a id="(fnref[^"]+)" href="#fn[^"]*" role="doc-noteref"/g;
+const FOOTNOTE_ANCHOR = /<li id="(fn\d+(?:-\d+)*)"|<a id="(fnref\d+(?:-\d+)*)" href="#fn[^"]*" role="doc-noteref"/g;
 
 function holdsFootnote(value: unknown): boolean {
   if (Array.isArray(value)) return value.some(holdsFootnote);
@@ -12,7 +12,7 @@ function holdsFootnote(value: unknown): boolean {
   return FOOTNOTE_NODES.has(String(node.type)) || childEntries(node).some(([, child]) => holdsFootnote(child));
 }
 
-/** The ids of notes and their references, which only the renderer allocates (C2-H-202). */
+/** The generated ids of notes and their references, which only the renderer allocates (C2-H-202). */
 export function footnoteAnchors(tree: DocumentNode): string[] {
   if (!holdsFootnote(tree)) return [];
   return [...renderHtml(tree, {}).html.matchAll(FOOTNOTE_ANCHOR)].map((match) => (match[1] ?? match[2])!);

@@ -95,7 +95,8 @@ fn is_brace_line(line: &str) -> bool {
 }
 
 fn is_comment_line(line: &str) -> bool {
-    line.trim_start_matches(['>', ' ', '\t']).starts_with("%%")
+    let line = line.trim_start_matches(['>', ' ', '\t']);
+    line.starts_with("%%") && !line.starts_with("%%%")
 }
 
 /// The range of a node without its own attribute lines and the comment lines

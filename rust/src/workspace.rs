@@ -565,7 +565,7 @@ impl Workspace {
                 if let Ok(tree) = crate::server::json_value(&encoded) {
                     let mut ids = BTreeSet::new();
                     collect_anchor_ids(&tree, &mut ids, true);
-                    ids.extend(crate::engine2::footnote_anchors(&tree, &included.tree)?);
+                    ids.extend(crate::engine2::included_footnote_anchors(&tree, &included)?);
                     expanded_anchors.insert(path.clone(), ids);
                 }
                 for warning in included.report["warnings"].as_array().into_iter().flatten() {
@@ -687,7 +687,9 @@ impl Workspace {
                     let value = crate::engine2::parse(source, true)?;
                     let mut ids = BTreeSet::new();
                     collect_anchor_ids(&value, &mut ids, !folds_anchors(path));
-                    ids.extend(crate::engine2::source_footnote_anchors(&value, source)?);
+                    if !folds_anchors(path) {
+                        ids.extend(crate::engine2::source_footnote_anchors(&value, source)?);
+                    }
                     ids
                 };
                 if folds_anchors(path) {
@@ -1455,7 +1457,12 @@ mod tests {
             .iter()
             .map(|id| format!("[x](book.crv#{id})"))
             .collect();
-        fs::write(root.join("index.crv"), links.join("\n")).unwrap();
+        fs::write(root.join("guide.md"), "Text ^[inline].\n").unwrap();
+        fs::write(
+            root.join("index.crv"),
+            links.join("\n") + "\n[x](guide.md#fn1)",
+        )
+        .unwrap();
         let workspace = Workspace::new(
             std::slice::from_ref(&root),
             false,
@@ -1479,7 +1486,7 @@ mod tests {
                 .filter(|warning| warning["rule"] == "broken-local-anchor")
                 .map(|warning| warning["target"].as_str().unwrap())
                 .collect();
-            assert_eq!(broken, vec!["book.crv#fn3", "book.crv#a"]);
+            assert_eq!(broken, vec!["book.crv#fn3", "book.crv#a", "guide.md#fn1"]);
         }
         fs::remove_dir_all(root).unwrap();
     }

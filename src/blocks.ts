@@ -62,7 +62,7 @@ function firstChildOffset(node: Record<string, unknown>): number {
 }
 
 const ATTRIBUTE_LINE = /^[ \t]*\{[^\n]*\}[ \t]*\r?\n/;
-const ATTRIBUTE_OR_COMMENT_LINE = /^[ \t>]*(?:\{[^\n]*\}[ \t]*\r?|%%[^\n]*)\n/;
+const ATTRIBUTE_OR_COMMENT_LINE = /^[ \t>]*(?:\{[^\n]*\}[ \t]*\r?|%%(?!%)[^\n]*)\n/;
 
 /**
  * A 0.2 block position starts at its attribute lines; the block's own source

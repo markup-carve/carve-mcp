@@ -124,7 +124,8 @@ describe('workspace operations', () => {
     await writeFile(join(root, 'index.crv'),
       ['fn1', 'fn1-2', 'fnref1', 'fnref1-2', 'fn2', 'fn3', 'a'].map((id) => `[x](book.crv#${id})`).join('\n'));
     const workspace = await prepareWorkspace({ roots: [root] });
-    const gone = ['book.crv#fn3', 'book.crv#a'];
+    await writeFile(join(root, 'escaped.crv'), 'Cost[^a]{id="fnrefA&B"}.\n\n[^a]: Tax.\n\n[x](escaped.crv#fnrefA%26B) [x](escaped.crv#fnrefA%26amp%3BB)\n');
+    const gone = ['escaped.crv#fnrefA%26amp%3BB', 'book.crv#fn3', 'book.crv#a'];
     for (const strict of [false, true]) {
       const review = await reviewWorkspace(workspace, 0, { strict });
       expect(review.projectWarnings.filter(({ rule }) => rule === 'broken-local-anchor').map(({ target }) => target)).toEqual(gone);

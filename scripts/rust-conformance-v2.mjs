@@ -84,7 +84,7 @@ try {
     ['carve_write_file',{rootIndex:0,path:'new.crv',content:'= New\n',dryRun:true}],
     ['carve_reviewed_edit',{rootIndex:0,path:'docs/guide.crv',selector:{kind:'node-type',value:'paragraph'},text:'Rewritten.'}],    ['carve_get_block',{source:'{#x}\nHello\n',selector:{kind:'id',value:'x'}}],
     ['carve_replace_source',{source:'{#cafe}\r\n= Café\r\n',selector:{kind:'id',value:'cafe'},text:'= Tea',includeSource:true}],
-    ...['{#x}\n%% note\n= Café\n','{#x}\r\n%%é\r\n{.b}\r\n= Café\r\n','> {#x}\n> {.b}\n> %% note\n> = Café\n'].flatMap(source=>[
+    ...['{#x}\n%% note\n= Café\n','{#x}\n%%%\nhidden\n%%%\n','{#x}\r\n%%é\r\n{.b}\r\n= Café\r\n','> {#x}\n> {.b}\n> %% note\n> = Café\n'].flatMap(source=>[
       ['carve_get_block',{source,selector:{kind:'id',value:'x'}}],
       ['carve_replace_source',{source,selector:{kind:'id',value:'x'},text:source.startsWith('>')?'> = Tea':'= Tea',includeSource:true}]]),
     ['carve_lint',{source:'\uFEFF![](a.jpg) 😀 ![](b.jpg)\n\n== é\n\n😀 ![](c.jpg)\n'}],

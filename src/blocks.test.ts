@@ -31,6 +31,7 @@ describe('source blocks', () => {
   it.each([
     ['{#intro}\n%% Author note\n= Café\n', '= Café', 3],
     ['{#intro}\r\n%%é\r\n{.x}\r\n%% #region a\r\n= Café\r\n', '= Café', 5],
+    ['{#intro}\n%%%\nhidden\n%%%\n', '%%%\nhidden\n%%%', 2],
     ['{#intro}\n%% {note}\n%% two\n- a\n- b\n', '- a\n- b', 4],
   ])('leaves comment lines behind an attribute line outside the node', (source, expected, startLine) => {
     const [block] = getBlocks(source, { kind: 'id', value: 'intro' }).blocks;

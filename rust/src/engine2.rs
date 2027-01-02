@@ -716,13 +716,17 @@ pub(crate) fn parse(source: &str, positions: bool) -> Result<Value, String> {
     Ok(reply["tree"].take())
 }
 
-/// The ids of notes and their references, which only the renderer allocates
-/// (C2-H-202). `tree` is the JSON value of `document`.
-pub(crate) fn footnote_anchors(tree: &Value, document: &api::Tree) -> Result<Vec<String>, String> {
+/// The generated ids of notes and their references, which only the renderer
+/// allocates (C2-H-202). `tree` is the JSON value of the document that
+/// `render` writes as HTML; it is rendered only where it holds a note.
+fn footnote_anchors(
+    tree: &Value,
+    render: impl FnOnce(&api::RenderOptions) -> Result<String, api::Error>,
+) -> Result<Vec<String>, String> {
     // The renderer escapes `<` in text, so a match is an element it wrote or raw HTML of the document.
     static ANCHOR: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
-            r##"<li id="(fn[^"]+)"|<a id="(fnref[^"]+)" href="#fn[^"]*" role="doc-noteref""##,
+            r##"<li id="(fn[0-9]+(?:-[0-9]+)*)"|<a id="(fnref[0-9]+(?:-[0-9]+)*)" href="#fn[^"]*" role="doc-noteref""##,
         )
         .expect("the anchor pattern is valid")
     });
@@ -735,8 +739,7 @@ pub(crate) fn footnote_anchors(tree: &Value, document: &api::Tree) -> Result<Vec
     if !holds_note {
         return Ok(Vec::new());
     }
-    let html = api::render_tree(document, &api::RenderOptions::default())
-        .map_err(|error| error.to_string())?;
+    let html = render(&api::RenderOptions::default()).map_err(|error| error.to_string())?;
     Ok(ANCHOR
         .captures_iter(&html)
         .filter_map(|found| found.get(1).or_else(|| found.get(2)))
@@ -744,11 +747,15 @@ pub(crate) fn footnote_anchors(tree: &Value, document: &api::Tree) -> Result<Vec
         .collect())
 }
 
-/// As [`footnote_anchors`], for a document without expanded includes.
+pub(crate) fn included_footnote_anchors(
+    tree: &Value,
+    included: &Included,
+) -> Result<Vec<String>, String> {
+    footnote_anchors(tree, |options| api::render_tree(&included.tree, options))
+}
+
 pub(crate) fn source_footnote_anchors(tree: &Value, source: &str) -> Result<Vec<String>, String> {
-    let document =
-        api::parse(source, &api::ParseOptions::default()).map_err(|error| error.to_string())?;
-    footnote_anchors(tree, &document)
+    footnote_anchors(tree, |options| api::render(source, options))
 }
 
 pub(crate) fn format(source: &str, align_tables: bool) -> Result<Value, String> {
